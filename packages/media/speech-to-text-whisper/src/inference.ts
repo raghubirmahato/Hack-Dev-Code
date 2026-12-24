@@ -2,6 +2,7 @@
 import { createRequire } from 'node:module'
 import type { Transcript } from '@hackdevcode/dsh-experimental-speech-to-text/types'
 import type { Config } from './config.ts'
+import { createIndicRecognizer } from './indic.ts'
 import { validateInput, WHISPER_LANGUAGES } from './input.ts'
 import { isDegenerateTranscript, textBeforeLoop } from './transcript-quality.ts'
 
@@ -21,6 +22,11 @@ export interface InferenceConfig extends Config {
   readonly routerEncoder?: string | undefined
   readonly routerDecoder?: string | undefined
   readonly routerTokens?: string | undefined
+  /** Hindi and Nepali model files, all four or none. */
+  readonly indicHiModel?: string | undefined
+  readonly indicHiTokens?: string | undefined
+  readonly indicNeModel?: string | undefined
+  readonly indicNeTokens?: string | undefined
 }
 
 /**
@@ -73,6 +79,37 @@ export function routeTranscriber(fast: Transcribe, main: Transcribe): Transcribe
     // The main model detects the language itself: the small model can confuse close languages such as Hindi and Nepali.
     const second = main(audio, language, initialPrompt)
     return { ...second, inferenceSeconds: first.inferenceSeconds + second.inferenceSeconds }
+  }
+}
+
+/** Whether a language has a model of its own. */
+function isIndic(language: string | undefined): boolean {
+  return language === 'hi' || language === 'ne'
+}
+
+/**
+ * Send Hindi and Nepali to the models made for them. An explicit request goes there at once. With automatic detection
+ * the quick model names the language when there is one, otherwise Whisper does; it may confuse the two languages with
+ * each other, which the Indic models then settle, but hardly with English.
+ * @param whisper - transcriber for every language, itself possibly routed.
+ * @param indic - transcriber that knows only Hindi and Nepali.
+ * @param quick - Whisper tiny, asked first in automatic detection to spare the slow model.
+ * @returns transcriber with the same contract as `whisper`.
+ */
+export function routeIndic(whisper: Transcribe, indic: Transcribe, quick?: Transcribe): Transcribe {
+  return (audio, language, initialPrompt) => {
+    if (isIndic(language)) return indic(audio, language)
+    if (language !== 'auto') return whisper(audio, language, initialPrompt)
+    const first = quick?.(audio, language, initialPrompt)
+    if (first?.language === 'en' && plausibleFastTranscript(first)) return first
+    let spent = first?.inferenceSeconds ?? 0
+    if (!isIndic(first?.language)) {
+      const heard = whisper(audio, language, initialPrompt)
+      if (!isIndic(heard.language)) return { ...heard, inferenceSeconds: spent + heard.inferenceSeconds }
+      spent += heard.inferenceSeconds
+    }
+    const own = indic(audio, language)
+    return { ...own, inferenceSeconds: spent + own.inferenceSeconds }
   }
 }
 
@@ -347,7 +384,10 @@ export function createTranscriber(
   }, effectiveSegmentSeconds + config.minSilenceSeconds + 1)
 
   const main = buildTranscriber(config, nativeConfig, recognizer, detector)
-  if (config.routerEncoder === undefined || config.routerDecoder === undefined || config.routerTokens === undefined) return main
+  const indic = loadIndic(config, sherpa, nativeConfig, detector)
+  if (config.routerEncoder === undefined || config.routerDecoder === undefined || config.routerTokens === undefined) {
+    return indic === undefined ? main : routeIndic(main, indic)
+  }
   const routerConfig: NativeWhisperConfig = {
     ...nativeConfig,
     modelConfig: {
@@ -358,5 +398,21 @@ export function createTranscriber(
   }
   // Both transcribers run in turn on one process, so they share the voice activity detector, which each call resets.
   const fast = buildTranscriber(config, routerConfig, new sherpa.OfflineRecognizer(routerConfig), detector)
-  return routeTranscriber(fast, main)
+  return indic === undefined ? routeTranscriber(fast, main) : routeIndic(main, indic, fast)
+}
+
+/** The Hindi and Nepali models behind one transcriber, or undefined when their files are not here. */
+function loadIndic(
+  config: InferenceConfig, sherpa: SherpaModule, nativeConfig: NativeWhisperConfig, detector: VadEngine,
+): Transcribe | undefined {
+  const { indicHiModel: hi, indicHiTokens: hiTokens, indicNeModel: ne, indicNeTokens: neTokens } = config
+  if (hi === undefined || hiTokens === undefined || ne === undefined || neTokens === undefined) return undefined
+  const load = (model: string, tokens: string): WhisperRecognizerEngine => new sherpa.OfflineRecognizer({
+    featConfig: nativeConfig.featConfig,
+    modelConfig: { nemoCtc: { model }, tokens, numThreads: config.threads, provider: 'cpu', debug: 0 },
+  })
+  // Loaded at once: the files are only on computers of people who speak these languages, and a sentence should not wait.
+  return buildTranscriber(
+    config, structuredClone(nativeConfig), createIndicRecognizer({ hi: load(hi, hiTokens), ne: load(ne, neTokens) }), detector,
+  )
 }

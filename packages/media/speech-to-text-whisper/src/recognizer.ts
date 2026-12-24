@@ -21,7 +21,7 @@ import { SpeechWhisperError } from './error.ts'
 import type { WhisperTranscript } from './inference.ts'
 import { boundWhisperPrompt, SpeechInputError } from './input.ts'
 import { INITIAL_PROMPT_HEADER } from './process-server.ts'
-import { inspectRuntime, prepareRouter, prepareRuntime, type RuntimeLock, type RuntimePaths } from './runtime.ts'
+import { inspectRuntime, prepareIndic, prepareRouter, prepareRuntime, type RuntimeLock, type RuntimePaths } from './runtime.ts'
 
 const transcriptSchema = z.object({
   text: z.string(),
@@ -163,6 +163,7 @@ export class WhisperWorker {
   private idle: ReturnType<typeof setTimeout> | undefined
   /** The background Whisper tiny download in flight, so a second inspection reuses it. */
   private routerFetch: Promise<void> | undefined
+  private indicFetch: Promise<void> | undefined
   private runtime: RuntimePaths | undefined
   private state: SpeechPreparationState & { readonly steps: readonly SpeechPreparationStep[] }
   private readonly listeners = new Set<() => void>()
@@ -262,6 +263,25 @@ export class WhisperWorker {
     }, (error: unknown) => {
       this.ctx.logger.warn('Speech fast English route could not be downloaded; the main model transcribes everything', error)
     }).finally(() => { this.routerFetch = undefined })
+  }
+
+  /**
+   * Download the Hindi and Nepali models once somebody has spoken one of these languages, so that nobody else pays for
+   * 276 MB. Whisper keeps transcribing meanwhile; the worker is then restarted between two recordings to load them.
+   */
+  private fetchIndic(): void {
+    if (this.indicFetch !== undefined || this.runtime === undefined || this.runtime.indicHiModel !== undefined) return
+    this.indicFetch = prepareIndic(this.config, this.lifetime.signal, this.internals.lockOverride).then(async (indic) => {
+      if (indic === undefined || this.runtime === undefined || this.lifetime.signal.aborted) return
+      this.runtime = { ...this.runtime, ...indic }
+      await this.enqueue(async (signal) => {
+        await this.stop()
+        await this.start(signal)
+      }, this.lifetime.signal)
+    }).catch((error: unknown) => {
+      if (this.lifetime.signal.aborted) return
+      this.ctx.logger.warn('Speech models for Hindi and Nepali could not be downloaded; Whisper transcribes these languages', error)
+    }).finally(() => { this.indicFetch = undefined })
   }
 
   /** Inspect disk caches on activation; valid resources enter standby without starting a worker. */
@@ -470,6 +490,7 @@ export class WhisperWorker {
         this.promptRejectionReported = true
         this.ctx.logger.warn('Speech recognition engine refused the vocabulary prompt (initial_prompt); personal vocabulary is not applied to recognition')
       }
+      if (result.language === 'hi' || result.language === 'ne') this.fetchIndic()
       return result
     } catch (error) {
       if (error instanceof SpeechInputError) throw error

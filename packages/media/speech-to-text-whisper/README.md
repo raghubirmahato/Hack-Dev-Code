@@ -27,6 +27,8 @@ The [voice input bundle](../../experimental/voice-input-bundle/README.md) suppli
 
 With `fastEnglish` (default `true`), the worker first transcribes with Whisper `tiny` and keeps that text when the language is English and the transcript is plausible (non-empty, not a decoding loop, a human speaking rate); every other language, and doubtful English, is transcribed by `model` with automatic detection. On the eval clips this took English from 1.2–1.5 s to 0.15–0.17 s with identical text, while Hindi and Nepali keep `model`'s accuracy. It downloads `tiny` (about 104 MB) into `models/whisper-tiny`; a custom `modelDirectory` turns it off.
 
+With `indicModels` (default `true`), Hindi and Nepali go to one small model each (AI4Bharat IndicConformer, exported by OpenVoiceOS). On recordings of 43 people (Google FLEURS) the whole chain gets 6 (Hindi) and 9 (Nepali) letters in a hundred wrong, where Whisper `small` got 34 and 53 on 22 of them, in less than half the time. The two languages share a script and many words, so a table of letter triples tells whether the model that listened first heard its own language, and in doubt the other listens too; for a phrase of a few words the language spoken just before counts too. The models (138 MB each) are downloaded in the background the first time Hindi or Nepali is heard or asked for, never for anybody else; Whisper transcribes meanwhile. They write no punctuation and take no vocabulary prompt.
+
 Before each missing file is downloaded, the Host compares `modelOrigins` (default `https://huggingface.co` and `https://hf-mirror.com`) via concurrent HEAD probes; an explicit `modelOrigin` disables probing and fallback. `modelDirectory` and `vadModelPath` allow offline deployments with pre-installed files.
 
 -----
@@ -37,6 +39,8 @@ Before each missing file is downloaded, the Host compares `modelOrigins` (defaul
 | Asset | Upstream source | License |
 |---|---|---|
 | Whisper `turbo`, `large-v3`, `medium`, `small`, `tiny` weights | OpenAI Whisper / `k2-fsa/sherpa-onnx` ONNX exports | MIT (weights) / Apache-2.0 (export tooling) |
+| IndicConformer Hindi and Nepali weights | AI4Bharat, ONNX export by OpenVoiceOS | MIT |
+| `src/devanagari-table.ts` | Built by `tools/devanagari_table.py` from the training transcripts of Google FLEURS | CC BY 4.0 |
 | `silero_vad_v5.onnx` | Silero VAD v5 via `k2-fsa/sherpa-onnx` | MIT |
 
 -----

@@ -1,7 +1,7 @@
 /** Verified runtime assets and managed download preparation for local Whisper transcription. */
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream, createWriteStream, readFileSync } from 'node:fs'
-import { access, mkdir, rename, rm, stat } from 'node:fs/promises'
+import { access, appendFile, mkdir, rename, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -12,6 +12,7 @@ import { timeoutOf } from '@hackdevcode/dsh-timeout'
 import type { Config, WhisperModelVariant } from './config.ts'
 import { classifyDownloadFailure, SpeechDownloadError } from './download-error.ts'
 import { SpeechWhisperError } from './error.ts'
+import type { IndicLanguage } from './indic.ts'
 import { orderModelSources } from './model-sources.ts'
 
 /** Release-pinned downloadable file verified by exact byte length and SHA-256 digest. */
@@ -20,6 +21,18 @@ export interface Asset {
   readonly url: string
   readonly sha256: string
   readonly bytes: number
+  /**
+   * Bytes in base64 added behind the verified download. An ONNX file is a protobuf message, so entries appended to it
+   * join its metadata; the recognizer needs three that the published Hindi and Nepali files lack.
+   */
+  readonly suffix?: string
+}
+
+/** A pinned CTC model of one language. */
+export interface IndicModelAssets {
+  readonly license: string
+  readonly model: Asset
+  readonly tokens: Asset
 }
 
 /** Pinned Whisper model bundle (encoder, decoder, tokens, and upstream license). */
@@ -35,6 +48,8 @@ export interface RuntimeLock {
   readonly models: Readonly<Record<WhisperModelVariant, WhisperModelAssets>>
   /** Whisper tiny, used by `fastEnglish` to transcribe English and identify other languages; absent in older locks. */
   readonly router?: WhisperModelAssets
+  /** One model each for Hindi and Nepali; absent in older locks. */
+  readonly indic?: Readonly<Record<IndicLanguage, IndicModelAssets>>
   readonly vad: Asset
 }
 
@@ -49,7 +64,15 @@ export interface RuntimePaths {
   readonly routerEncoder?: string | undefined
   readonly routerDecoder?: string | undefined
   readonly routerTokens?: string | undefined
+  /** Hindi and Nepali model files, all four or none. */
+  readonly indicHiModel?: string | undefined
+  readonly indicHiTokens?: string | undefined
+  readonly indicNeModel?: string | undefined
+  readonly indicNeTokens?: string | undefined
 }
+
+/** The Hindi and Nepali files among the runtime paths. */
+export type IndicPaths = Pick<RuntimePaths, 'indicHiModel' | 'indicHiTokens' | 'indicNeModel' | 'indicNeTokens'>
 
 /**
  * Load the bundled pinned asset manifest from `runtime/assets.json`.
@@ -87,10 +110,15 @@ async function matchesAsset(path: string, asset: Asset, signal: AbortSignal): Pr
     if (!info.isFile()) {
       throw new SpeechWhisperError(`Speech asset is not a regular file: ${path}`, 'SPEECH_WHISPER_VERIFICATION_FAILED')
     }
-    if (info.size !== asset.bytes) return false
+    const suffix = Buffer.from(asset.suffix ?? '', 'base64')
+    if (info.size !== asset.bytes + suffix.length) return false
     const digest = createHash('sha256')
-    for await (const chunk of createReadStream(path, { signal })) digest.update(chunk as Buffer)
-    return digest.digest('hex') === asset.sha256
+    for await (const chunk of createReadStream(path, { signal, end: asset.bytes - 1 })) digest.update(chunk as Buffer)
+    if (digest.digest('hex') !== asset.sha256) return false
+    if (suffix.length === 0) return true
+    const tail: Buffer[] = []
+    for await (const chunk of createReadStream(path, { signal, start: asset.bytes })) tail.push(chunk as Buffer)
+    return Buffer.concat(tail).equals(suffix)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     return false
@@ -111,6 +139,58 @@ function routerPaths(config: Config, lock: RuntimeLock): Pick<RuntimePaths, 'rou
     routerDecoder: join(root, lock.router.decoder.name),
     routerTokens: join(root, lock.router.tokens.name),
   }
+}
+
+/** Directory holding the Hindi and Nepali files. */
+function indicRoot(config: Config): string {
+  return join(config.dataRoot, 'models', 'indicconformer')
+}
+
+/** Whether Hindi or Nepali can come up at all under this configuration. */
+function wantsIndic(config: Config): boolean {
+  const allowed = config.languageCandidates
+  return config.indicModels && config.modelDirectory === undefined && (allowed.length === 0 || allowed.includes('hi') || allowed.includes('ne'))
+}
+
+/** The Hindi and Nepali files paired with their pins, by the name of their runtime path; empty when they are off. */
+function indicAssets(config: Config, lock: RuntimeLock): readonly (readonly [keyof IndicPaths, Asset])[] {
+  if (!wantsIndic(config) || lock.indic === undefined) return []
+  const { hi, ne } = lock.indic
+  return [['indicHiModel', hi.model], ['indicHiTokens', hi.tokens], ['indicNeModel', ne.model], ['indicNeTokens', ne.tokens]]
+}
+
+/**
+ * The Hindi and Nepali files on disk. They are optional like the fast English route: without them Whisper transcribes
+ * these languages too.
+ * @param config - data directory and languages.
+ * @param lock - pinned assets.
+ * @param signal - cancellation.
+ * @returns all four paths, or an empty object when any file is missing or does not match its pin.
+ */
+async function verifiedIndic(config: Config, lock: RuntimeLock, signal: AbortSignal): Promise<IndicPaths> {
+  const found: { -readonly [K in keyof IndicPaths]: IndicPaths[K] } = {}
+  for (const [name, asset] of indicAssets(config, lock)) {
+    const path = join(indicRoot(config), asset.name)
+    if (!await matchesAsset(path, asset, signal)) return {}
+    found[name] = path
+  }
+  return found
+}
+
+/**
+ * Fetch the Hindi and Nepali models in the background, so that nobody waits for them and an existing install gains them.
+ * @param config - origins and languages.
+ * @param signal - cancellation.
+ * @param lockOverride - optional lock for tests.
+ * @returns the paths once all files are present and verified, or undefined when these models are off.
+ */
+export async function prepareIndic(config: Config, signal: AbortSignal, lockOverride?: RuntimeLock): Promise<IndicPaths | undefined> {
+  const { lock } = resolveRuntime(config, lockOverride)
+  const assets = indicAssets(config, lock)
+  if (assets.length === 0) return undefined
+  for (const [, asset] of assets) await downloadPinned(config, asset, indicRoot(config), signal, () => {})
+  const verified = await verifiedIndic(config, lock, signal)
+  return verified.indicHiModel === undefined ? undefined : verified
 }
 
 function resolveRuntime(config: Config, lockOverride?: RuntimeLock): { lock: RuntimeLock; modelRoot: string; paths: RuntimePaths } {
@@ -257,7 +337,8 @@ export async function inspectRuntime(
   lockOverride?: RuntimeLock,
 ): Promise<RuntimePaths | undefined> {
   const { lock, paths } = resolveRuntime(config, lockOverride)
-  return await verifyRuntime(config, paths, lock, signal) ? await withVerifiedRouter(paths, lock, signal) : undefined
+  if (!await verifyRuntime(config, paths, lock, signal)) return undefined
+  return { ...await withVerifiedRouter(paths, lock, signal), ...await verifiedIndic(config, lock, signal) }
 }
 
 /**
@@ -310,6 +391,7 @@ export async function downloadAsset(
       if (completedBytes !== asset.bytes || digest.digest('hex') !== asset.sha256) {
         throw new SpeechDownloadError({ resource: asset.name, source, reason: 'integrity' })
       }
+      if (asset.suffix !== undefined) await appendFile(partial, Buffer.from(asset.suffix, 'base64'))
       signal.throwIfAborted()
       await rename(partial, destination)
       return destination
@@ -375,5 +457,5 @@ export async function prepareRuntime(
       'SPEECH_WHISPER_VERIFICATION_FAILED',
     )
   }
-  return await withVerifiedRouter(paths, lock, signal)
+  return { ...await withVerifiedRouter(paths, lock, signal), ...await verifiedIndic(config, lock, signal) }
 }

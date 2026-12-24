@@ -5842,6 +5842,12 @@ export interface Config {
    */
   fastEnglish: boolean
   /**
+   * Transcribe Hindi and Nepali with one small model each (AI4Bharat IndicConformer, about 138 MB per language), which
+   * hear these languages far better than Whisper. Used when Hindi or Nepali is asked for, or detected among
+   * `languageCandidates`; downloaded in the background only when those candidates or no candidates allow them.
+   */
+  indicModels: boolean
+  /**
    * Languages automatic detection may choose from, as Whisper codes such as `en`, `hi` and `ne`; empty lets it choose
    * any language. Applies only when the language is `auto`, so speech that switches between these languages is not
    * labelled as a neighbouring one.

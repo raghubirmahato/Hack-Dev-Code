@@ -17,6 +17,12 @@ export interface Config {
    */
   fastEnglish: boolean
   /**
+   * Transcribe Hindi and Nepali with one small model each (AI4Bharat IndicConformer, about 138 MB per language), which
+   * hear these languages far better than Whisper. Used when Hindi or Nepali is asked for, or detected among
+   * `languageCandidates`; downloaded in the background only when those candidates or no candidates allow them.
+   */
+  indicModels: boolean
+  /**
    * Languages automatic detection may choose from, as Whisper codes such as `en`, `hi` and `ne`; empty lets it choose
    * any language. Applies only when the language is `auto`, so speech that switches between these languages is not
    * labelled as a neighbouring one.
@@ -73,6 +79,7 @@ export const Config: z<Partial<Config>, Config> = z.object({
   providerId: z.string().min(1).default('whisper-local'),
   model: z.union(['turbo', 'large-v3', 'medium', 'small']).default('small'),
   fastEnglish: z.boolean().default(true),
+  indicModels: z.boolean().default(true),
   languageCandidates: z.array(z.string().pattern(/^[a-z]{2,3}$/)).default([]),
   dataRoot: z.string().min(1).required(),
   modelDirectory: z.union([z.string().min(1), z.const(undefined)]),

@@ -19,6 +19,10 @@ async function main(): Promise<void> {
     routerEncoder: z.string().min(1).optional(),
     routerDecoder: z.string().min(1).optional(),
     routerTokens: z.string().min(1).optional(),
+    indicHiModel: z.string().min(1).optional(),
+    indicHiTokens: z.string().min(1).optional(),
+    indicNeModel: z.string().min(1).optional(),
+    indicNeTokens: z.string().min(1).optional(),
   }).parse(raw)
   const config = Object.assign(Config(z.record(z.string(), z.unknown()).parse(raw)), paths)
   const token = z.string().regex(/^[a-f0-9]{64}$/u).parse(process.env.DSH_SPEECH_TOKEN)
