@@ -377,6 +377,8 @@ export interface Config {
   visionModel?: string
   /** Deployment ceiling for review-fix rounds after the first review of each gate (default 2). */
   maxFixRounds?: number
+  /** Longest time one mission may take, in minutes (default 360); the workflow engine alone would stop it after 30. */
+  maxMinutes?: number
   /** Maximum characters of shared memory placed in any one agent prompt (default 6000). */
   maxMemoryChars?: number
   /** Maximum characters in the parent-facing report (default 16384). */
@@ -425,6 +427,7 @@ export const Config: z<Config> = z.object({
   maxWaves: z.number().step(1).min(1).max(6).default(3),
   visionModel: z.string().default(''),
   maxFixRounds: z.number().step(1).min(0).max(6).default(2),
+  maxMinutes: z.number().step(1).min(1).max(1440).default(360),
   maxMemoryChars: z.number().step(1).min(500).max(100_000).default(6000),
   maxResultChars: z.number().step(1).min(1000).max(Number.MAX_SAFE_INTEGER).default(16_384),
   maxFactChecks: z.number().step(1).min(1).max(40).default(8),
@@ -456,6 +459,7 @@ interface ResolvedConfig {
   readonly maxWaves: number
   readonly visionModel: string
   readonly maxFixRounds: number
+  readonly maxMinutes: number
   readonly maxMemoryChars: number
   readonly maxResultChars: number
   readonly maxFactChecks: number
@@ -647,6 +651,7 @@ function resolveConfig(config: Config): ResolvedConfig {
     maxWaves: config.maxWaves ?? 3,
     visionModel: config.visionModel ?? '',
     maxFixRounds: config.maxFixRounds ?? 2,
+    maxMinutes: config.maxMinutes ?? 360,
     maxMemoryChars: config.maxMemoryChars ?? 6000,
     maxResultChars: config.maxResultChars ?? 16_384,
     maxFactChecks: config.maxFactChecks ?? 8,
@@ -715,23 +720,20 @@ function resolveConfig(config: Config): ResolvedConfig {
 }
 
 /**
- * Resolve one model-selected cap against its deployment ceiling.
+ * Resolve one model-selected cap against its deployment ceiling. More than the ceiling means "as much as allowed".
  * @param label - the cap's name, for the error.
  * @param requested - what the model asked for, if anything.
  * @param ceiling - the deployment's ceiling, used when nothing was asked.
  * @param min - the smallest value accepted.
  * @returns the cap to run with.
- * @throws {ToolArgsError} when the request is not an integer of at least `min` or exceeds the ceiling.
+ * @throws {ToolArgsError} when the request is not an integer of at least `min`.
  */
 export function resolveCap(label: string, requested: number | undefined, ceiling: number, min: number): number {
   const value = requested ?? ceiling
   if (!Number.isSafeInteger(value) || value < min) {
     throw new ToolArgsError([`${label} must be a safe integer of at least ${min}`])
   }
-  if (value > ceiling) {
-    throw new ToolArgsError([`${label} ${value} exceeds the deployment ceiling ${ceiling}`])
-  }
-  return value
+  return Math.min(value, ceiling)
 }
 
 /** Follow-up waves plan at most this many tasks (mirrors FOLLOW_UP_CAP in the script). */
@@ -1003,6 +1005,7 @@ export function apply(ctx: Context, config: Config): void {
       args: scriptArgs,
       subagentProvider: resolved.subagentProvider,
       maxTotalAgents,
+      timeoutMs: resolved.maxMinutes * 60_000,
       parent,
       signal: exec.signal,
       // Builder worktrees are created and merged by host code; the script calls these instead of starting agents.

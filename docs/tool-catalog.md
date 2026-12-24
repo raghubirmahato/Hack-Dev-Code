@@ -3156,14 +3156,7 @@ The shared board of every agent working on this task: you, the agent that starte
     },
     "kind": {
       "type": "string",
-      "description": "For post: note (default), question, answer, warning or done.",
-      "enum": [
-        "note",
-        "question",
-        "answer",
-        "warning",
-        "done"
-      ]
+      "description": "For post: note (default), question, answer, warning or done; anything else counts as a note."
     },
     "to": {
       "type": "string",

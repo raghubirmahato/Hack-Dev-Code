@@ -6981,6 +6981,8 @@ export interface Config {
   visionModel?: string
   /** Deployment ceiling for review-fix rounds after the first review of each gate (default 2). */
   maxFixRounds?: number
+  /** Longest time one mission may take, in minutes (default 360); the workflow engine alone would stop it after 30. */
+  maxMinutes?: number
   /** Maximum characters of shared memory placed in any one agent prompt (default 6000). */
   maxMemoryChars?: number
   /** Maximum characters in the parent-facing report (default 16384). */

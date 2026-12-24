@@ -345,14 +345,16 @@ export function applyReadImageTool(ctx: Context, selection: CallFileSelection): 
       // aggregate bound applies beside the per-image bound.
       const byteCap = Math.min(attachments.imageLimits.maxImageBytes, attachments.imageLimits.maxMessageImageBytes)
       const data = await files.fs.readBytes(target, exec.signal, byteCap)
-      const mediaType = declared ?? sniffImageMediaType(data)
+      // The bytes say what the picture is; downloads and screenshots often carry another format's extension.
+      const sniffed = sniffImageMediaType(data)
+      const mediaType = sniffed ?? declared
       if (mediaType === undefined) {
         throw new ImageInputError(
           `cannot read "${target.displayPath}": the file content is not a supported image format; read_image accepts PNG/JPEG/WebP/GIF`,
           'IMAGE_UNSUPPORTED_FORMAT',
         )
       }
-      if (declared === undefined) assertDeploymentAccepts(attachments, mediaType, target.displayPath)
+      if (mediaType !== declared) assertDeploymentAccepts(attachments, mediaType, target.displayPath)
       // Persist before returning: the image block must reference a durably
       // committed object by the time the tool/result event is appended.
       let ref: ImageAttachmentRef
@@ -360,7 +362,7 @@ export function applyReadImageTool(ctx: Context, selection: CallFileSelection): 
         ref = await attachments.saveImage({ data, mediaType, name: basename(target.displayPath) })
       } catch (error: unknown) {
         throw saveFailure(error, attachments, {
-          displayPath: target.displayPath, extension, mediaType, sniffed: declared === undefined,
+          displayPath: target.displayPath, extension, mediaType, sniffed: sniffed !== undefined,
         })
       }
       ctx.emit('fs/observed', target, { kind: 'present', version: info.version }, exec)

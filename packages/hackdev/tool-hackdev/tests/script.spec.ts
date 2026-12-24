@@ -1132,7 +1132,7 @@ describe('helpers', () => {
     expect(resolveCap('maxTasks', undefined, 12, 1)).toBe(12)
     expect(resolveCap('maxTasks', 3, 12, 1)).toBe(3)
     expect(resolveCap('maxFixRounds', 0, 2, 0)).toBe(0)
-    expect(() => resolveCap('maxTasks', 13, 12, 1)).toThrow('exceeds the deployment ceiling')
+    expect(resolveCap('maxTasks', 13, 12, 1)).toBe(12)
     expect(() => resolveCap('maxTasks', 0, 12, 1)).toThrow('at least 1')
     expect(() => resolveCap('maxTasks', 1.5, 12, 1)).toThrow('safe integer')
   })

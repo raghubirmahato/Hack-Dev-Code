@@ -498,7 +498,7 @@ function registerTeamBoard(ctx: Context, boardDir: string): BoardAccess {
     parameters: {
       action: { type: 'string', required: true, enum: ['post', 'read', 'claim', 'release'], description: 'post, read, claim or release.' },
       text: { type: 'string', description: 'For post: what to tell the others, at most 1200 characters.' },
-      kind: { type: 'string', enum: [...BOARD_KINDS], description: 'For post: note (default), question, answer, warning or done.' },
+      kind: { type: 'string', description: 'For post: note (default), question, answer, warning or done; anything else counts as a note.' },
       to: { type: 'string', description: 'For post: all (default), parent, or the agent id of the one agent it is for (from list_agents or an earlier post).' },
       as: { type: 'string', description: 'The short name you go by on the board, such as api or tests; kept from your first post or claim.' },
       paths: { type: 'array', items: { type: 'string' }, description: 'For claim and release: files or folders, relative to the workspace.' },

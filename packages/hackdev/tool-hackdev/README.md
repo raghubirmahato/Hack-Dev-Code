@@ -35,6 +35,7 @@ Mount the tool where agents run, with the workflow engine and subagents availabl
 | `maxWaves` | `3` | Ceiling on build waves per mission |
 | `visionModel` | `''` | Image-capable model for the quality/UX gate; empty uses the default route |
 | `maxFixRounds` | `2` | Review-fix rounds after the first review of each gate |
+| `maxMinutes` | `360` | Longest time one mission may take; the workflow engine alone would stop it after 30 minutes |
 | `maxMemoryChars` | `6000` | Shared memory placed in any one agent prompt |
 | `maxResultChars` | `16384` | Size of the report returned to the lead agent |
 | `maxFactChecks` | `8` | Read-only inspection commands the fact-checker may re-run per wave |
