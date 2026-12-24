@@ -16,7 +16,8 @@ film.json:
 check is how mistakes are found: count everything that must not be doubled or missing, above all the things people hold and sit in (oars 2, boats 1,
 umbrellas 1), and ask yes-or-no questions about what matters, colours too ("Is the tea brown?": "yes"). Everything in the picture is counted, the background too: where the place
 has more of a thing (cups on a kitchen shelf, boats in a harbour), do not count it but ask about the one that matters ("Does she hold exactly one cup?": "yes").
-Four or five checks for a shot are enough; each one that fails for no good reason costs two minutes. Extra arms, legs, spouts and wheels are looked for anyway. In a picture that fails only the
+Four or five checks for a shot are enough; each one that fails for no good reason costs two minutes. Ask only
+what anybody would answer the same way ("Is a red kite in the sky?"), nothing about degree (high, clearly, very, big). Extra arms, legs, spouts and wheels are looked for anyway. In a picture that fails only the
 mistake is painted anew; if that does not help, the whole picture, up to four tries (quick: two), and the best is kept.
 place is what all shots share. people: persons parted by semicolons, each beginning with the name that see uses; they are painted first, on their own.
 style, people and at least one shot with see and move are needed; the rest may be left out. For a photograph say so in style: "85 mm
@@ -182,8 +183,19 @@ def look(jobs, folder):
     return [{} for _ in jobs]
 
 
-def moved(told, clips, which, folder):
-    """What is no longer right in the middle and at the end of each clip, and whether things stayed the same from its first moment to its last."""
+def gone(fact, now, still):
+    """Whether a fact that the still picture showed is gone in a moment of its clip. now, still: how sure the judge is of it in each. A question
+    the judge could not answer firmly about the still says nothing about the movement, and a new take costs over three minutes."""
+    if fact == SAME:
+        return now < .9
+    if '?' in fact:
+        return still >= .8 and now < .35
+    return now < .5
+
+
+def moved(told, clips, which, folder, still):
+    """What is no longer right in the middle and at the end of each clip, and whether things stayed the same from its first moment to its last.
+    still: how sure the judge was of each fact in the picture that the clip began with."""
     jobs, whose = [], []
     for i in which:
         s, clip = told['shots'][i], clips[i]['out']
@@ -200,7 +212,7 @@ def moved(told, clips, which, folder):
             whose.append(i)
     faults = {i: set() for i in which}
     for i, f in zip(whose, look(jobs, folder)):
-        faults[i] |= {k for k, v in f.items() if v < (.9 if k == SAME else .5)}
+        faults[i] |= {k for k, v in f.items() if gone(k, v, still.get(i, {}).get(k, 1.0))}
     return {i: sorted(f) for i, f in faults.items()}
 
 
@@ -238,7 +250,8 @@ def paint(told, folder, quick):
         picture, facts = max(found[i], key=lambda f: sum(v >= .5 for v in f[1].values()) + sum(f[1].values()) / 100)
         chosen[i] = picture['out']
         wrong[i] = [k for k, v in facts.items() if v < .5]
-    return chosen, wrong
+    still = {i: next((facts for picture, facts in reversed(tries_) if picture['out'] == chosen[i]), {}) for i, tries_ in found.items() if tries_}
+    return chosen, wrong, still
 
 
 def even(x, level):
@@ -276,7 +289,7 @@ def main(argv):
     name = os.path.splitext(path)[0]
     folder = name + '-parts'
     os.makedirs(folder, exist_ok=True)
-    chosen, wrong = paint(told, folder, quick)
+    chosen, wrong, still = paint(told, folder, quick)
     seeds = [0] * len(told['shots'])
     pictures, clips, sounds, music = plan(told, folder, quick, seeds, None, chosen)
     make('hear', sounds, folder)
@@ -286,7 +299,7 @@ def main(argv):
     for n in range(3):   # Movement may add or lose things: look at the middle and the end, and do a wrong one again.
         clips = plan(told, folder, quick, seeds, takes, chosen)[1]
         make('animate', clips, folder)
-        faults = {i: [k for k in f if k not in wrong.get(i, ())] for i, f in moved(told, clips, ends, folder).items()}   # What the picture had wrong already, no other movement mends.
+        faults = {i: [k for k in f if k not in wrong.get(i, ())] for i, f in moved(told, clips, ends, folder, still).items()}   # What the picture had wrong already, no other movement mends.
         for i in ends:
             if i not in later or len(faults[i]) < len(later[i][1]):
                 later[i] = (takes.get(i, 0), faults[i])
