@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, utimes } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -195,6 +195,40 @@ describe('model files with added metadata', () => {
     // The same length with other bytes at the end is not the finished file.
     await downloadAsset({ ...asset, suffix: Buffer.from('other').toString('base64') }, root, new AbortController().signal)
     expect(requests).toBe(2)
+  })
+
+  it.each([true, false])('goes on with an interrupted download, or starts again when the server knows no ranges: %s', async (ranges) => {
+    const body = Buffer.from('0123456789'.repeat(1000))
+    const asked: (string | undefined)[] = []
+    const server = createServer((request, response) => {
+      asked.push(request.headers.range)
+      const from = Number(/bytes=(\d+)-/u.exec(request.headers.range ?? '')?.[1] ?? 0)
+      if (asked.length === 1) {
+        // The connection ends in the middle of the file.
+        response.writeHead(200, { 'content-length': String(body.length) })
+        response.write(body.subarray(0, 4000), () => { setTimeout(() => { response.destroy() }, 50) })
+        return
+      }
+      if (ranges && from > 0) response.writeHead(206, { 'content-range': `bytes ${from}-${body.length - 1}/${body.length}` })
+      response.end(ranges ? body.subarray(from) : body)
+    })
+    await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve) })
+    cleanup.push(() => { server.close() })
+    const root = await mkdtemp(join(tmpdir(), 'dsh-whisper-resume-'))
+    cleanup.push(() => rm(root, { recursive: true, force: true }))
+    const asset = {
+      name: 'model.onnx', url: `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/m`, bytes: body.length,
+      sha256: createHash('sha256').update(body).digest('hex'), suffix: Buffer.from('extra').toString('base64'),
+    }
+    await expect(downloadAsset(asset, root, new AbortController().signal)).rejects.toThrow()
+    const [left] = await readdir(root)
+    expect(left).toMatch(/\.part$/u)
+    // Another download may still be writing a fresh file; an old one is free to take.
+    await utimes(join(root, left ?? ''), new Date(0), new Date(0))
+    const path = await downloadAsset(asset, root, new AbortController().signal)
+    expect(asked[1]).toBe('bytes=4000-')
+    expect(await readFile(path)).toEqual(Buffer.concat([body, Buffer.from('extra')]))
+    expect(await readdir(root)).toEqual(['model.onnx'])
   })
 
   it('pins both languages with the entries the recognizer needs', () => {

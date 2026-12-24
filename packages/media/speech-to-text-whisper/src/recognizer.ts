@@ -21,7 +21,7 @@ import { SpeechWhisperError } from './error.ts'
 import type { WhisperTranscript } from './inference.ts'
 import { boundWhisperPrompt, SpeechInputError } from './input.ts'
 import { INITIAL_PROMPT_HEADER } from './process-server.ts'
-import { inspectRuntime, prepareIndic, prepareRouter, prepareRuntime, type RuntimeLock, type RuntimePaths } from './runtime.ts'
+import { inspectRuntime, prepareIndic, indicBegun, prepareRouter, prepareRuntime, type RuntimeLock, type RuntimePaths } from './runtime.ts'
 
 const transcriptSchema = z.object({
   text: z.string(),
@@ -293,6 +293,7 @@ export class WhisperWorker {
       inspection.signal.throwIfAborted()
       this.runtime = runtime
       if (runtime !== undefined && runtime.routerEncoder === undefined && this.config.fastEnglish) this.fetchRouter()
+      if (runtime !== undefined && await indicBegun(this.config)) this.fetchIndic()
       this.publish({
         phase: runtime ? 'standby' : 'unprepared',
         steps: this.state.steps.map(({ kind }) => ({

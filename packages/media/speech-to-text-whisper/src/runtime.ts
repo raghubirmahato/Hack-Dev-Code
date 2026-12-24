@@ -1,7 +1,7 @@
 /** Verified runtime assets and managed download preparation for local Whisper transcription. */
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, randomUUID, type Hash } from 'node:crypto'
 import { createReadStream, createWriteStream, readFileSync } from 'node:fs'
-import { access, appendFile, mkdir, rename, rm, stat } from 'node:fs/promises'
+import { access, appendFile, mkdir, readdir, rename, rm, stat, utimes } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -178,6 +178,19 @@ async function verifiedIndic(config: Config, lock: RuntimeLock, signal: AbortSig
 }
 
 /**
+ * Whether the Hindi and Nepali models were asked for before but are not all here, as after closing the app meanwhile.
+ * @param config - where the models are kept.
+ * @returns true when their folder holds anything.
+ */
+export async function indicBegun(config: Config): Promise<boolean> {
+  try {
+    return (await readdir(indicRoot(config))).length > 0
+  } catch (_noSuchFolder) {
+    return false
+  }
+}
+
+/**
  * Fetch the Hindi and Nepali models in the background, so that nobody waits for them and an existing install gains them.
  * @param config - origins and languages.
  * @param signal - cancellation.
@@ -341,8 +354,60 @@ export async function inspectRuntime(
   return { ...await withVerifiedRouter(paths, lock, signal), ...await verifiedIndic(config, lock, signal) }
 }
 
+/** How long a partial file must have been left alone before another download takes it over; a live one grows all the time. */
+const ABANDONED_MS = 15_000
+
+/** The partial files of one asset that no download writes any more. */
+async function abandonedPartials(root: string, asset: Asset): Promise<{ path: string; size: number }[]> {
+  const found: { path: string; size: number }[] = []
+  for (const name of await readdir(root)) {
+    if (!name.startsWith(`${asset.name}.`) || !name.endsWith('.part')) continue
+    const path = join(root, name)
+    const info = await stat(path).catch((_gone: unknown) => undefined)
+    if (info !== undefined && Date.now() - info.mtimeMs >= ABANDONED_MS) found.push({ path, size: info.size })
+  }
+  return found.sort((left, right) => right.size - left.size)
+}
+
+/** Delete what interrupted downloads of a finished file left behind. */
+async function removeAbandoned(root: string, asset: Asset): Promise<void> {
+  for (const { path } of await abandonedPartials(root, asset)) await rm(path, { force: true })
+}
+
 /**
- * Download into a unique partial file, verify exact byte length and SHA-256, then publish atomically.
+ * Take over what an interrupted download of the same file left behind. Renaming makes it this download's own, so that
+ * the app and the background service, which share the folder, never write one file together.
+ * @param root - the folder of the finished file.
+ * @param asset - the file being downloaded.
+ * @param partial - this download's own partial file.
+ * @param digest - receives the bytes already there.
+ * @returns how many bytes are there.
+ */
+async function resumePartial(root: string, asset: Asset, partial: string, digest: Hash, signal: AbortSignal): Promise<number> {
+  for (const { path, size } of await abandonedPartials(root, asset)) {
+    if (size === 0 || size >= asset.bytes) {
+      await rm(path, { force: true })
+      continue
+    }
+    try {
+      await rename(path, partial)
+    } catch (_takenByAnotherDownload) {
+      continue
+    }
+    await utimes(partial, new Date(), new Date())
+    let length = 0
+    for await (const chunk of createReadStream(partial, { signal })) {
+      digest.update(chunk as Buffer)
+      length += (chunk as Buffer).length
+    }
+    return length
+  }
+  return 0
+}
+
+/**
+ * Download into a unique partial file, verify exact byte length and SHA-256, then publish atomically. An interrupted
+ * download leaves its partial file, and the next one goes on from there.
  * @param asset - pinned release identity.
  * @param root - provider-owned cache directory.
  * @param signal - preparation cancellation.
@@ -362,15 +427,25 @@ export async function downloadAsset(
   try {
     await mkdir(root, { recursive: true })
     if (await matchesAsset(destination, asset, signal)) return destination
+    let keepPartial = false
     try {
-      const response = await fetch(asset.url, { signal })
+      let digest = createHash('sha256')
+      let completedBytes = await resumePartial(root, asset, partial, digest, signal)
+      keepPartial = true
+      const response = await fetch(asset.url, { signal, ...completedBytes === 0 ? {} : { headers: { range: `bytes=${completedBytes}-` } } })
       source = new URL(response.url || asset.url).origin
       if (!response.ok || !response.body) {
         await response.body?.cancel()
+        keepPartial = response.status >= 500
         throw new SpeechDownloadError({ resource: asset.name, source, reason: 'http', status: response.status })
       }
-      const digest = createHash('sha256')
-      let completedBytes = 0
+      const resumed = completedBytes > 0 && response.status === 206
+      if (!resumed) {
+        // A server without ranges sends the whole file again.
+        digest = createHash('sha256')
+        completedBytes = 0
+        await rm(partial, { force: true })
+      }
       const publish = (): void => {
         report({ phase: 'downloading', resource: asset.name, completedBytes, totalBytes: asset.bytes })
       }
@@ -379,6 +454,7 @@ export async function downloadAsset(
         transform(chunk: Buffer, _encoding, callback) {
           completedBytes += chunk.length
           if (completedBytes > asset.bytes) {
+            keepPartial = false
             callback(new SpeechDownloadError({ resource: asset.name, source, reason: 'integrity' }))
             return
           }
@@ -387,16 +463,18 @@ export async function downloadAsset(
           callback(null, chunk)
         },
       })
-      await pipeline(response.body, hashing, createWriteStream(partial, { flags: 'wx', mode: 0o600 }), { signal })
+      await pipeline(response.body, hashing, createWriteStream(partial, { flags: resumed ? 'a' : 'wx', mode: 0o600 }), { signal })
+      keepPartial = false
       if (completedBytes !== asset.bytes || digest.digest('hex') !== asset.sha256) {
         throw new SpeechDownloadError({ resource: asset.name, source, reason: 'integrity' })
       }
       if (asset.suffix !== undefined) await appendFile(partial, Buffer.from(asset.suffix, 'base64'))
       signal.throwIfAborted()
       await rename(partial, destination)
+      await removeAbandoned(root, asset)
       return destination
     } finally {
-      await rm(partial, { force: true })
+      if (!keepPartial) await rm(partial, { force: true })
     }
   } catch (error) {
     const timedOut = timeoutOf(signal)
