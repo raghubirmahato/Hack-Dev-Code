@@ -3108,6 +3108,15 @@ function heldKeys(modifiers: string | undefined): Chord | undefined {
   return chords[0]
 }
 
+/**
+ * Whether an opened target is a web page, which the default browser shows without anything left to find or wait for.
+ * @param target - the target as passed to the system.
+ * @returns true for http and https addresses.
+ */
+export function isWebAddress(target: string): boolean {
+  return /^https?:\/\//iu.test(target)
+}
+
 /** Guidance placed next to the desktop tools. */
 export const DISPLAY_GUIDANCE = `Whole-desktop tools use the real mouse and keyboard, so they reach everything a person can: the Start menu, taskbar, system tray, notifications, desktop icons, shell shortcuts (win+r, win+e, win+d, alt+tab, ctrl+shift+esc), and apps that ignore background input (modern Notepad, Settings, many games and Electron or WinUI apps).
 - Several monitors may be connected: desktop_list_displays shows each with its position on the virtual desktop. desktop_screenshot captures one display or all of them (scaled to max_dimension) and returns how to turn an image point into desktop coordinates.
@@ -4324,7 +4333,9 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       }
       const opened = assertSafeOpenTarget(raw)
       await backend.open(opened)
-      return { done: `Opened ${opened}. Use desktop_window wait or list to find its window.` }
+      return { done: isWebAddress(opened)
+        ? `Opened ${opened} in the default browser. When opening it was the whole request, it is done: do not check the window.`
+        : `Opened ${opened}. If you need its window, use desktop_window wait or list.` }
     },
   }), options)
 

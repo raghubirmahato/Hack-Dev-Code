@@ -114,6 +114,13 @@ describe('window snapshot defaults', () => {
   })
 })
 
+it('knows a web page, after which there is no window to look for', async () => {
+  const { isWebAddress } = await import('../src/displays.ts')
+  expect(isWebAddress('https://github.com')).toBe(true)
+  expect(isWebAddress('ms-settings:display')).toBe(false)
+  expect(isWebAddress('C:\\notes\\http.txt')).toBe(false)
+})
+
 describe('essential tool set', () => {
   it('leaves windows to the whole-desktop tools where they exist', async () => {
     const { isCoreDriverTool } = await import('../src/index.ts')
