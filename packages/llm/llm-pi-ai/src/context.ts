@@ -268,9 +268,18 @@ export interface PiImageRequestBudget {
   maxWidth: number
   /** Maximum request height in pixels. */
   maxHeight: number
-  /** Hard encoded-byte limit for one request image; pi also uses it as the preferred target. */
+  /** Hard encoded-byte limit for one request image. */
   maxImageBytes: number
 }
+
+/**
+ * Preferred encoded bytes per pixel. Every step of a conversation sends all of its pictures again, so on an ordinary line
+ * a dozen PNG screenshots cost more time than the model's answer. A screenshot at JPEG quality 85 needs about 0.1.
+ */
+const TARGET_BYTES_PER_PIXEL = 0.13
+
+/** Pictures up to this size are always sent as they are stored. */
+const SMALL_IMAGE_BYTES = 64 * 1024
 
 /**
  * Resolve the request target for one source under the route budgets.
@@ -279,11 +288,9 @@ export interface PiImageRequestBudget {
  * @returns dimensions and byte target shared by serialization and screenshot coordinate mapping.
  */
 export function requestImageTarget(ref: ImageAttachmentRef, budget: PiImageRequestBudget): ImageRequestTarget {
-  return {
-    ...requestImageDimensions(ref.width, ref.height, budget.maxPixels, budget.maxWidth, budget.maxHeight),
-    maxImageBytes: budget.maxImageBytes,
-    imageTargetBytes: budget.maxImageBytes,
-  }
+  const dimensions = requestImageDimensions(ref.width, ref.height, budget.maxPixels, budget.maxWidth, budget.maxHeight)
+  const preferred = Math.max(SMALL_IMAGE_BYTES, Math.round(dimensions.width * dimensions.height * TARGET_BYTES_PER_PIXEL))
+  return { ...dimensions, maxImageBytes: budget.maxImageBytes, imageTargetBytes: Math.min(budget.maxImageBytes, preferred) }
 }
 
 /**

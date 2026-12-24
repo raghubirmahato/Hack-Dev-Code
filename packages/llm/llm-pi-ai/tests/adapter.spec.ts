@@ -427,7 +427,7 @@ describe('PiAiAdapter provider routing', () => {
     expect(readImageRequest).toHaveBeenCalledWith(ref, {
       width: 1,
       height: 1,
-      maxImageBytes: 786_432, imageTargetBytes: 786_432,
+      maxImageBytes: 786_432, imageTargetBytes: 65_536,
     }, expect.any(AbortSignal))
     expect(JSON.stringify(server.requests[0])).toContain(MODEL_IMAGE_PATH)
     expect(server.paths).toEqual(['/v1/responses'])
@@ -1526,11 +1526,11 @@ it('resolves the exact pi-ai image budget for screenshot coordinates', () => {
 
 
 it.each([
-  [{}, { width: 627, height: 2000, maxImageBytes: 786_432, imageTargetBytes: 786_432 }],
+  [{}, { width: 627, height: 2000, maxImageBytes: 786_432, imageTargetBytes: 163_020 }],
   [{
     requestImageMaxDimension: 3000, requestImageMaxBytes: 500_000,
   }, {
-    width: 940, height: 3000, maxImageBytes: 500_000, imageTargetBytes: 500_000,
+    width: 940, height: 3000, maxImageBytes: 500_000, imageTargetBytes: 366_600,
   }],
 ])('uses the same catalog and override image target for coordinates and the wire request: %j', async (overrides, expected) => {
   const server = await mockServer([{ events: anthropicTextEvents }])

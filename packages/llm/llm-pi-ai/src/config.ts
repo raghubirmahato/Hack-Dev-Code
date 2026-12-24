@@ -517,7 +517,7 @@ export function resolveProfiles(
   for (const [provider, source] of entries) {
     rejectRemovedFields(provider, source)
     if ('imageTargetBytes' in source) {
-      throw new Error('llm-pi-ai: imageTargetBytes is not configurable; pi uses the effective per-image cap as the target')
+      throw new Error('llm-pi-ai: imageTargetBytes is not configurable; pi derives it from the size of the picture')
     }
     if ('maxImageBytes' in source) {
       throw new Error(`llm-pi-ai: provider "${provider}" must use requestImageMaxBytes to set the per-image cap; maxImageBytes is internal`)
