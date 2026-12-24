@@ -21,6 +21,7 @@ import { SKILL_CONTENT, SKILL_DESCRIPTION, SKILL_NAME, SKILL_WHEN_TO_USE } from 
 import { FileDescriptionStore, type DescriptionStore } from './store.ts'
 import { MEANING_PROMPT } from './screen.ts'
 import { screenStructure } from './structure.ts'
+import { applyPageTool } from './page-tool.ts'
 import { applyVisionTools } from './tools.ts'
 import { WindowsOcrWorker } from './windows-ocr.ts'
 
@@ -209,7 +210,10 @@ export function apply(ctx: Context, config: Config, internals: VisionBridgeInter
   }, store)
   ctx.effect(() => ctx.llm.registerImageDescriber(describer), 'llm-vision-bridge.describer')
   // inspect_image and compare_images need files and stored images; they exist while both services are mounted.
-  ctx.inject(['tools', 'fs', 'attachments'], (scope) => { applyVisionTools(scope, describer) })
+  ctx.inject(['tools', 'fs', 'attachments'], (scope) => {
+    applyVisionTools(scope, describer)
+    applyPageTool(scope, describer)
+  })
   // The skill's registration belongs to the scope, so it goes when the skill registry or this plugin does.
   ctx.inject(['skills'], (scope) => {
     scope.skills.register({ name: SKILL_NAME, description: SKILL_DESCRIPTION, whenToUse: SKILL_WHEN_TO_USE, content: SKILL_CONTENT, source: 'bundled' })

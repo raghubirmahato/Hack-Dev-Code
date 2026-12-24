@@ -18897,6 +18897,9 @@ importers:
 
   packages/llm/llm-vision-bridge:
     dependencies:
+      '@hackdevcode/dsh-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
       '@hackdevcode/dsh-home-paths':
         specifier: workspace:*
         version: link:../../util/home-paths
@@ -18925,9 +18928,6 @@ importers:
       '@hackdevcode/dsh-attachment':
         specifier: workspace:*
         version: link:../../attachment/attachment
-      '@hackdevcode/dsh-brand':
-        specifier: workspace:*
-        version: link:../../util/brand
       '@hackdevcode/dsh-fs':
         specifier: workspace:*
         version: link:../../fs/fs

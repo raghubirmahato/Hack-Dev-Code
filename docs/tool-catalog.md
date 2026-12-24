@@ -17,7 +17,7 @@ This table connects model-visible tool names to the plugin package and service s
 | --- | --- | --- | --- | --- | --- |
 | `@hackdevcode/dsh-tool-audio` | `create_speech`, `read_audio` | `ctx.workingDirectory`, `ctx.tools`, `ctx.fs`, `ctx.textToSpeech (create_speech)`, `FFmpeg on the host (execution)`, `sherpa-onnx-node + Whisper tiny ONNX weights downloaded on first use (execution)` | `tool/call`, `fs/observed after read presence/absence`, `cached model files on first use`, `the spoken WAV file`, `tool/result` | - | Decodes audio to 16 kHz mono via FFmpeg, runs Silero VAD and chunked Whisper tiny ONNX locally via `sherpa-onnx-node` (MIT weights downloaded on first use with pinned SHA-256 checks). |
 | `@hackdevcode/dsh-tool-video` | `read_video` | `ctx.workingDirectory`, `ctx.tools`, `ctx.fs`, `ctx.attachments (registration)`, `ctx.llm + an image-capable route or an image describer (execution)`, `FFmpeg on the host (execution)` | `tool/call`, `fs/observed after read presence/absence`, `durable attachments (one per frame)`, `tool/result` | - | Not registered without `ctx.attachments`. A text-only route may call it while an image describer is registered (`@hackdevcode/dsh-llm-vision-bridge` in the base bundle): each frame then reaches the model as a description or OCR text. Without FFmpeg on the host every call fails with `VIDEO_DECODER_UNAVAILABLE`. |
-| `@hackdevcode/dsh-llm-vision-bridge` | `compare_images`, `inspect_image` | `ctx.llm`, `ctx.tools`, `ctx.fs`, `ctx.attachments (registration)`, `ctx.workingDirectory (relative paths)`, `a vision-capable route for answers (execution)` | `tool/call`, `fs/observed after read presence/absence`, `durable attachments (read files and zoomed regions)`, `tool/result` | - | Registered by the vision bridge (base bundle) while an attachment store and filesystem are mounted. Both tools work on text-only routes: the answer comes from the configured or a discovered vision route, or the calling route when it accepts images, and the colours, regions and match scores are measured from the pixels on the host, so they are returned even when no vision route answers. A `sha256:` handle names an image the vision bridge has seen since the host started. The package also registers the `visual-reproduction` skill. |
+| `@hackdevcode/dsh-llm-vision-bridge` | `compare_images`, `inspect_image`, `view_page` | `ctx.llm`, `ctx.tools`, `ctx.fs`, `ctx.attachments (registration)`, `ctx.workingDirectory (relative paths)`, `a vision-capable route for answers (execution)` | `tool/call`, `fs/observed after read presence/absence`, `durable attachments (read files and zoomed regions)`, `tool/result` | - | Registered by the vision bridge (base bundle) while an attachment store and filesystem are mounted. Both tools work on text-only routes: the answer comes from the configured or a discovered vision route, or the calling route when it accepts images, and the colours, regions and match scores are measured from the pixels on the host, so they are returned even when no vision route answers. A `sha256:` handle names an image the vision bridge has seen since the host started. The package also registers the `visual-reproduction` skill. |
 | `@hackdevcode/dsh-tool-session-control` | `session_send_message` | `ctx.tools`, `ctx.sessionController`, `ctx.workspaceRegistry`, `a calling Agent` | `tool/call`, `agent/inbox/spliced in the recipient`, `tool/result` | - | The dsh-web-app bundle mounts this package on a disabled row; the Web Session controller activates each target. |
 | `@hackdevcode/dsh-plugin-manager` | `plugin_manager` | `ctx.tools`, `ctx.pluginManager`, `ctx.sandboxPolicy` | `tool/call`, `tool/result`, `user/message` | - | - |
 | `@hackdevcode/dsh-plugin-market` | `plugin_market` | `ctx.tools`, `ctx.pluginMarket` | `tool/call`, `tool/result` | - | - |
@@ -279,6 +279,47 @@ Ask a vision model a specific question about images and get exact colours measur
   },
   "required": [
     "images"
+  ]
+}
+```
+
+Source: [`packages/llm/llm-vision-bridge/src/tools.ts`](../packages/llm/llm-vision-bridge/src/tools.ts)
+
+### `view_page`
+
+See a web page you made (an HTML file or a localhost address) as pictures at desktop and phone width, with its script errors, files that did not load and anything wider than the screen. Uses an invisible browser of this computer: install nothing and write no screenshot scripts. Pass script to try the page in the same call (type into a filter, submit a form) and get back what it returns.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "page": {
+      "type": "string",
+      "description": "Path of an HTML file, or an address on localhost."
+    },
+    "widths": {
+      "type": "array",
+      "description": "Screen widths in pixels; default 1280 and 390.",
+      "items": {
+        "type": "integer"
+      }
+    },
+    "script": {
+      "type": "string",
+      "description": "JavaScript to run in the loaded page on each screen; its last value is returned, await works."
+    },
+    "pictures": {
+      "type": "string",
+      "description": "page shows the whole page, column after column (default); screen the visible part (default with script); none.",
+      "enum": [
+        "page",
+        "screen",
+        "none"
+      ]
+    }
+  },
+  "required": [
+    "page"
   ]
 }
 ```

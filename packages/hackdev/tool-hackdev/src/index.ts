@@ -74,7 +74,7 @@ const READ_ONLY_TOOLS = new Set([
   'read', 'read_image', 'read_audio', 'read_video', 'glob', 'grep', 'code_search', 'lsp',
   'web_search', 'web_fetch', 'skill', 'load_tools', 'tool_search',
   'list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource',
-  'compare_images', 'inspect_image', 'memory_recall',
+  'compare_images', 'inspect_image', 'view_page', 'memory_recall',
   'list_agents', 'wait_agent', 'board_wait', 'list_subagent_models', 'team_task_list', 'team_task_get',
   'schedule_list', 'schedule_view', 'get_goal', 'job_list', 'job_output',
 ])

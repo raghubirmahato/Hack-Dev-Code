@@ -9,7 +9,7 @@ kind: "package-reference"
 
 This plugin gives text-only models sight. When a request with images goes to a model whose route accepts text only, the LLM runtime asks this plugin to describe each image. It asks a vision-capable model the installation already has, and the text-only model receives that description. The base bundle mounts it, so it needs no setup.
 
-It also adds the `inspect_image` and `compare_images` tools and the `visual-reproduction` skill for rebuilding what an image shows. Colours and match scores are measured from the pixels locally, so they are exact even when no vision route answers.
+The `view_page` tool shows a web page the model made at desktop and phone width, with its errors. It also adds the `inspect_image` and `compare_images` tools and the `visual-reproduction` skill for rebuilding what an image shows. Colours and match scores are measured from the pixels locally, so they are exact even when no vision route answers.
 
 ## Table of Contents
 
@@ -76,6 +76,8 @@ Both tools are registered while an attachment store and a filesystem are mounted
   - their weighted overall score, out of 100.
 
   It names each ninth of the image that differs: brighter or darker, more or less saturated, a hue shift (named), or a warmer or cooler tint on near-grey surfaces. It also notes a different aspect ratio. A vision route then lists the differences, the most important first, each with a concrete fix in numbers, for the `3d`, `design`, `ui` or `general` focus. The measured `score` is also returned as a structured field, so a loop can stop when it no longer improves. A difference image, the reference in light grey with the differing pixels in red (stronger where they differ more), is stored as an image attachment in the reference's shape, at least 256 pixels on its longest side; the result names its handle and the share of pixels that differ, so a model can open it with `inspect_image`. The vision route is not sent it.
+
+- **`view_page`** opens an HTML file or a localhost address in an installed Chrome, Edge or Chromium, invisibly and with a throwaway profile, and returns pictures at 1280 and 390 pixels (or up to three `widths`), with the page cut every 1,600 pixels into columns that stand side by side, so that text stays readable. After a `script` only the visible part is shown unless `pictures` asks for the whole `page`. It names script and console errors, files that did not load, elements wider than the screen and a missing phone setting. An optional `script` runs in the page first, to try a filter or a form, and its last value is returned. Pages on other computers are refused; the browser tools open those.
 
 The `visual-reproduction` skill is registered while a skill registry is mounted. It tells a model how to analyse a website or screen visually, read a video's motion, and rebuild a photo as a photoreal 3D render (Blender's Cycles renderer, real-world sizes, Principled BSDF materials, sRGB-to-linear colour conversion) or a design as a web page. In each case it runs a loop of inspect, build, render, `compare_images` and fix until the score stops improving.
 
@@ -160,7 +162,7 @@ OCR of the same file gives the same text, and the result is kept per attachment 
 
 #### What the model sees
 
-`inspect_image` returns one text result: the images it sent, with their handles; for a region, how its positions map to the original; the vision route's answer, labelled with the route and focus; and the measurements. `compare_images` returns, in order, the measured scores, the regions that differ, the vision route's list of differences and fixes, and both images' measurements.
+`view_page` returns, for each screen, a few lines of text (the page's height, what the script returned, what is wrong) and one or two pictures. `inspect_image` returns one text result: the images it sent, with their handles; for a region, how its positions map to the original; the vision route's answer, labelled with the route and focus; and the measurements. `compare_images` returns, in order, the measured scores, the regions that differ, the vision route's list of differences and fixes, and both images' measurements.
 
 ##### Inspected region
 
