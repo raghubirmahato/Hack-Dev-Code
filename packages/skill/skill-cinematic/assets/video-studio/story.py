@@ -14,7 +14,9 @@ film.json:
                 "words": "I walked home slowly", "seconds": 3}, ...]}
 
 check is how mistakes are found: count everything that must not be doubled or missing, above all the things people hold and sit in (oars 2, boats 1,
-umbrellas 1), and ask yes-or-no questions about what matters, colours too ("Is the tea brown?": "yes"). Extra arms, legs, spouts and wheels are looked for anyway. In a picture that fails only the
+umbrellas 1), and ask yes-or-no questions about what matters, colours too ("Is the tea brown?": "yes"). Everything in the picture is counted, the background too: where the place
+has more of a thing (cups on a kitchen shelf, boats in a harbour), do not count it but ask about the one that matters ("Does she hold exactly one cup?": "yes").
+Four or five checks for a shot are enough; each one that fails for no good reason costs two minutes. Extra arms, legs, spouts and wheels are looked for anyway. In a picture that fails only the
 mistake is painted anew; if that does not help, the whole picture, up to four tries (quick: two), and the best is kept.
 place is what all shots share. people: persons parted by semicolons, each beginning with the name that see uses; they are painted first, on their own.
 style, people and at least one shot with see and move are needed; the rest may be left out. For a photograph say so in style: "85 mm
