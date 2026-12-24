@@ -144,7 +144,7 @@ it('verifies signatures once when publishing a stable-marked build to all three 
     const dualSummary = await desktopPublicationSummary(
       dual.manifest.source, dual.plans, 'c'.repeat(64), true, dual.route.deploymentEnvironment!, dual.config.bucket,
     )
-    expect(dualSummary).toContain('<code>stable</code>, <code>nightly</code>')
+    expect(dualSummary).toContain('<code>stable</code>, <code>develop</code>, <code>nightly</code>')
     expect(dualSummary).toContain('Staged update rollout (stable)')
     expect(dualSummary).toContain('Staged update rollout (nightly)')
 
