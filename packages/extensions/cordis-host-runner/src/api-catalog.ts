@@ -4164,10 +4164,22 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'episodic memories tagged as preferences or stored as important as one.',
       },
       {
+        signature: 'async aboutPerson(limit: number, except: ReadonlySet<string>): Promise<EpisodicMemory[]>',
+        description: 'Facts about the person, their people and their things, the most important and latest first.',
+        parameters: [{ name: 'limit', description: 'most facts.' }, { name: 'except', description: 'ids to leave out.' }],
+        returns: 'the facts.',
+      },
+      {
         signature: 'async deleteEpisode(id: string): Promise<boolean>',
         description: 'Delete one episodic memory by identifier.',
         parameters: [{ name: 'id', description: 'episodic memory identifier.' }],
         returns: '`true` if a row was deleted, `false` if no matching row existed.',
+      },
+      {
+        signature: 'async forget(ids: readonly string[]): Promise<{ removed: string[]; missing: string[] }>',
+        description: 'Remove facts and playbooks for good: their text is overwritten in the database file, not only unlisted.',
+        parameters: [{ name: 'ids', description: 'ids of facts, or names or ids of playbooks.' }],
+        returns: 'which were removed and which were not stored.',
       },
       {
         signature: 'async tidyMemory(): Promise<TidyMemoryResult>',
@@ -4204,6 +4216,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Increment `successCount` or `failureCount` for an existing procedural playbook.',
         parameters: [{ name: 'name', description: 'unique playbook name.' }, { name: 'succeeded', description: '`true` to increment `successCount`, `false` to increment `failureCount`.' }],
         returns: 'the updated procedural playbook.',
+      },
+      {
+        signature: 'async recordPlaybookRun(name: string, calls: number, counts: boolean): Promise<void>',
+        description: 'Record what a finished task that followed a playbook cost, so later versions of it can be measured against its best.',
+        parameters: [{ name: 'name', description: 'playbook identifier.' }, { name: 'calls', description: 'tool calls the task took.' }, { name: 'counts', description: 'whether this also counts as a success; false when the agent recorded the outcome itself.' }],
       },
       {
         signature: 'async deletePlaybook(name: string): Promise<boolean>',
@@ -13202,7 +13219,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ProceduralPlaybook',
-    declaration: 'export interface ProceduralPlaybook {\n    readonly id: string;\n    readonly name: string;\n    readonly domain: string;\n    readonly trigger: string;\n    readonly steps: readonly string[];\n    readonly successCount: number;\n    readonly failureCount: number;\n    readonly lastUsedAt?: number;\n    readonly createdAt: number;\n    readonly updatedAt: number;\n}',
+    declaration: 'export interface ProceduralPlaybook {\n    readonly id: string;\n    readonly name: string;\n    readonly domain: string;\n    readonly trigger: string;\n    readonly steps: readonly string[];\n    readonly successCount: number;\n    readonly failureCount: number;\n    readonly bestCalls?: number;\n    readonly lastUsedAt?: number;\n    readonly createdAt: number;\n    readonly updatedAt: number;\n}',
   },
   {
     name: 'ProductEvent',

@@ -302,11 +302,26 @@ async recallEpisodes(query: string, options: RecallEpisodesOptions = {}): Promis
 async preferences(): Promise<EpisodicMemory[]>
 
 /**
+ * Facts about the person, their people and their things, the most important and latest first.
+ * @param limit - most facts.
+ * @param except - ids to leave out.
+ * @returns the facts.
+ */
+async aboutPerson(limit: number, except: ReadonlySet<string>): Promise<EpisodicMemory[]>
+
+/**
  * Delete one episodic memory by identifier.
  * @param id - episodic memory identifier.
  * @returns `true` if a row was deleted, `false` if no matching row existed.
  */
 async deleteEpisode(id: string): Promise<boolean>
+
+/**
+ * Remove facts and playbooks for good: their text is overwritten in the database file, not only unlisted.
+ * @param ids - ids of facts, or names or ids of playbooks.
+ * @returns which were removed and which were not stored.
+ */
+async forget(ids: readonly string[]): Promise<{ removed: string[]; missing: string[] }>
 
 /**
  * Tidy episodic memory: merge exact duplicates (same scope and the same text once case and spacing are ignored) into
@@ -353,6 +368,14 @@ async listPlaybooks(filter: PlaybookFilter = {}): Promise<ProceduralPlaybook[]>
  * @returns the updated procedural playbook.
  */
 async recordPlaybookOutcome(name: string, succeeded: boolean): Promise<ProceduralPlaybook>
+
+/**
+ * Record what a finished task that followed a playbook cost, so later versions of it can be measured against its best.
+ * @param name - playbook identifier.
+ * @param calls - tool calls the task took.
+ * @param counts - whether this also counts as a success; false when the agent recorded the outcome itself.
+ */
+async recordPlaybookRun(name: string, calls: number, counts: boolean): Promise<void>
 
 /**
  * Delete a procedural playbook by unique `name`.
