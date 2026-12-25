@@ -3358,13 +3358,20 @@ const SEQUENCE_STEP_SPEC = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    action: { type: 'string', required: true, description: 'launch, open, keys, type, wait, read, ocr, element, focus, minimize, maximize, restore, close, move, click, drag, scroll, sleep, reserve or release.' },
+    action: {
+      type: 'string',
+      required: true,
+      description: 'What to do. Fields in brackets must be in the same step: launch [app] (target opens a file in it), open [target], '
+        + 'keys [keys], type [text], wait [title or text], read, screenshot, ocr, element [element_action and name or index], '
+        + 'focus, minimize, maximize, restore or close [handle or title], move [x and y], click [x and y], drag [x, y, to_x and to_y], '
+        + 'scroll [x, y and direction], sleep [ms], reserve [handle or title], release.',
+    },
     seconds: { type: 'number', description: 'reserve: lease in seconds (default 120).' },
     optional: { type: 'boolean', description: 'Carry on when this step fails, for things that may not be there (a save prompt, a cookie banner, a first-run dialog). The result says the step was skipped and why.' },
     app: { type: 'string', description: 'launch: app name, such as "Calculator".' },
-    keys: { type: 'string', description: 'keys: chords such as "ctrl+s" or "alt+tab enter".' },
+    keys: { type: 'string', description: 'keys: the chords to press, always given with this action, such as "ctrl+s" or "alt+tab enter".' },
     text: { type: 'string', description: 'type: text to type, a newline presses Enter; wait: wait until the window shows this text.' },
-    target: { type: 'string', description: 'open: path, URL or URI.' },
+    target: { type: 'string', description: 'open: path, URL or URI; launch: file to open in the app.' },
     title: { type: 'string', description: 'wait, read, ocr, element, focus, minimize, maximize, restore, close, move: part of the window title or the process name; keys and type: window to bring forward first.' },
     handle: { type: 'number', description: 'Window handle, instead of title.' },
     window: { type: 'number', description: 'Same as handle, the name the single-action tools use.' },
