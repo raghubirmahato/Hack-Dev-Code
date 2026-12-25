@@ -4,7 +4,10 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { LINUX_PASTE, OPEN_SCRIPT, fitScale, linuxBackend, linuxDragArgs, parseWmctrl, parseXrandr, selectWindow, waitForWindow, windowOutcome, windowsBackend } from '../src/displays.ts'
+import {
+  LINUX_PASTE, OPEN_SCRIPT, OPEN_WITH_SCRIPT, openWithScript, fitScale, linuxBackend, linuxDragArgs, parseWmctrl,
+  parseXrandr, selectWindow, waitForWindow, windowOutcome, windowsBackend,
+} from '../src/displays.ts'
 import type { CommandRunner, WindowInfo } from '../src/displays.ts'
 import { parseKeys } from '../src/keys.ts'
 
@@ -234,6 +237,18 @@ describe('real keyboard input', () => {
       ['wmctrl', '-ir', '0x1400007', '-b', 'add,maximized_vert,maximized_horz'],
       ['sh', '-c', OPEN_SCRIPT, 'sh', 'https://example.com'],
     ])
+  })
+})
+
+describe('opening a file in a certain app', () => {
+  it('hands the file over as one argument, spaces and quotes included', async () => {
+    const calls: string[][] = []
+    const run: CommandRunner = async (file, args) => { calls.push([file, ...args]); return '' }
+    await linuxBackend(run, { DISPLAY: ':0' }).launch('mousepad', '/tmp/my notes.txt')
+    expect(calls.at(-1)?.slice(0, 6)).toEqual(['sh', '-c', OPEN_WITH_SCRIPT, 'sh', 'mousepad', '/tmp/my notes.txt'])
+    const script = openWithScript('Paint', "C:/it's here.png")
+    expect(script).toContain("$c = 'mspaint'")
+    expect(script).toContain("$f = 'C:/it''s here.png'")
   })
 })
 

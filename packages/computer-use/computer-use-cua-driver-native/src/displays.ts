@@ -162,8 +162,11 @@ export interface DisplayBackend {
   tabCount?(handle: number): Promise<number>
   /** Move and resize one window in virtual-desktop pixels. */
   place(handle: number, x: number, y: number, width: number, height: number, signal?: AbortSignal): Promise<void>
-  /** Start an installed app by its name (as in the Start menu or application menu) or by its command; returns what was started. */
-  launch(app: string): Promise<string>
+  /**
+   * Start an installed app by its name (as in the Start menu or application menu) or by its command, with `file` opened
+   * in it when given; returns what was started.
+   */
+  launch(app: string, file?: string): Promise<string>
   /** Elements of one window by name, type and automation id (numbered lines), where the platform has element access. */
   findElements?(handle: number, query: ElementQuery): Promise<string>
   /** Operate a numbered element; returns its line afterwards, or `CLICK x y` / `TYPE x y` when real input is needed. */
@@ -1152,6 +1155,27 @@ export function launchScript(app: string): string {
     + 'throw (\'no installed app is named like "\' + $q + \'" and it is not a command\' + $(if ($near.Count -gt 0) { \'; similar apps: \' + ($near -join \', \') } else { \'; check the name in the Start menu\' })) } }'
 }
 
+/** Programs of Windows whose command is not their name. */
+const WINDOWS_COMMANDS: Readonly<Record<string, string>> = { paint: 'mspaint', wordpad: 'write', 'file explorer': 'explorer', word: 'winword', powerpoint: 'powerpnt' }
+
+/**
+ * PowerShell that opens a file in one installed app. The Start menu starts apps without a file, so the program behind
+ * the entry is started, or for a packaged app its command.
+ * @param app - app name or command.
+ * @param file - path or address to open.
+ * @returns the script.
+ */
+export function openWithScript(app: string, file: string): string {
+  const command = WINDOWS_COMMANDS[app.trim().toLowerCase()] ?? app.trim()
+  return `$q = ${psQuote(app.trim())}; $c = ${psQuote(command)}; $f = ${psQuote(file)}; $exe = ''; `
+    + 'try { $items = @((New-Object -ComObject Shell.Application).NameSpace(\'shell:AppsFolder\').Items()); '
+    + '$m = @($items | Where-Object { $_.Name -eq $q }) + @($items | Where-Object { $_.Name -like ($q + \'*\') } | Sort-Object { $_.Name.Length }); '
+    + 'foreach ($i in $m) { $t = [string]$i.ExtendedProperty(\'System.Link.TargetParsingPath\'); if ($t -like \'*.exe\' -and (Test-Path -LiteralPath $t)) { $exe = $t; break } } } catch { }; '
+    + 'if ($exe -eq \'\') { if ($c -notlike \'*.exe\') { $c += \'.exe\' }; $g = Get-Command -Name $c -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1; if ($g) { $exe = $g.Source } }; '
+    + 'if ($exe -eq \'\') { throw (\'no program was found for "\' + $q + \'" that takes a file; start the app and use its own Open command\') }; '
+    + 'Start-Process -FilePath $exe -ArgumentList (\'"\' + $f + \'"\') -ErrorAction Stop; \'Opened \' + $f + \' in \' + $q'
+}
+
 /** Every monitor as JSON, read fresh from Windows: device name, whether primary, and bounds in physical pixels. */
 const LIST_SCREENS = '@([HackDev.Desk]::Monitors()) | ConvertTo-Json -Compress'
 
@@ -1502,8 +1526,8 @@ export function windowsBackend(run?: ScriptRunner, options: WindowsBackendOption
     async place(handle, x, y, width, height, signal) {
       await input([{ op: 'place', handle, x, y, width, height }], { handle }, signal)
     },
-    async launch(app) {
-      return ps(launchScript(app), 20_000)
+    async launch(app, file) {
+      return ps(file === undefined ? launchScript(app) : openWithScript(app, file), 20_000)
     },
     async findElements(handle, query) {
       return ps(`${UIA_CHECK}[HackDev.Uia]::Find(${int(handle)}, ${psQuote(query.name ?? '')}, ${psQuote(query.role ?? '')}, ${psQuote(query.automationId ?? '')}, 15)`, 15_000)
@@ -1799,6 +1823,14 @@ const STARTER = 'out=$(mktemp); setsid "$@" >"$out" 2>&1 </dev/null & pid=$!; n=
  */
 export const LAUNCH_SCRIPT = 'app="$1"; shift; vars="$*"; set -f; set -- $app; '
   + 'if command -v "$1" >/dev/null 2>&1; then env $vars setsid -f "$@" >/dev/null 2>&1; else set -- env $vars gtk-launch "$app"; '
+  + `${STARTER}; fi`
+
+/**
+ * Shell script that opens the file or address $2 in the app $1, a command on PATH or a desktop entry id; later arguments
+ * as in {@link LAUNCH_SCRIPT}.
+ */
+export const OPEN_WITH_SCRIPT = 'app="$1"; file="$2"; shift 2; '
+  + 'if command -v "$app" >/dev/null 2>&1; then env "$@" setsid -f "$app" "$file" >/dev/null 2>&1; else set -- env "$@" gtk-launch "$app" "$file"; '
   + `${STARTER}; fi`
 
 /** Shell script that opens $1 with its default app. */
@@ -2794,13 +2826,15 @@ export function linuxBackend(
           await helper('wmctrl', ['-ir', id, '-e', `0,${int(x)},${int(y)},${inner}`], signal)
         }, signal)
     },
-    async launch(app) {
+    async launch(app, file) {
       const name = app.trim()
       // In a Wayland session that keeps its windows private, apps start as X11 apps under XWayland, so these tools can
       // list, read and operate them.
       const asX11 = wayland && (env['DISPLAY'] ?? '').length > 0 && await whichCompositor() === 'xwayland'
-      const start = (command: string): Promise<string> =>
-        run('sh', ['-c', LAUNCH_SCRIPT, 'sh', accessibleLaunch(command), ...asX11 ? X11_APP_ENV : [], ...ACCESSIBLE_APP_ENV])
+      const settings = [...asX11 ? X11_APP_ENV : [], ...ACCESSIBLE_APP_ENV]
+      const start = (command: string): Promise<string> => file === undefined
+        ? run('sh', ['-c', LAUNCH_SCRIPT, 'sh', accessibleLaunch(command), ...settings])
+        : run('sh', ['-c', OPEN_WITH_SCRIPT, 'sh', command, file, ...settings])
       try {
         await start(name)
       } catch (error) {
@@ -2808,7 +2842,7 @@ export function linuxBackend(
         const [app, ...others] = matchApps(await desktopApps(env), name)
         if (app !== undefined && (others.length === 0 || app.name.toLowerCase() === name.toLowerCase())) {
           await start(app.id)
-          return `Started ${app.name} (${app.id})`
+          return `${file === undefined ? 'Started' : `Opened ${file} in`} ${app.name} (${app.id})`
         }
         const choices = app === undefined ? '' : ` Apps like it: ${[app, ...others].slice(0, 6).map(one => `${one.name} (${one.id})`).join(', ')}.`
         throw new CuaDriverError(
@@ -3972,24 +4006,27 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
   }
 
   /** Start an app by name and report the window it opened. */
-  const launchApp = async (app: string, signal?: AbortSignal, onWindow?: (window: WindowInfo) => void): Promise<string> => {
+  const launchApp = async (app: string, signal?: AbortSignal, onWindow?: (window: WindowInfo) => void, file?: string): Promise<string> => {
     const trimmed = app.trim()
     if (trimmed.length === 0) throw new CuaDriverError('app is empty', 'CUA_DRIVER_INVALID_ARGUMENT')
     const name = assertSafeOpenTarget(trimmed)
-    const before = new Set((await backend.windows()).map(window => window.handle))
-    const started = await backend.launch(name)
+    const before = new Map((await backend.windows()).map(window => [window.handle, window.title]))
+    // An app that is open already shows the file in its window, which then changes its title.
+    const isNew = (window: WindowInfo): boolean => !before.has(window.handle)
+      || (file !== undefined && window.foreground && before.get(window.handle) !== window.title)
+    const started = file === undefined ? await backend.launch(name) : await backend.launch(name, file)
     const words = launchWords(name)
     const deadline = Date.now() + 10_000
     while (Date.now() < deadline) {
       signal?.throwIfAborted()
       await new Promise(resolve => setTimeout(resolve, 400))
-      const fresh = (await backend.windows()).filter(window => !before.has(window.handle))
+      const fresh = (await backend.windows()).filter(isNew)
       if (fresh.length === 0) continue
       // Apps often show a prompt or splash first (a restore-session question, a start screen) and their main window a
       // moment later: let the windows settle, report the largest new one as the app's window, and name the others.
       await new Promise(resolve => setTimeout(resolve, LAUNCH_SETTLE_MS))
       signal?.throwIfAborted()
-      const settled = (await backend.windows()).filter(window => !before.has(window.handle))
+      const settled = (await backend.windows()).filter(isNew)
       const pool = settled.length > 0 ? settled : fresh
       const matching = pool.filter(window => words.some(word => `${window.title} ${window.process}`.toLowerCase().includes(word)))
       const main = (matching.length > 0 ? matching : pool).toSorted((a, b) => b.width * b.height - a.width * a.height)[0] as WindowInfo
@@ -4558,20 +4595,21 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
 
   register(defineTool({
     name: 'desktop_open',
-    description: 'Start an installed app by name (app: "Calculator", "Microsoft Word", "Visual Studio Code", "chrome") and report the window it opened with its numbered controls; or open a file, folder, URL, or a system page (on Windows, settings pages such as ms-settings:display or ms-settings:network) with its default app, the way double-clicking it would.',
+    description: 'Start an installed app by name (app: "Calculator", "Microsoft Word", "Visual Studio Code", "chrome") and report the window it opened with its numbered controls; or open a file in a certain app (app and target together); or open a file, folder, URL, or a system page (on Windows, settings pages such as ms-settings:display or ms-settings:network) with its default app, the way double-clicking it would.',
     parameters: {
       app: { type: 'string', description: 'Name of an installed app as shown in the Start menu or application menu, or its command (on Linux with arguments, such as "mousepad --disable-server").' },
       target: {
         type: 'string',
-        description: 'Instead of app: local path, URL, or URI such as ms-settings:bluetooth '
-          + '(exploit/script protocol handlers, UNC paths, and non-local file:// URLs are refused).',
+        description: 'Local path, URL, or URI such as ms-settings:bluetooth '
+          + '(exploit/script protocol handlers, UNC paths, and non-local file:// URLs are refused). With app it opens in that app, alone in the default one.',
       },
     },
     output: { schema: DONE_SCHEMA, render: (_args, value) => [{ type: 'text', text: value.done }] },
     async execute(args: { app?: string; target?: string }, execution) {
       if (args.app !== undefined && args.app.trim().length > 0) {
         let main: WindowInfo | undefined
-        const started = await launchApp(args.app, execution.signal, (window) => { main = window })
+        const file = args.target === undefined || args.target.trim() === '' ? undefined : assertSafeOpenTarget(args.target.trim())
+        const started = await launchApp(args.app, execution.signal, (window) => { main = window }, file)
         return { done: `${started}${main === undefined ? '' : await contents(main, execution.signal, ownerOf(execution))}` }
       }
       const raw = (args.target ?? '').trim()
@@ -5417,7 +5455,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       case 'reserve': case 'release':
         return reserveStep(step.action, await backend.windows(), step.handle, step.title, step.seconds, owner)
       case 'launch':
-        return launchApp(step.app ?? '', signal)
+        return launchApp(step.app ?? '', signal, undefined, step.target === undefined ? undefined : assertSafeOpenTarget(step.target))
       case 'element':
         return elementStep({
           action: step.element_action ?? '', index: step.index, name: step.name, role: step.role, value: step.value, window: step.handle, title: step.title,
