@@ -220,6 +220,10 @@ describe.skipIf(PYTHON === undefined)('AT-SPI controls script', () => {
     expect(out[42]).toBe('  [302] Button "Close" @(740,575)')
     expect(out.at(-2)).toMatch(/^\.\.\. entries of a long list that are out of view were not read/u)
     expect((await python(atspiArgs('find', 62, 'Table', 'cell 500', '', '', '15'), direct)).trim()).toBe('=[323] ListItem "Cell 500" @(100,305)')
+    if (direct) {
+      expect((await python(atspiArgs('find', 62, 'Table', 'cell 400', '', '', '15', 'distance'), true)).trim()).toBe('AWAY -100')
+      expect((await python(atspiArgs('find', 62, 'Table', 'cell 599', '', '', '15', 'distance'), true)).trim()).toBe('AWAY 99')
+    }
     // The element is reached by its real place in the list, not by its number.
     await python(atspiArgs('act', 62, 'Table', '323', 'select', ''), direct)
     expect(calls()).toEqual(['select_child Rows 500'])

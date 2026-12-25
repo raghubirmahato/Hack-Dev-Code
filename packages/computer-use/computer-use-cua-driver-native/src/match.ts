@@ -82,6 +82,22 @@ function plainLabel(text: string): string {
   return cleanLabel(text).replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()
 }
 
+/** The numbers of a label, in order: a different number is a different thing, however alike the names look. */
+function numbersOf(text: string): string {
+  return (text.match(/\p{Nd}+/gu) ?? []).join(' ')
+}
+
+/** Whether a label holds the query without cutting through a number: "Part 40" is not in "Part 400". */
+function holdsWhole(label: string, query: string): boolean {
+  const digit = /\p{Nd}/u
+  for (let at = label.indexOf(query); query !== '' && at >= 0; at = label.indexOf(query, at + 1)) {
+    const cutsStart = digit.test(query[0] ?? '') && digit.test(label[at - 1] ?? '')
+    const cutsEnd = digit.test(query.at(-1) ?? '') && digit.test(label[at + query.length] ?? '')
+    if (!cutsStart && !cutsEnd) return true
+  }
+  return false
+}
+
 /**
  * Optimal String Alignment (restricted Damerau-Levenshtein) edit distance: counts insertions, deletions,
  * substitutions, and adjacent transpositions (`Svae` <-> `Save` = 1).
@@ -170,8 +186,8 @@ function scoreCandidate(
     base = 90
     kind = 'close'
   } else if (
-    cleanName.startsWith(cleanQuery)
-    || (plainQuery.length > 0 && plainName.startsWith(plainQuery))
+    (cleanName.startsWith(cleanQuery) && (cleanQuery === '' || holdsWhole(cleanName, cleanQuery)))
+    || (plainName.startsWith(plainQuery) && holdsWhole(plainName, plainQuery))
   ) {
     base = 80
     kind = 'prefix'
@@ -179,8 +195,7 @@ function scoreCandidate(
     base = 65
     kind = 'word'
   } else if (
-    cleanName.includes(cleanQuery)
-    || (plainQuery.length > 0 && plainName.includes(plainQuery))
+    holdsWhole(cleanName, cleanQuery) || holdsWhole(plainName, plainQuery)
   ) {
     base = 50
     kind = 'contains'
@@ -194,7 +209,7 @@ function scoreCandidate(
     }
   }
 
-  if (base === undefined && plainQuery.length >= 3 && plainName.length >= 3) {
+  if (base === undefined && plainQuery.length >= 3 && plainName.length >= 3 && numbersOf(plainQuery) === numbersOf(plainName)) {
     const distance = editDistance(plainQuery, plainName)
     const limit = maxFuzzyDistance(plainQuery.length, plainName.length)
     if (distance > 0 && distance <= limit) {

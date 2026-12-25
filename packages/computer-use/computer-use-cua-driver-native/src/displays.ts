@@ -212,6 +212,11 @@ export interface ElementQuery {
   role?: string | undefined
   /** Automation id of the control. */
   automationId?: string | undefined
+  /**
+   * Also tell how far a named entry of a long list is from those in view, as a last line `AWAY <entries>`, negative
+   * for one before them. A backend that cannot tell leaves the line out.
+   */
+  distance?: boolean | undefined
 }
 
 /** Element operations that go through accessibility patterns rather than real input. */
@@ -3026,7 +3031,8 @@ export function linuxBackend(
       return withMenuNames(text, names)
     },
     async findElements(handle, query) {
-      const found = await accessible(handle, 'find', query.name ?? '', query.role ?? '', query.automationId ?? '', '15').catch((error: unknown) => {
+      const found = await accessible(handle, 'find', query.name ?? '', query.role ?? '', query.automationId ?? '', '15',
+        ...query.distance === true ? ['distance'] : []).catch((error: unknown) => {
         // An app without controls has no match, so the caller looks for the name in the text on screen instead.
         if (error instanceof CuaDriverError && error.code === 'CUA_DRIVER_NOT_FOUND' && error.message.includes('exposes no controls')) return ''
         throw error
@@ -6048,13 +6054,16 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     // Entries of a long list that the controls leave out are still on the screen, so it is read as well.
     const cut = !drawn && (first.includes(LONG_LIST_NOTE) || first.includes(MORE_ELEMENTS_NOTE))
     const onScreen = async (): Promise<string | undefined> => {
-      if (!cut) return undefined
+      // A list that tells how far away the entry is does not show it yet.
+      if (!cut || away !== undefined) return undefined
       const line = shown(formatOcr(await windowOcr(window, signal).catch((): OcrLine[] => [])))
       return line === undefined ? undefined : `${line.replace(/^\[\d+\] /u, '')} (read from the screen, so it has no number)`
     }
-    let asked = false, entry = 0, role = ''
+    let asked = false, entry = 0, role = '', away: number | undefined
     const look = async (): Promise<string | undefined> => {
-      const found = drawn ? await windowText(window, signal) : await backend.findElements?.(window.handle, { name: until }).catch(() => '') ?? ''
+      const found = drawn ? await windowText(window, signal) : await backend.findElements?.(window.handle, { name: until, distance: cut }).catch(() => '') ?? ''
+      const told = /^AWAY (-?\d+)$/mu.exec(found)?.[1]
+      away = told === undefined ? undefined : Number(told)
       const index = Number(/^[=~]?\[(\d+)\]/u.exec(found)?.[1])
       // An entry that is there but not in view: some apps bring it there themselves.
       if (!drawn && shown(found) === undefined && index > 0 && !asked) {
@@ -6070,11 +6079,16 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       return shown(found)?.replace(/^[=~]/u, '')
     }
     let line = await look() ?? await onScreen(), same = 0
-    let picture = await captureFingerprint(window).catch(() => '')
+    let picture = away !== undefined ? `${String(away)} away` : await captureFingerprint(window).catch(() => '')
     /** Rows that one notch passes, once two looks have told. */
     let pace = ROWS_PER_NOTCH, before: number | undefined, notches = NOTCHES_PER_LOOK, way = sign
     for (let turn = 0; turn < MOST_SCROLLS && line === undefined && same < 2; turn++) {
-      if (entry > 0) {
+      if (away !== undefined) {
+        if (before !== undefined && before !== away) pace = Math.max(0.2, Math.abs(before - away) / notches)
+        before = away
+        way = away > 0 ? -1 : 1
+        notches = Math.min(FAR_NOTCHES, Math.max(1, Math.round(Math.abs(away) / pace)))
+      } else if (entry > 0) {
         // The list knows the entry: its number and those in view tell how far to go, and which way.
         const text = await windowText(window, signal)
         // Where entries were left out the numbers do not count rows, so it goes on step by step as asked.
@@ -6095,7 +6109,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       await pause(SCROLL_SETTLE_MS, signal)
       line = await look() ?? await onScreen()
       // The picture tells the end: the text of a long list may show only its first entries.
-      const next = await captureFingerprint(window).catch(() => String(turn))
+      const next = away !== undefined ? `${String(away)} away` : await captureFingerprint(window).catch(() => String(turn))
       same = next === picture ? same + 1 : 0
       picture = next
     }
@@ -6519,6 +6533,8 @@ const MORE_ELEMENTS_NOTE = '... more elements were not read'
 /** Most times it scrolls on for a text, and the notches between two looks, few enough to pass nothing unseen. */
 const MOST_SCROLLS = 60
 const NOTCHES_PER_LOOK = 3
+/** Most notches at once towards an entry whose distance is known. */
+const FAR_NOTCHES = 200
 /** Rows of a list that a notch passes, until it is measured. */
 const ROWS_PER_NOTCH = 3
 

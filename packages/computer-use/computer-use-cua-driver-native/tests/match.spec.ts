@@ -53,6 +53,14 @@ describe('scored control matching (src/match.ts)', () => {
     expect(editDistance('continue', 'save')).toBeGreaterThan(4)
   })
 
+  it('never takes a name with another number for the one asked for', () => {
+    const parts = parseControlLines(['[1] ListItem "Part 490" @(10,10)', '[2] ListItem "Part 4000" @(10,20)', '[3] ListItem "Part 14" @(10,30)'])
+    expect(rankControlMatches(parts, 'Part 400')).toEqual([])
+    expect(rankControlMatches(parts, 'Prat 490').map(({ candidate, kind }) => [candidate.index, kind])).toEqual([[1, 'fuzzy']])
+    expect(rankControlMatches(parts, 'part 1')).toEqual([])
+    expect(rankControlMatches(parts, 'Part').map(({ candidate }) => candidate.index)).toEqual([1, 2, 3])
+  })
+
   it('ranks exact > close > prefix > whole-word > substring > fuzzy', () => {
     const candidates = parseControlLines([
       '[1] Button "Exprot" @(10,10)',

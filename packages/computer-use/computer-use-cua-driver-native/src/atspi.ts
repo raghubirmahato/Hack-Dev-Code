@@ -107,7 +107,7 @@ class Bus:
 
 BUS = None
 # The window, and whether entries of a long list were left out of the walk.
-FRAME, CUT = None, False
+FRAME, CUT, AWAY = None, False, None
 # The entries kept from further down a long list, and the place in the window of each numbered element.
 LATE, ORDER = set(), []
 # So many children of a container are walked wherever they are; of so many it is looked up whether they are in view.
@@ -177,6 +177,8 @@ def load(frame):
 def shorten(node, coord):
     """Keep the first children of a long list and those in view, wherever it is scrolled."""
     global CUT
+    if len(sys.argv) > 8 and sys.argv[8] and showing(node):
+        measure(node, coord, clean(sys.argv[4]).lower())
     rest = node.kids[FIRST:] if showing(node) else []
     size = len(rest)
     out = BUS.all([(k.ref, ACC, 'GetState', None) for k in rest] + [(k.ref, COMPONENT, 'GetExtents', ('(u)', (coord,))) for k in rest])
@@ -186,6 +188,21 @@ def shorten(node, coord):
     CUT = CUT or len(seen) < size
     LATE.update(seen)
     node.kids = node.kids[:FIRST] + seen
+
+def measure(node, coord, name):
+    """How many entries lie between those of a long list in view and the one with this name."""
+    global AWAY
+    size = len(node.kids)
+    out = BUS.all([(k.ref, PROPS, 'Get', ('(ss)', (ACC, 'Name'))) for k in node.kids] + [(k.ref, ACC, 'GetState', None) for k in node.kids]
+        + [(k.ref, COMPONENT, 'GetExtents', ('(u)', (coord,))) for k in node.kids])
+    names = [clean(n or '').lower() for n in out[:size]]
+    for kid, state, box in zip(node.kids, out[size:], out[2 * size:]):
+        kid.states, kid.boxes[coord] = States(state), box
+    hits = [i for i, n in enumerate(names) if n == name] or [i for i, n in enumerate(names) if name in n]
+    seen = [i for i, k in enumerate(node.kids) if in_view(k)]
+    if hits and seen:
+        # The one in the middle: column headers stay in view wherever the list is scrolled.
+        AWAY = hits[0] - seen[len(seen) // 2]
 
 def in_view(node):
     """Whether a control overlaps the window: GTK 3 calls rows scrolled away showing too, but places them far outside."""
@@ -700,7 +717,7 @@ def main():
             elif not own and kind(node) == 'MenuItem' and showing(node):
                 unnamed.append((index, line))
         rows = ['=[' + str(i) + '] ' + l for i, l in same] + ['~[' + str(i) + '] ' + l for i, l in partial]
-        print('\n'.join(rows[:limit] + ['?[' + str(i) + '] ' + l for i, l in unnamed]))
+        print('\n'.join(rows[:limit] + ['?[' + str(i) + '] ' + l for i, l in unnamed] + ([] if AWAY is None else ['AWAY ' + str(AWAY)])))
     elif mode == 'text':
         node, start, end = element(numbered, int(sys.argv[4])), int(sys.argv[5]), int(sys.argv[6])
         if (role_name(node) or '').lower() == 'password text':

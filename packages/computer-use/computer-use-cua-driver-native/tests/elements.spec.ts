@@ -733,6 +733,29 @@ describe('desktop_fill', () => {
     expect(missing.text).toContain('at its end now')
   }, 30_000)
 
+  it('jumps to an entry whose distance the list tells, back as well when it went too far', async () => {
+    const { backend } = fakeDesktop()
+    let top = 0
+    const scrolled: number[] = []
+    backend.readText = async () => `[1] Window "Save As"\n[2] List "Parts" @(300,250)\n[3] ListItem "Part ${String(top)}" @(300,220)\n`
+      + '... entries of a long list that are out of view were not read'
+    backend.findElements = async (_handle, query) => {
+      const wanted = Number(/\d+/u.exec(query.name ?? '')?.[0])
+      const line = wanted >= top && wanted < top + 8 ? `=[9] ListItem "${String(query.name)}" @(300,${String(220 + (wanted - top) * 10)})\n` : ''
+      return query.distance === true ? `${line}AWAY ${String(wanted - top - 4)}` : line
+    }
+    // Seven rows a notch, more than it takes for granted, so the first jump goes too far.
+    backend.scroll = async (_x, _y, notches) => {
+      scrolled.push(notches)
+      top = Math.min(1992, Math.max(0, top - notches * 7))
+    }
+    await mount(backend)
+    expect((await call('desktop_scroll', { x: 300, y: 250, direction: 'down', until: 'Part 400' })).text).toContain('ListItem \\"Part 400\\"')
+    expect(scrolled.length).toBeLessThan(5)
+    expect(scrolled[0]).toBeLessThan(-50)
+    expect(scrolled.some(notches => notches > 0)).toBe(true)
+  }, 30_000)
+
   it('finds an entry the controls leave out of a long list on the screen while scrolling past it', async () => {
     const { backend } = fakeDesktop()
     let top = 0
