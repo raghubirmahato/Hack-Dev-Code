@@ -268,7 +268,10 @@ export function registerMemoryTools(ctx: Context, service: MemoryStoreService): 
       render: (_args, result) => {
         const related = result.related ?? []
         if (result.episodes.length === 0 && result.playbooks.length === 0 && related.length === 0) {
-          return [{ type: 'text', text: 'No matching episodic memories or procedural playbooks found.' }]
+          return [{ type: 'text', text: 'Nothing about this is stored; another wording finds nothing either. '
+            + 'Do not look for it on the computer, in the person\'s files or in the memory databases. When the person just told you something, '
+            + 'store it as it is now and answer. When they asked for something of theirs, say that you do not know it. '
+            + 'For work on a project, go on without it.' }]
         }
         const lines: string[] = []
         if (result.episodes.length > 0) {

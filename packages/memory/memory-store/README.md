@@ -43,6 +43,8 @@ this one learned:
 - Learn the person's choices without being asked: when they state a preference or correct how you did something
   (another app, browser, site, music service, folder, wording), store it with importance 0.9 or more, so every new
   Session starts knowing it, and follow it from then on.
+- A date, appointment or arrangement of theirs that they mention in passing lasts too: store it with its full date.
+- Never search the person's files, calendar or the memory databases for something they did not ask you to look for.
 - Keep entries short, specific and verified; do not store guesses.
 ```
 

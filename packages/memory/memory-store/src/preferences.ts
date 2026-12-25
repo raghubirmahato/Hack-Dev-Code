@@ -28,13 +28,20 @@ export interface LearnedPreference {
   readonly topic: string
 }
 
+/** Something of the person's with a day or time: "my exam is on 5 March", "they moved my appointment to Friday". */
+const THEIR_DATE = new RegExp(String.raw`\b(?:my|our)\b[^.?!\n]{1,80}\b(?:on|at|to|until|by|is|from|for|due|starts?)\b[^.?!\n]{0,20}`
+  + String.raw`(?:\b\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b`
+  + String.raw`|\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2}\b`
+  + String.raw`|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}[./]\d{1,2}[./]\d{2,4}\b|\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b`
+  + String.raw`|\b(?:tomorrow|tonight)\b|\b\d{1,2}(?::\d{2}|\s?[ap]m)\b)`, 'iu')
+
 /**
- * Whether a message may hold a preference, so it is worth one short call.
+ * Whether a message may hold a preference or a date of the person's, so it is worth one short call.
  * @param text - what the person said.
  * @returns true when it sounds like one.
  */
 export function mayHoldPreference(text: string): boolean {
-  return text.trim().length >= 6 && SOUNDS_LIKE.test(text)
+  return text.trim().length >= 6 && (SOUNDS_LIKE.test(text) || THEIR_DATE.test(text))
 }
 
 /** The person as the one who does, wants or cannot do something, not somebody or something of theirs. */

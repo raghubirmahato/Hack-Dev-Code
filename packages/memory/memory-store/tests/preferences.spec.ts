@@ -79,8 +79,13 @@ describe('preferences from what a person says', () => {
     expect(adapter.requests).toHaveLength(0)
     expect(mayHoldPreference('call me Raghu')).toBe(true)
     expect(mayHoldPreference("I'm a teacher in Pokhara")).toBe(true)
+    // What is theirs and has a day.
+    for (const said of [
+      'By the way, my chemistry exam is on 5 March 2027. Wish me luck.', 'They moved my dentist appointment to Friday',
+      'my flight leaves at 7 pm from Pokhara', 'our rent is due on 1.2.2027',
+    ]) expect(mayHoldPreference(said), said).toBe(true)
     // Wishes for the task at hand cost nothing.
-    for (const wish of ['make sure it works on linux too', "don't push it yet", 'I want a landing page', 'why is it slow, I need it faster', 'the button is wrong, fix it']) {
+    for (const wish of ['make sure it works on linux too', "don't push it yet", 'I want a landing page', 'why is it slow, I need it faster', 'the button is wrong, fix it', 'fix my page and show it to me']) {
       expect(mayHoldPreference(wish)).toBe(false)
     }
   })
