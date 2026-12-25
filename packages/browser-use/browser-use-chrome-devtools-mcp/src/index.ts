@@ -22,6 +22,7 @@ export const inject = ['browserUse', 'agents', 'tools', 'systemPrompt', 'working
 /** Chrome release channel whose installation and profile are used. */
 export type { ChromeChannel } from './relay.ts'
 import type { ChromeChannel } from './relay.ts'
+import { holdRelay, type HeldRelay } from './shared-relay.ts'
 
 /** Capabilities shared by every Chrome connection mode. */
 export interface ChromeCapabilities {
@@ -116,7 +117,8 @@ const channel = Schema.union(['stable', 'beta', 'dev', 'canary'] as const)
 export const CHROME_GROUP = {
   name: 'chrome',
   description: 'control Google Chrome, the person\'s own signed-in Chrome when it allows remote debugging: open, read and switch tabs, click, fill forms, run page scripts, take screenshots, read console and network. Prefer it to desktop control for anything on a website.',
-  hint: 'Fill in a whole form with one fill_form call, using the uids of one take_snapshot: text as it is, a drop-down by the text of its option, '
+  hint: 'Open the page to work on with new_page or navigate_page: one opened with desktop_open may be in another browser that these tools do not see. '
+    + 'Fill in a whole form with one fill_form call, using the uids of one take_snapshot: text as it is, a drop-down by the text of its option, '
     + 'a date on the Date element itself (not its month, day and year parts) as YYYY-MM-DD, a radio button or check box as true. '
     + 'Pass includeSnapshot to see the outcome of an action in the same call. '
     + 'close_page cannot close the last tab: when that one is to be closed, close its window once with desktop_window, and try nothing else.',
@@ -269,16 +271,14 @@ function mountSite(ctx: Context, config: ChromeSiteConfig): void {
   const cli = fileURLToPath(import.meta.resolve('chrome-devtools-mcp/build/src/bin/chrome-devtools-mcp.js'))
   const userDataDir = chromeUserDataDir(config.channel)
   // One relay for every Session, so Chrome asks the person to allow the connection once.
-  let relay: Promise<string> | undefined
-  const runningChrome = (): Promise<string> => {
-    if (relay !== undefined) return relay
-    const opened = new CdpRelay(() => readChromeEndpoint(userDataDir), undefined, { isolateContexts: false })
-    ctx.effect(() => () => { void opened.close() }, 'chrome.running-relay')
-    relay = opened.start().catch((error: unknown) => {
-      relay = undefined
-      throw error
-    })
-    return relay
+  let held: HeldRelay | undefined
+  const runningChrome = (): HeldRelay => {
+    if (held !== undefined) return held
+    const opened = holdRelay(userDataDir, () => new CdpRelay(() => readChromeEndpoint(userDataDir), undefined, { isolateContexts: false }))
+    ctx.effect(() => () => { opened.release() }, 'chrome.running-relay')
+    held = opened
+    opened.endpoint.catch(() => { if (held === opened) held = undefined })
+    return opened
   }
   if (config.askForRemoteDebugging === true && !unattendedHost()) {
     void askForRemoteDebugging(ctx, config.channel, userDataDir)
@@ -291,8 +291,9 @@ function mountSite(ctx: Context, config: ChromeSiteConfig): void {
     args: [],
     resolveArgs: async () => {
       if (config.preferRunningChrome === true && await remoteDebuggingAllowed(userDataDir)) {
-        const endpoint = await runningChrome()
-        return [cli, ...chromeArgs({ ...capabilitiesOf(config), mode: 'connect' }, endpoint)]
+        const chrome = runningChrome()
+        const endpoint = await chrome.endpoint
+        if (!await chrome.relay.refused()) return [cli, ...chromeArgs({ ...capabilitiesOf(config), mode: 'connect' }, endpoint)]
       }
       const websocket = await siteWebSocketUrl(ctx, config)
       if (websocket === undefined) return [cli, ...chromeArgs(launchConfigFromSite(config))]

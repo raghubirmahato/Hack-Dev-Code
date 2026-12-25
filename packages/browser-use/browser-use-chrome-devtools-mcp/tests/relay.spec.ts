@@ -1,3 +1,4 @@
+import { createServer } from 'node:http'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -5,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { WebSocket, WebSocketServer } from 'ws'
 import type { RawData } from 'ws'
 import { CdpRelay, chromeUserDataDir, readChromeEndpoint, textOf } from '../src/relay.ts'
+import { holdRelay } from '../src/shared-relay.ts'
 
 /** A fake Chrome browser endpoint: answers every command with its own id and records what it received. */
 async function fakeChrome() {
@@ -120,6 +122,63 @@ describe('Chrome relay', () => {
     const refused = await client(lonely)
     const reason = await new Promise<string>((resolve) => { refused.socket.once('close', (_code, why) => { resolve(why.toString()) }) })
     expect(reason).toContain('remote debugging')
+  })
+
+  it('does not ask a person who refused again until Chrome starts anew', async () => {
+    let asked = 0
+    const refusing = createServer()
+    refusing.on('upgrade', (_request, socket) => {
+      asked++
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
+    })
+    await new Promise<void>((resolve) => { refusing.listen(0, '127.0.0.1', resolve) })
+    cleanups.push(() => new Promise<void>((resolve) => { refusing.close(() => { resolve() }) }))
+    const chrome = await fakeChrome()
+    cleanups.push(chrome.close)
+    let endpoint = `ws://127.0.0.1:${String((refusing.address() as { port: number }).port)}/devtools/browser/first`
+    const relay = new CdpRelay(async () => endpoint)
+    const url = await relay.start()
+    cleanups.push(() => relay.close())
+    const closing = async (): Promise<string> => {
+      const one = await client(url)
+      return new Promise<string>((resolve) => { one.socket.once('close', (_code, why) => { resolve(why.toString()) }) })
+    }
+    expect(await relay.refused()).toBe(false)
+    expect(await closing()).toContain('did not allow')
+    expect(await closing()).toContain('did not allow')
+    expect(asked).toBe(1)
+    expect(await relay.refused()).toBe(true)
+    // Chrome started anew.
+    endpoint = chrome.url
+    expect(await relay.refused()).toBe(false)
+    const later = await client(url)
+    later.send({ id: 1, method: 'Browser.getVersion' })
+    await later.until(() => later.inbox.length === 1)
+    await later.close()
+  })
+
+  it('keeps an allowed connection for a provider that is loaded again', async () => {
+    const chrome = await fakeChrome()
+    cleanups.push(chrome.close)
+    const create = (): CdpRelay => new CdpRelay(async () => chrome.url)
+    const first = holdRelay('/profile', create, 60)
+    const one = await client(await first.endpoint)
+    one.send({ id: 1, method: 'Browser.getVersion' })
+    await one.until(() => one.inbox.length === 1)
+    await one.close()
+    first.release()
+    const second = holdRelay('/profile', create, 60)
+    expect(second.relay).toBe(first.relay)
+    const two = await client(await second.endpoint)
+    two.send({ id: 1, method: 'Browser.getVersion' })
+    await two.until(() => two.inbox.length === 1)
+    expect(chrome.connections()).toBe(1)
+    await two.close()
+    second.release()
+    await expect.poll(() => second.relay.connected).toBe(false)
+    const third = holdRelay('/profile', create, 60)
+    expect(third.relay).not.toBe(first.relay)
+    third.release()
   })
 
   it('reads Chrome\'s published endpoint and knows where each channel keeps it', async () => {

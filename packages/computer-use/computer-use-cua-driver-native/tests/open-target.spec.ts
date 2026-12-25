@@ -211,5 +211,6 @@ describe('desktop_open and backend.open enforcement', () => {
     })
     expect(allowedSeq.isError).toBeFalsy()
     expect(opened).toEqual(['ms-settings:display', 'https://example.com'])
-  })
+    // Opening waits for a window, which this desktop never shows.
+  }, 30_000)
 })

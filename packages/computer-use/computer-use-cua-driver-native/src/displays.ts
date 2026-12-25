@@ -4670,7 +4670,11 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       const opened = assertSafeOpenTarget(raw)
       if (isWebAddress(opened)) {
         await backend.open(opened)
-        return { done: `Opened ${opened} in the default browser. When opening it was the whole request, it is done: do not check the window.` }
+        return {
+          done: `Opened ${opened} in the default browser. When opening it was the whole request, it is done: do not check the window. `
+            + 'To read the page or do something on it, open the address once more with the browser tools (the chrome group), if you have them: '
+            + 'they do not always see this window, and nothing has to be found by coordinates there.',
+        }
       }
       const before = new Map((await backend.windows()).map(window => [window.handle, window.title]))
       await backend.open(opened)

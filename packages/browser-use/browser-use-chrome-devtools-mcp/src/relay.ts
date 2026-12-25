@@ -179,6 +179,14 @@ const RELAY_IDS = 1_000_000_000
 /** Maximum recently disposed context ids retained to suppress late attach races. */
 const MAX_DISPOSED_CONTEXTS = 256
 
+/** What a refused connection tells the model. */
+function declined(): BrowserSessionError {
+  return new BrowserSessionError(
+    'the person did not allow the connection to their Chrome, and is not asked again until Chrome restarts; a new conversation uses a separate browser',
+    'BROWSER_UNAVAILABLE',
+  )
+}
+
 /** Holds one upstream Chrome connection and multiplexes concurrent local clients in isolated browser contexts. */
 export class CdpRelay {
   private server: WebSocketServer | undefined
@@ -205,6 +213,8 @@ export class CdpRelay {
   private readonly token = randomBytes(24).toString('hex')
   /** How many times Chrome was connected to; the person is asked once per connection. */
   connections = 0
+  /** The endpoint of the running Chrome whose person said no; a Chrome started anew has another one. */
+  private refusedBy: string | undefined
 
   /**
    * @param endpoint - resolves Chrome's browser WebSocket endpoint when the first client arrives.
@@ -219,6 +229,20 @@ export class CdpRelay {
       new WebSocket(url, { perMessageDeflate: false, maxPayload: 256 * 1024 * 1024 }),
     private readonly options: { readonly isolateContexts?: boolean } = {},
   ) {}
+
+  /** Whether Chrome is connected now, which the person allowed. */
+  get connected(): boolean {
+    return this.upstream?.readyState === WebSocket.OPEN
+  }
+
+  /**
+   * Whether the person refused the connection in the Chrome that runs now, so it is not to be asked for again.
+   * @returns true until Chrome starts anew.
+   */
+  async refused(): Promise<boolean> {
+    if (this.refusedBy === undefined) return false
+    return await this.endpoint().catch(() => undefined) === this.refusedBy
+  }
 
   /**
    * Number of local clients currently connected to the relay.
@@ -333,6 +357,8 @@ export class CdpRelay {
       // The endpoint is read again on every connection: Chrome publishes a new port each time it starts.
       const url = await this.endpoint()
       if (this.isClosed()) throw new BrowserSessionError('Chrome relay closed', 'BROWSER_CLOSED')
+      // Asking again on every try would put the question back on the screen of a person who just answered it.
+      if (url === this.refusedBy) throw declined()
       const socket = this.connect(url)
       await new Promise<void>((resolve, reject) => {
         const cleanup = (): void => {
@@ -344,18 +370,21 @@ export class CdpRelay {
         // A port file left by a Chrome that has quit points at nothing: say what to do rather than how it failed.
         const onError = (error: Error): void => {
           cleanup()
+          if (/Unexpected server response/iu.test(error.message)) {
+            this.refusedBy = url
+            reject(declined())
+            return
+          }
           reject(new BrowserSessionError(
             'Chrome is not running or remote debugging is off; open Chrome and allow it at chrome://inspect/#remote-debugging',
             'BROWSER_UNAVAILABLE',
             { cause: error },
           ))
         }
-        const onClose = (code: number): void => {
+        const onClose = (): void => {
           cleanup()
-          reject(new BrowserSessionError(
-            `Chrome declined the connection (${String(code)}); click Allow in Chrome's prompt`,
-            'BROWSER_UNAVAILABLE',
-          ))
+          this.refusedBy = url
+          reject(declined())
         }
         socket.once('open', onOpen)
         socket.once('error', onError)

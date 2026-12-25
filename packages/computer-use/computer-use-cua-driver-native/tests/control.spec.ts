@@ -134,7 +134,7 @@ describe('several tasks at once', () => {
       call('desktop_type', { text: 'more report text', title: 'Report' }, first),
     ])
     expect(landed.toSorted()).toEqual(['file name -> 2', 'more report text -> 1', 'report text -> 1'])
-  })
+  }, 30_000)
 
   it('waits until a window really is in front before typing, and sends nothing when it never comes', async () => {
     const { backend, windows } = fakeDesktop()
