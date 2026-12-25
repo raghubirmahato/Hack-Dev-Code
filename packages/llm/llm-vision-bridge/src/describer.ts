@@ -23,7 +23,7 @@ export const DESCRIPTION_PROMPT = [
   '5. For a photo, render or artwork: each subject with its shape, size in the frame, colours, materials and textures;',
   '   the lighting (direction, softness, colour); the camera (angle, height, distance, lens, depth of field); the background.',
   '6. Anything notable: errors, warnings, highlights, progress, charts and their values.',
-  'Be factual and specific. Say "unreadable" rather than guessing. No preamble.',
+  'Be factual and specific, in at most 250 words, more only for a screen full of text. Say "unreadable" rather than guessing. No preamble.',
 ].join('\n')
 
 /**
@@ -51,6 +51,13 @@ export const OCR_INTRO = 'No vision model could describe this image, so its text
 
 /** What a text-only model is told when local OCR found nothing to read. */
 export const OCR_EMPTY = 'No vision model could describe this image, and OCR on this computer found no readable text in it.'
+
+/** What a text-only model is told when no description came in time. */
+export const PICTURE_LATE = 'The vision models take too long, so this picture is not described yet; the description follows when it arrives. '
+  + 'Go on without it, or ask one question about the image with inspect_image when its content decides something.'
+
+/** What stands before a description that was cut off by the end of the wait. */
+export const PART_INTRO = 'Description so far (the vision model was still writing):'
 
 /** Reads an image's text on this machine, the fallback when no vision model works. */
 export interface LocalReader {
@@ -92,8 +99,20 @@ export interface DescriberSettings {
 /** Longest wait for the meaning of a screen whose texts are already known. */
 const MEANING_WAIT_MS = 15_000
 
-/** How long one route may take for it while another one could be asked. */
-const PATIENCE_MS = 6_000
+/** How long one route may take before another one is asked beside it. */
+const PATIENCE_MS = 5_000
+
+/** Longest wait for the description of a picture; what has arrived by then is used. */
+const DESCRIPTION_WAIT_MS = 20_000
+
+/** Longest wait for the answer to a question about images. */
+const ANSWER_WAIT_MS = 60_000
+
+/** How long a description that came too late may still take in the background, for the next time it is needed. */
+const FINISH_MS = 180_000
+
+/** Fewest characters of an unfinished answer that say something. */
+const LEAST_PART = 80
 
 /** How long a route that gave no answer about an image is asked last. */
 const AVOID_MS = 10 * 60_000
@@ -125,6 +144,11 @@ const MAX_REMEMBERED_IMAGES = 512
 /** Hex digits of the attachment digest used in handles and lookups. */
 const HANDLE_HEX_LENGTH = 16
 
+/** What a route is kept under. */
+function routeKey(route: VisionRoute): string {
+  return `${route.provider}/${route.model}`
+}
+
 /** A provider route and exact model. */
 export interface VisionRoute {
   readonly provider: string
@@ -135,6 +159,26 @@ export interface VisionRoute {
 export interface VisionAnswer {
   readonly text: string
   readonly route: VisionRoute
+  /** The wait ended first: the text is unfinished or tells only what this computer read. */
+  readonly partial?: true
+}
+
+/** What came of asking several routes at once. */
+interface RaceResult {
+  readonly answer?: VisionAnswer
+  /** The wait ended before any route had finished. */
+  readonly late?: true
+}
+
+/** How long to wait for routes. */
+interface RaceLimits {
+  readonly signal: AbortSignal | undefined
+  /** Milliseconds after which the next route is asked too. */
+  readonly patienceMs: number
+  /** Milliseconds after which the wait ends. */
+  readonly limitMs: number
+  /** Takes an answer that is finished only after the wait; without it, late routes are stopped. */
+  readonly later?: (answer: VisionAnswer) => void
 }
 
 /** One question to a vision model about one or more images. */
@@ -145,8 +189,10 @@ export interface VisionQuestion {
   readonly prompt: string
   /** Most tokens the answer may use; the configured description limit by default. */
   readonly maxTokens?: number
-  /** Milliseconds after which a route that has not answered is given up for the next one. */
+  /** Milliseconds after which a route that has not answered gets company from the next one. */
   readonly patienceMs?: number
+  /** Milliseconds after which the wait ends; what has arrived by then is the answer, marked as partial. */
+  readonly limitMs?: number
   /** The calling route, so a text-only caller is not asked to look at its own images. */
   readonly caller: ImageDescriptionRequest
   /** A route tried first, such as the caller's own when it accepts images. */
@@ -167,6 +213,10 @@ interface Produced {
 export class VisionDescriber implements ImageDescriber {
   private readonly cache = new Map<string, Promise<string | undefined>>()
   private routes: Promise<VisionRoute[]> | undefined
+  /** Ends the descriptions that go on in the background. */
+  private readonly finishing = new Set<() => void>()
+  /** How long each route took for its last answers, in milliseconds; the fastest is asked first. */
+  private readonly speeds = new Map<string, number>()
   /** Routes that lately gave no answer about an image, with when to trust them again. */
   private readonly avoided = new Map<string, number>()
   /** Texts of the images read last. */
@@ -373,21 +423,15 @@ export class VisionDescriber implements ImageDescriber {
     if (known !== undefined) return known
     const prompt = MEANING_PROMPT.replace('{width}', String(image.width)).replace('{height}', String(image.height))
       .replace('{texts}', () => compactPage(page, true))
-    const late = AbortSignal.timeout(MEANING_WAIT_MS)
-    const signal = caller.signal === undefined ? late : AbortSignal.any([caller.signal, late])
-    let answer: VisionAnswer | undefined
-    try {
-      answer = await this.ask({
-        images: [image], prompt, maxTokens: MEANING_TOKENS, patienceMs: PATIENCE_MS, caller: { ...caller, signal },
-        ...preferred === undefined ? {} : { preferred },
-      })
-    } catch (error) {
-      if (caller.signal?.aborted === true || !late.aborted) throw error
+    const { answer, late } = await this.question({
+      images: [image], prompt, maxTokens: MEANING_TOKENS, patienceMs: PATIENCE_MS, limitMs: MEANING_WAIT_MS, caller,
+      ...preferred === undefined ? {} : { preferred },
+    })
+    if (late === true) {
       // The exact texts are worth more now than their meaning later.
       const slow = preferred ?? (await this.candidates(caller))[0]
       if (slow === undefined) return undefined
-      this.avoid(slow)
-      return { text: `${MEANING_LATE}\n\n${TEXTS_INTRO}\n${full}`, route: slow }
+      return { text: `${answer?.text ?? MEANING_LATE}\n\n${TEXTS_INTRO}\n${full}`, route: answer?.route ?? slow, partial: true }
     }
     if (answer === undefined) return undefined
     this.views.unshift({ image, page, meaning: answer.text, route: answer.route })
@@ -408,7 +452,7 @@ export class VisionDescriber implements ImageDescriber {
   }
 
   private avoid(route: VisionRoute): void {
-    this.avoided.set(`${route.provider}/${route.model}`, Date.now() + AVOID_MS)
+    this.avoided.set(routeKey(route), Date.now() + AVOID_MS)
   }
 
   /** Reuse what a nearly identical screen meant, and say what changed since. */
@@ -441,43 +485,144 @@ export class VisionDescriber implements ImageDescriber {
    * @throws the signal's reason when the call is cancelled.
    */
   async ask(question: VisionQuestion): Promise<VisionAnswer | undefined> {
-    const signal = question.caller.signal
+    return (await this.question(question)).answer
+  }
+
+  private async question(question: VisionQuestion): Promise<RaceResult> {
     for (const image of question.images) this.remember(image)
     const { preferred } = question
     const candidates = await this.candidates(question.caller)
     const routes = preferred === undefined
       ? candidates
-      : [preferred, ...candidates.filter(route => route.provider !== preferred.provider || route.model !== preferred.model)]
-    const now = Date.now()
-    // A route that lately had nothing to say about a picture is asked last.
-    const avoided = (route: VisionRoute): boolean => (this.avoided.get(`${route.provider}/${route.model}`) ?? 0) > now
-    const ordered = [...routes.filter(route => !avoided(route)), ...routes.filter(avoided)]
+      : [preferred, ...candidates.filter(route => routeKey(route) !== routeKey(preferred))]
     const keys = question.images.map(image => String(image.attachmentId))
     const content: ContentBlock[] = [{ type: 'text', text: question.prompt }]
     for (const [index, image] of question.images.entries()) {
       if (question.images.length > 1) content.push({ type: 'text', text: `Image ${index + 1}:` })
       content.push({ type: 'image', attachment: image })
     }
-    const tried = ordered.slice(0, MAX_ROUTES_PER_IMAGE)
-    for (const [index, route] of tried.entries()) {
-      signal?.throwIfAborted()
-      // Another route is worth trying before a slow one has finished thinking; the last one gets all the time there is.
-      const slow = question.patienceMs === undefined || index === tried.length - 1 ? undefined : AbortSignal.timeout(question.patienceMs)
-      try {
-        // Like a description, the question must not wait on a description of its own images.
-        const nested = new Set([...this.describing.getStore() ?? [], ...keys])
-        const text = await this.describing.run(nested, () =>
-          this.streamText(route, content, question.maxTokens ?? this.config.maxTokens,
-            slow === undefined ? signal : AbortSignal.any([slow, ...signal === undefined ? [] : [signal]])))
-        if (text !== '') return { text, route }
-        this.avoid(route)
-      } catch (error) {
-        if (signal?.aborted === true) throw error
-        if (slow?.aborted === true) this.avoid(route)
-        this.warn(`vision bridge: ${route.provider}/${route.model} could not answer about an image: ${error instanceof Error ? error.message : String(error)}`)
-      }
+    // Like a description, the question must not wait on a description of its own images.
+    const nested = new Set([...this.describing.getStore() ?? [], ...keys])
+    return this.race(routes, (route, signal, heard) => this.describing.run(nested, () =>
+      this.streamText(route, content, question.maxTokens ?? this.config.maxTokens, signal, heard)), {
+      signal: question.caller.signal, patienceMs: question.patienceMs ?? PATIENCE_MS, limitMs: question.limitMs ?? ANSWER_WAIT_MS,
+    })
+  }
+
+  /** Note that a route takes at least this long. */
+  private slower(route: VisionRoute, atLeastMs: number): void {
+    this.speeds.set(routeKey(route), Math.max(this.speeds.get(routeKey(route)) ?? 0, atLeastMs))
+  }
+
+  /** Stop the descriptions that are still being finished in the background. */
+  close(): void {
+    for (const stop of this.finishing) stop()
+    this.finishing.clear()
+  }
+
+  /** Routes that lately had nothing to say come last, the others as they were given, those known to be fast before slow ones. */
+  private bySpeed(routes: readonly VisionRoute[]): VisionRoute[] {
+    const now = Date.now()
+    const avoided = (route: VisionRoute): number => (this.avoided.get(routeKey(route)) ?? 0) > now ? 1 : 0
+    const [first, ...rest] = routes
+    // A route nobody has timed yet counts as one that is just fast enough, so it gets its try.
+    const pace = (route: VisionRoute): number => this.speeds.get(routeKey(route)) ?? PATIENCE_MS
+    const ordered = first === undefined ? [] : [first, ...rest.toSorted((a, b) => pace(a) - pace(b))]
+    if (first !== undefined && pace(first) > PATIENCE_MS) ordered.sort((a, b) => pace(a) - pace(b))
+    return ordered.toSorted((a, b) => avoided(a) - avoided(b)).slice(0, MAX_ROUTES_PER_IMAGE)
+  }
+
+  /**
+   * Ask the first route, and the next ones beside it when it takes long or fails; the first answer wins. One slow
+   * provider then costs a few seconds instead of minutes.
+   */
+  private async race(
+    given: readonly VisionRoute[],
+    run: (route: VisionRoute, signal: AbortSignal, heard: (text: string) => void) => Promise<string>,
+    limits: RaceLimits,
+  ): Promise<RaceResult> {
+    limits.signal?.throwIfAborted()
+    const routes = this.bySpeed(given)
+    const live = new Map<VisionRoute, { readonly stop: AbortController; text: string }>()
+    const stopAll = (): void => { for (const { stop } of live.values()) stop.abort() }
+    const { promise, resolve, reject } = Promise.withResolvers<RaceResult>()
+    let next = 0, over = false, waiting = true
+    let company: ReturnType<typeof setTimeout> | undefined
+    const settle = (result: RaceResult): void => {
+      waiting = false
+      clearTimeout(company)
+      resolve(result)
     }
-    return undefined
+    const start = (): void => {
+      clearTimeout(company)
+      const route = waiting ? routes[next] : undefined
+      if (route === undefined) {
+        if (live.size === 0 && waiting) settle({})
+        return
+      }
+      next += 1
+      const one = { stop: new AbortController(), text: '' }, began = Date.now()
+      live.set(route, one)
+      if (next < routes.length) company = setTimeout(start, limits.patienceMs)
+      run(route, one.stop.signal, (text) => { one.text = text }).then((text) => {
+        live.delete(route)
+        if (over) return
+        if (text === '') {
+          this.avoid(route)
+          start()
+          return
+        }
+        over = true
+        const took = Date.now() - began, before = this.speeds.get(routeKey(route))
+        this.speeds.set(routeKey(route), before === undefined ? took : (before + took) / 2)
+        // Whoever was asked earlier and is still thinking is slower than that.
+        for (const other of live.keys()) this.slower(other, Math.max(took, limits.patienceMs) * 2)
+        stopAll()
+        if (waiting) settle({ answer: { text, route } })
+        else limits.later?.({ text, route })
+      }, (error: unknown) => {
+        live.delete(route)
+        if (over) return
+        this.warn(`vision bridge: ${routeKey(route)} could not describe an image: ${error instanceof Error ? error.message : String(error)}`)
+        start()
+      })
+    }
+    const cancelled = (): void => {
+      over = true
+      waiting = false
+      clearTimeout(company)
+      stopAll()
+      reject(limits.signal?.reason)
+    }
+    limits.signal?.addEventListener('abort', cancelled, { once: true })
+    const limit = setTimeout(() => {
+      const best = [...live].toSorted(([, a], [, b]) => b.text.length - a.text.length)[0]
+      for (const route of live.keys()) this.slower(route, limits.limitMs)
+      if (limits.later === undefined) {
+        over = true
+        stopAll()
+      } else {
+        const stop = (): void => {
+          over = true
+          clearTimeout(end)
+          this.finishing.delete(stop)
+          stopAll()
+        }
+        const end = setTimeout(stop, FINISH_MS)
+        end.unref()
+        this.finishing.add(stop)
+      }
+      const part = best?.[1].text.trim() ?? ''
+      settle({ late: true, ...best === undefined || part.length < LEAST_PART ? {} : { answer: { text: `${part} [\u2026]`, route: best[0], partial: true } } })
+    }, limits.limitMs)
+    start()
+    try {
+      return await promise
+    } finally {
+      clearTimeout(limit)
+      // From here on the work goes on without the request that asked for it.
+      limits.signal?.removeEventListener('abort', cancelled)
+    }
   }
 
   describe(image: ImageAttachmentRef, request: ImageDescriptionRequest): Promise<string | undefined> {
@@ -527,22 +672,28 @@ export class VisionDescriber implements ImageDescriber {
   private async produce(image: ImageAttachmentRef, request: ImageDescriptionRequest): Promise<Produced | undefined> {
     const key = String(image.attachmentId)
     const view = await this.view(image, request)
-    if (view !== undefined) return { text: await this.withPalette(image, view.text), fromVision: true }
-    const routes = (await this.candidates(request)).slice(0, MAX_ROUTES_PER_IMAGE)
-    for (const route of routes) {
-      request.signal?.throwIfAborted()
-      try {
-        const nested = new Set(this.describing.getStore() ?? [])
-        nested.add(key)
-        const text = await this.describing.run(nested, () => this.describeWith(route, image, request.signal))
-        if (text !== '') return { text: await this.withPalette(image, text), fromVision: true }
-      } catch (error) {
-        if (request.signal?.aborted === true) throw error
-        this.warn(`vision bridge: ${route.provider}/${route.model} could not describe an image: ${error instanceof Error ? error.message : String(error)}`)
-      }
+    if (view !== undefined) return { text: await this.withPalette(image, view.text), fromVision: view.partial !== true }
+    const nested = new Set([...this.describing.getStore() ?? [], key])
+    const { answer, late } = await this.race(await this.candidates(request), (route, signal, heard) =>
+      this.describing.run(nested, () => this.describeWith(route, image, signal, heard)), {
+      signal: request.signal, patienceMs: PATIENCE_MS, limitMs: DESCRIPTION_WAIT_MS,
+      later: (whole) => { void this.replace(image, whole.text) },
+    })
+    if (answer !== undefined && late !== true) return { text: await this.withPalette(image, answer.text), fromVision: true }
+    if (late === true) {
+      const local = this.config.ocr ? await this.page(image, request.signal) : undefined
+      const texts = local === undefined || local === '' ? '' : `\nText read on this computer: ${local}`
+      return { text: await this.withPalette(image, `${answer === undefined ? PICTURE_LATE : `${PART_INTRO}\n${answer.text}`}${texts}`), fromVision: false }
     }
     const read = this.config.ocr ? await this.readLocally(image, request.signal) : undefined
     return read === undefined ? undefined : { text: read, fromVision: false }
+  }
+
+  /** Put the whole description, which came after the wait, in the place of what was used meanwhile. */
+  private async replace(image: ImageAttachmentRef, text: string): Promise<void> {
+    const key = String(image.attachmentId), whole = await this.withPalette(image, text)
+    this.cache.set(key, Promise.resolve(whole))
+    await this.keep(key, whole)
   }
 
   /** The image's text read on this machine, labelled as OCR so the model knows what it is missing. */
@@ -597,9 +748,9 @@ export class VisionDescriber implements ImageDescriber {
     return routes
   }
 
-  private describeWith(route: VisionRoute, image: ImageAttachmentRef, signal?: AbortSignal): Promise<string> {
+  private describeWith(route: VisionRoute, image: ImageAttachmentRef, signal: AbortSignal, heard: (text: string) => void): Promise<string> {
     const content: ContentBlock[] = [{ type: 'text', text: descriptionPrompt(image) }, { type: 'image', attachment: image }]
-    return this.streamText(route, content, this.config.maxTokens, signal)
+    return this.streamText(route, content, this.config.maxTokens, signal, heard)
   }
 
   /** The least thinking a route offers: looking at a picture needs none, and it costs most of the time. */
@@ -618,7 +769,9 @@ export class VisionDescriber implements ImageDescriber {
     return known
   }
 
-  private async streamText(route: VisionRoute, content: ContentBlock[], maxTokens: number, signal?: AbortSignal): Promise<string> {
+  private async streamText(
+    route: VisionRoute, content: ContentBlock[], maxTokens: number, signal: AbortSignal, heard: (text: string) => void,
+  ): Promise<string> {
     let text = ''
     const effort = await this.lowestEffort(route, signal)
     for await (const chunk of this.llm.stream({
@@ -629,10 +782,12 @@ export class VisionDescriber implements ImageDescriber {
       maxTokens: effort === undefined ? maxTokens : maxTokens + THINKING_TOKENS,
       ...effort === undefined ? {} : { reasoningEffort: effort },
       messages: [{ role: 'user', content }],
-      ...signal === undefined ? {} : { signal },
+      signal,
     })) {
-      if (chunk.type === 'text-delta') text += chunk.text
-      else if (chunk.type === 'finish' && (chunk.reason.kind === 'error' || chunk.reason.kind === 'aborted')) {
+      if (chunk.type === 'text-delta') {
+        text += chunk.text
+        heard(text)
+      } else if (chunk.type === 'finish' && (chunk.reason.kind === 'error' || chunk.reason.kind === 'aborted')) {
         throw /* plain-error: Internal stream finish failure caught by route fallback loop. */ new Error(
           chunk.reason.failure.message,
         )

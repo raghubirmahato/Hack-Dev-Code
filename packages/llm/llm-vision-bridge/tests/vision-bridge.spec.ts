@@ -1,11 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import type { AttachmentId, ImageAttachmentRef } from '@hackdevcode/dsh-attachment/types'
 import { brandString } from '@hackdevcode/dsh-brand'
 import LlmRuntime, { createUserMessage, LlmAdapter } from '@hackdevcode/dsh-llm'
 import type { GenerateOptions, LlmModelInfo, LlmResolvedModelInfo, StreamChunk } from '@hackdevcode/dsh-llm'
 import * as VisionBridge from '../src/index.ts'
-import { DESCRIPTION_PROMPT, descriptionPrompt, imageHandle, VisionDescriber, type DescriberSettings } from '../src/describer.ts'
+import { DESCRIPTION_PROMPT, descriptionPrompt, imageHandle, PART_INTRO, PICTURE_LATE, VisionDescriber, type DescriberSettings } from '../src/describer.ts'
 
 const image = (letter: string): ImageAttachmentRef => ({
   attachmentId: brandString<AttachmentId>(`sha256:${letter.repeat(64)}`),
@@ -45,6 +45,36 @@ function fakeLlm(routes: Record<string, StreamChunk[]>, models: Record<string, L
     } as never,
   }
 }
+
+/** Routes that answer after some milliseconds, perhaps with a first part at once. */
+function slowLlm(routes: Record<string, readonly [ms: number, text: string, first?: string]>) {
+  const calls: string[] = [], stopped: string[] = []
+  return {
+    calls, stopped,
+    llm: {
+      listProviders: () => Object.keys(routes).map(key => ({ id: key.split('/')[0], name: key })),
+      listModels: (provider: string) => Promise.resolve([{ provider, id: 'vl', name: 'vl', inputModalities: ['image'] }]),
+      async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+        const key = `${options.provider}/${options.model}`
+        const [ms, text, first] = routes[key] ?? [0, '']
+        calls.push(key)
+        if (first !== undefined) yield { type: 'text-delta', index: 0, text: first }
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(resolve, ms)
+          options.signal?.addEventListener('abort', () => {
+            clearTimeout(timer)
+            stopped.push(key)
+            reject(new Error('stopped'))
+          })
+        })
+        yield { type: 'text-delta', index: 0, text }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      },
+    } as never,
+  }
+}
+
+afterEach(() => { vi.useRealTimers() })
 
 const textOnly = { provider: 'deepseek', model: 'deepseek-chat' }
 
@@ -92,6 +122,51 @@ describe('VisionDescriber', () => {
     expect(await describer.describe(image('a'), textOnly)).toBe('Seen by the backup.')
     expect(calls.map(call => `${call.provider}/${call.model}`)).toEqual(['broken/vl', 'backup/vl'])
     expect(warnings).toEqual(['vision bridge: broken/vl could not describe an image: vision route down'])
+  })
+
+  it('asks another route when the first one is slow, takes the first answer, and starts with the fast one next time', async () => {
+    vi.useFakeTimers()
+    const { llm, calls, stopped } = slowLlm({ 'slow/vl': [60_000, 'Late.'], 'fast/vl': [2_000, 'A cat.'] })
+    const describer = new VisionDescriber(llm, config())
+    const first = describer.describe(image('a'), textOnly)
+    await vi.advanceTimersByTimeAsync(7_500)
+    expect(await first).toBe('A cat.')
+    expect(calls).toEqual(['slow/vl', 'fast/vl'])
+    expect(stopped).toEqual(['slow/vl'])
+    const second = describer.describe(image('b'), textOnly)
+    await vi.advanceTimersByTimeAsync(2_500)
+    expect(await second).toBe('A cat.')
+    expect(calls).toEqual(['slow/vl', 'fast/vl', 'fast/vl'])
+  })
+
+  it('stops waiting after a while, and puts the whole description in place when it arrives', async () => {
+    vi.useFakeTimers()
+    const kept: string[] = []
+    const store = {
+      read: () => Promise.resolve(undefined),
+      write: (_key: string, text: string) => { kept.push(text); return Promise.resolve() },
+    }
+    const { llm } = slowLlm({ 'slow/vl': [90_000, 'An orange cat with the word MEOW.'] })
+    const describer = new VisionDescriber(llm, config(), () => {}, undefined, store)
+    const seen = describer.describe(image('a'), textOnly)
+    await vi.advanceTimersByTimeAsync(20_500)
+    expect(await seen).toBe(PICTURE_LATE)
+    // Such a note is no description: it must not be kept for later runs.
+    expect(kept).toEqual([])
+    await vi.advanceTimersByTimeAsync(75_000)
+    expect(kept).toEqual(['An orange cat with the word MEOW.'])
+    expect(await describer.describe(image('a'), textOnly)).toBe('An orange cat with the word MEOW.')
+  })
+
+  it('uses what a slow route has written when the wait ends', async () => {
+    vi.useFakeTimers()
+    const start = 'A digital illustration of an orange cat, centred on a beige background, facing the viewer. '
+    const { llm } = slowLlm({ 'slow/vl': [90_000, 'The rest.', start] })
+    const describer = new VisionDescriber(llm, config())
+    const seen = describer.describe(image('a'), textOnly)
+    await vi.advanceTimersByTimeAsync(20_500)
+    expect(await seen).toBe(`${PART_INTRO}\n${start.trim()} [\u2026]`)
+    describer.close()
   })
 
   it('leaves the image to its placeholder when no route works, and tries again next time', async () => {

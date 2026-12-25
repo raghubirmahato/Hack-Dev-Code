@@ -209,6 +209,7 @@ export function apply(ctx: Context, config: Config, internals: VisionBridgeInter
     changed: async (before, after) => changedRegion(...await Promise.all([readFile(before), readFile(after)])),
   }, store)
   ctx.effect(() => ctx.llm.registerImageDescriber(describer), 'llm-vision-bridge.describer')
+  ctx.effect(() => () => { describer.close() }, 'llm-vision-bridge.background')
   // inspect_image and compare_images need files and stored images; they exist while both services are mounted.
   ctx.inject(['tools', 'fs', 'attachments'], (scope) => {
     applyVisionTools(scope, describer)

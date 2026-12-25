@@ -66,11 +66,6 @@ describe('seeing a screen in two parts', () => {
 
   it('gives the texts alone when the model takes too long, and leaves photos to a full description', async () => {
     vi.useFakeTimers()
-    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
-      const stop = new AbortController()
-      setTimeout(() => { stop.abort(new Error('late')) }, ms)
-      return stop.signal
-    })
     const { see } = describer(async function* (options) {
       await new Promise((_resolve, reject) => { options.signal?.addEventListener('abort', () => { reject(new Error('late')) }) })
       yield { type: 'finish', reason: { kind: 'stop' } }
@@ -78,7 +73,6 @@ describe('seeing a screen in two parts', () => {
     const seen = see.view(image('a'), caller)
     await vi.advanceTimersByTimeAsync(16_000)
     expect((await seen)?.text.startsWith(MEANING_LATE)).toBe(true)
-    vi.restoreAllMocks()
     expect(await describer(() => says('x'), { readText: () => Promise.resolve(page('Stop')) }).see.view(image('a'), caller)).toBeUndefined()
   })
 })
