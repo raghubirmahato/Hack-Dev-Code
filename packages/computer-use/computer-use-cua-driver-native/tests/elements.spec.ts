@@ -418,6 +418,20 @@ describe('reading the screen', () => {
     expect(actions).toContain('pointer 300,200 left x1')
   })
 
+  it('takes the points of a drag and of a sequence step from the latest screenshot', async () => {
+    const { backend, actions } = fakeDesktop()
+    backend.drag = async (fromX, fromY, toX, toY) => { actions.push(`drag ${[fromX, fromY, toX, toY].join(',')}`) }
+    await mount(backend)
+    await call('desktop_screenshot', { title: 'Save As' })
+    expect((await call('desktop_drag', { from_x: 100, from_y: 50, to_x: 110, to_y: 50, image: true })).isError).toBe(false)
+    expect((await call('desktop_sequence', { steps: [{ action: 'click', x: 100, y: 50, image: true }] })).isError).toBe(false)
+    expect((await call('desktop_drag', { from_x: 300, from_y: 200, to_x: 310, to_y: 200 })).isError).toBe(false)
+    const [first, click, last] = actions.filter(action => /^(?:drag|pointer)/u.test(action))
+    expect(first).toMatch(/^drag 300,200,/u)
+    expect(click).toBe('pointer 300,200 left x1')
+    expect(last).toBe('drag 300,200,310,200')
+  })
+
   it('waits until a window shows a text', async () => {
     let calls = 0
     const outcome = await waitForText(async () => { calls++; return calls < 3 ? 'Loading...' : 'Download   complete' }, 'download complete', false, 2000, undefined, 10)

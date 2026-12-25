@@ -3411,6 +3411,7 @@ const SEQUENCE_STEP_SPEC = {
     y: { type: 'number', description: 'click, scroll: virtual-desktop y; drag: start y; move: new top edge.' },
     to_x: { type: 'number', description: 'drag: end x.' },
     to_y: { type: 'number', description: 'drag: end y.' },
+    image: { type: 'boolean', description: 'click, drag, scroll: true when the points are pixels of the latest desktop_screenshot image.' },
     onto: { type: 'string', description: 'drag: title or process of the window that must be under the drop point.' },
     button: { type: 'string', description: 'click, drag: left (default), right or middle.' },
     count: { type: 'number', description: 'click: 1 to 3 clicks.' },
@@ -3894,6 +3895,9 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
   }
   /** How points in the latest desktop_screenshot image map to the desktop, for image_x and image_y. */
   let lastCapture: { originX: number; originY: number; scale: number; width: number; height: number } | undefined
+  /** A desktop point given as one, or as a point of the latest screenshot. */
+  const placed = (image: boolean | undefined, x: number, y: number): { x: number; y: number } =>
+    point(image === true ? { image_x: x, image_y: y } : { x, y })
   /** A desktop point from x and y, or from image_x and image_y in the latest screenshot. */
   const point = (args: { x?: number; y?: number; image_x?: number; image_y?: number }): { x: number; y: number } => {
     if (args.image_x !== undefined || args.image_y !== undefined) {
@@ -4319,7 +4323,8 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       if (captured !== undefined && !await isTextOnlyRoute(ctx, execution)) watchedBy.set(viewer, captured.pid)
       else watchedBy.delete(viewer)
       let text = `${label}, image ${String(size.width)}x${String(size.height)}. To act on a point in this image: ${mapping}, `
-        + 'or pass the image point as image_x and image_y to desktop_pointer and it is converted for you.'
+        + 'or pass the image point as image_x and image_y to desktop_pointer, or image: true to desktop_drag, desktop_scroll and sequence steps, '
+        + 'and it is converted for you.'
       const extraParts: string[] = []
       if (includeControls && captured !== undefined) {
         const controls = await backend.readText(captured.handle).then(
@@ -4462,14 +4467,29 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       to_x: { type: 'number', required: true, description: 'End x in virtual-desktop pixels.' },
       to_y: { type: 'number', required: true, description: 'End y in virtual-desktop pixels.' },
       button: { type: 'string', description: 'left (default), right or middle.' },
+      image: {
+        type: 'boolean',
+        description: 'true: the points are pixels of the latest desktop_screenshot image, not of the desktop; they are converted for you.',
+      },
       onto: { type: 'string', description: 'Part of the title or process of the window that must be under the drop point; the drag is refused before it starts when another window is there.' },
       expect: EXPECT_SPEC,
     },
     output: { schema: DONE_SCHEMA, render: (_args, value) => [{ type: 'text', text: value.done }] },
     async execute(
-      args: { from_x: number; from_y: number; to_x: number; to_y: number; button?: string; onto?: string; expect?: Expectation },
+      given: {
+        from_x: number
+        from_y: number
+        to_x: number
+        to_y: number
+        image?: boolean
+        button?: string
+        onto?: string
+        expect?: Expectation
+      },
       execution,
     ) {
+      const [from, to] = [placed(given.image, given.from_x, given.from_y), placed(given.image, given.to_x, given.to_y)]
+      const args = { ...given, from_x: from.x, from_y: from.y, to_x: to.x, to_y: to.y }
       const pressed = button(args.button)
       await onDisplay(args.from_x, args.from_y)
       await onDisplay(args.to_x, args.to_y)
@@ -4492,10 +4512,15 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       y: { type: 'number', required: true, description: 'Virtual-desktop y in pixels.' },
       direction: { type: 'string', required: true, description: 'up, down, left or right.' },
       amount: { type: 'number', description: 'Wheel notches, 1 to 50 (default 3); one notch is usually three lines.' },
+      image: {
+        type: 'boolean',
+        description: 'true: the points are pixels of the latest desktop_screenshot image, not of the desktop; they are converted for you.',
+      },
       expect: EXPECT_SPEC,
     },
     output: { schema: DONE_SCHEMA, render: (_args, value) => [{ type: 'text', text: value.done }] },
-    async execute(args: { x: number; y: number; direction: string; amount?: number; expect?: Expectation }, execution) {
+    async execute(given: { x: number; y: number; image?: boolean; direction: string; amount?: number; expect?: Expectation }, execution) {
+      const args = { ...given, ...placed(given.image, given.x, given.y) }
       const amount = Math.round(args.amount ?? 3)
       if (!Number.isFinite(amount) || amount < 1 || amount > 50) {
         throw new CuaDriverError('amount must be between 1 and 50', 'CUA_DRIVER_INVALID_ARGUMENT')
@@ -5368,6 +5393,14 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     return { done: `${head}\n${pressed}`, submitted: true, complete: true }
   }
 
+  /** A step whose points of the latest screenshot are turned into points of the desktop. */
+  function onScreen(step: SequenceStep): SequenceStep {
+    if (step.image !== true) return step
+    const start = step.x === undefined || step.y === undefined ? {} : placed(true, step.x, step.y)
+    const end = step.to_x === undefined || step.to_y === undefined ? undefined : placed(true, step.to_x, step.to_y)
+    return { ...step, ...start, ...end === undefined ? {} : { to_x: end.x, to_y: end.y }, image: false }
+  }
+
   /** Execute validated `desktop_sequence` steps in order, shared by `desktop_sequence` and `desktop_playbook`. */
   async function runSequence(steps: readonly SequenceStep[], execution: ToolExecution): Promise<{ done: string }> {
     if (steps.length === 0) throw new CuaDriverError('steps is empty', 'CUA_DRIVER_INVALID_ARGUMENT')
@@ -5392,7 +5425,8 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     for (const [index, given] of steps.entries()) {
       execution.signal.throwIfAborted()
       // Steps take the single-action tools' names too: `window` is the handle.
-      const step = plainStep(given.handle === undefined && given.window !== undefined ? { ...given, handle: given.window } : given)
+      const handled = given.handle === undefined && given.window !== undefined ? { ...given, handle: given.window } : given
+      const step: SequenceStep = onScreen(plainStep(handled))
       try {
         let result: string
         if (step.action === 'element') {
@@ -6046,6 +6080,8 @@ export interface SequenceStep {
   y?: number
   to_x?: number
   to_y?: number
+  /** click, drag, scroll: the points are those of the latest screenshot. */
+  image?: boolean
   /** drag: the window that must be under the drop point. */
   onto?: string
   button?: string
