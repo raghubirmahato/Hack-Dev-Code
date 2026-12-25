@@ -685,12 +685,44 @@ public static class Uia {
     if (text.Length > limit) text = text.Substring(0, limit / 2) + " ... " + text.Substring(text.Length - limit / 2);
     return "\"" + text.Replace("\"", "'") + "\"";
   }
+  /**
+   * Everything a line says about a control. Asking for it together with the control costs one message to the program;
+   * asking for each part by itself cost fifteen, and a window of forty controls took most of a second.
+   */
+  static readonly CacheRequest Whole = MakeWhole();
+  static CacheRequest MakeWhole() {
+    CacheRequest request = new CacheRequest();
+    request.TreeScope = TreeScope.Element;
+    request.TreeFilter = Automation.ControlViewCondition;
+    foreach (AutomationProperty property in new AutomationProperty[] {
+      AutomationElement.NameProperty, AutomationElement.ControlTypeProperty, AutomationElement.AutomationIdProperty, AutomationElement.IsOffscreenProperty,
+      AutomationElement.BoundingRectangleProperty, AutomationElement.NativeWindowHandleProperty, AutomationElement.FrameworkIdProperty,
+      AutomationElement.ProcessIdProperty, AutomationElement.IsEnabledProperty, AutomationElement.HasKeyboardFocusProperty, ValuePattern.ValueProperty,
+      ValuePattern.IsReadOnlyProperty, TogglePattern.ToggleStateProperty, ExpandCollapsePattern.ExpandCollapseStateProperty, SelectionItemPattern.IsSelectedProperty }) request.Add(property);
+    foreach (AutomationPattern pattern in new AutomationPattern[] { ValuePattern.Pattern, TogglePattern.Pattern, ExpandCollapsePattern.Pattern, SelectionItemPattern.Pattern }) request.Add(pattern);
+    return request;
+  }
+  /** The next control of a walk with everything about it, or bare where the program cannot answer all at once. */
+  static AutomationElement Step(AutomationElement from, bool child) {
+    TreeWalker walker = TreeWalker.ControlViewWalker;
+    try { return child ? walker.GetFirstChild(from, Whole) : walker.GetNextSibling(from, Whole); }
+    catch (ElementNotAvailableException) { throw; }
+    catch { return child ? walker.GetFirstChild(from) : walker.GetNextSibling(from); }
+  }
+  /** The control as it is now. */
+  static AutomationElement Fresh(AutomationElement e) { try { return e.GetUpdatedCache(Whole); } catch (ElementNotAvailableException) { throw; } catch { return e; } }
+  static bool IsWhole(AutomationElement e) { try { return e.Cached.ControlType != null; } catch { return false; } }
+  static AutomationElement.AutomationElementInformation Info(AutomationElement e) { return IsWhole(e) ? e.Cached : e.Current; }
+  static bool Has(AutomationElement e, AutomationPattern pattern, out object found) {
+    return IsWhole(e) ? e.TryGetCachedPattern(pattern, out found) : e.TryGetCurrentPattern(pattern, out found);
+  }
   /** Centre of an element in physical desktop pixels, or false when it is off screen or has no size. */
   static bool Centre(AutomationElement e, out int x, out int y) {
     x = 0; y = 0;
     try {
-      if (e.Current.IsOffscreen) return false;
-      Rect r = e.Current.BoundingRectangle;
+      AutomationElement.AutomationElementInformation info = Info(e);
+      if (info.IsOffscreen) return false;
+      Rect r = info.BoundingRectangle;
       if (r.IsEmpty || r.Width <= 0 || r.Height <= 0) return false;
       x = (int)Math.Round(r.X + r.Width / 2); y = (int)Math.Round(r.Y + r.Height / 2);
       Rescale(e, ref x, ref y);
@@ -705,26 +737,41 @@ public static class Uia {
   [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
   /** Whether each process knows nothing of display scaling, so that Windows enlarges its windows. */
   static readonly Dictionary<int, bool> Enlarged = new Dictionary<int, bool>();
+  /** By reference, for the controls of the walk going on: the window each is drawn in, or -1 in a title or scroll bar. */
+  static readonly Dictionary<AutomationElement, int> Inside = new Dictionary<AutomationElement, int>(new Same());
+  sealed class Same : IEqualityComparer<AutomationElement> {
+    public bool Equals(AutomationElement a, AutomationElement b) { return ReferenceEquals(a, b); }
+    public int GetHashCode(AutomationElement e) { return System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(e); }
+  }
   /**
    * Windows Forms draws menus, tool bars and table cells without windows of their own and reports where they are in the
    * program's own coordinates. In a program that Windows enlarges for the display those are not the screen's, so they
    * are carried over from the window as the program knows it to the window as it is on screen. Title and scroll bars
    * are drawn by Windows, which reports the screen's.
    */
+  static int OwnWindow(AutomationElement e, int around) {
+    AutomationElement.AutomationElementInformation info = Info(e);
+    if (info.NativeWindowHandle != 0) return info.NativeWindowHandle;
+    return info.ControlType == ControlType.TitleBar || info.ControlType == ControlType.ScrollBar ? -1 : around;
+  }
   static void Rescale(AutomationElement e, ref int x, ref int y) {
     try {
-      if (e.Current.NativeWindowHandle != 0 || !(string.IsNullOrEmpty(e.Current.FrameworkId) || e.Current.FrameworkId == "WinForm")) return;
+      AutomationElement.AutomationElementInformation info = Info(e);
+      if (info.NativeWindowHandle != 0 || !(string.IsNullOrEmpty(info.FrameworkId) || info.FrameworkId == "WinForm")) return;
       bool enlarged;
-      if (Enlarged.TryGetValue(e.Current.ProcessId, out enlarged) && !enlarged) return;
-      AutomationElement host = e;
-      while (host != null && host.Current.NativeWindowHandle == 0) {
-        if (host.Current.ControlType == ControlType.TitleBar || host.Current.ControlType == ControlType.ScrollBar) return;
-        host = TreeWalker.RawViewWalker.GetParent(host);
+      if (Enlarged.TryGetValue(info.ProcessId, out enlarged) && !enlarged) return;
+      int inside;
+      if (!Inside.TryGetValue(e, out inside)) {
+        AutomationElement host = e;
+        while (host != null && inside == 0) {
+          inside = OwnWindow(host, 0);
+          if (inside == 0) host = TreeWalker.RawViewWalker.GetParent(host, Whole);
+        }
       }
-      if (host == null) return;
-      IntPtr window = GetAncestor(new IntPtr(host.Current.NativeWindowHandle), 2);
+      if (inside <= 0) return;
+      IntPtr window = GetAncestor(new IntPtr(inside), 2);
       enlarged = GetAwarenessFromDpiAwarenessContext(GetWindowDpiAwarenessContext(window)) == 0;
-      Enlarged[e.Current.ProcessId] = enlarged;
+      Enlarged[info.ProcessId] = enlarged;
       if (!enlarged) return;
       Edges shown, known;
       if (!GetWindowRect(window, out shown)) return;
@@ -739,13 +786,15 @@ public static class Uia {
   static string States(AutomationElement e) {
     List<string> states = new List<string>();
     try {
-      if (!e.Current.IsEnabled) states.Add("disabled");
-      if (e.Current.HasKeyboardFocus) states.Add("focused");
+      bool whole = IsWhole(e);
+      AutomationElement.AutomationElementInformation info = whole ? e.Cached : e.Current;
+      if (!info.IsEnabled) states.Add("disabled");
+      if (info.HasKeyboardFocus) states.Add("focused");
       object p;
-      if (e.TryGetCurrentPattern(TogglePattern.Pattern, out p)) states.Add(((TogglePattern)p).Current.ToggleState == ToggleState.On ? "checked" : ((TogglePattern)p).Current.ToggleState == ToggleState.Off ? "unchecked" : "mixed");
-      if (e.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out p)) { ExpandCollapseState s = ((ExpandCollapsePattern)p).Current.ExpandCollapseState; if (s == ExpandCollapseState.Expanded) states.Add("expanded"); else if (s == ExpandCollapseState.Collapsed || s == ExpandCollapseState.PartiallyExpanded) states.Add("collapsed"); }
-      if (e.TryGetCurrentPattern(SelectionItemPattern.Pattern, out p) && ((SelectionItemPattern)p).Current.IsSelected) states.Add("selected");
-      if (e.TryGetCurrentPattern(ValuePattern.Pattern, out p) && ((ValuePattern)p).Current.IsReadOnly && e.Current.ControlType == ControlType.Edit) states.Add("read-only");
+      if (Has(e, TogglePattern.Pattern, out p)) { ToggleState s = whole ? ((TogglePattern)p).Cached.ToggleState : ((TogglePattern)p).Current.ToggleState; states.Add(s == ToggleState.On ? "checked" : s == ToggleState.Off ? "unchecked" : "mixed"); }
+      if (Has(e, ExpandCollapsePattern.Pattern, out p)) { ExpandCollapseState s = whole ? ((ExpandCollapsePattern)p).Cached.ExpandCollapseState : ((ExpandCollapsePattern)p).Current.ExpandCollapseState; if (s == ExpandCollapseState.Expanded) states.Add("expanded"); else if (s == ExpandCollapseState.Collapsed || s == ExpandCollapseState.PartiallyExpanded) states.Add("collapsed"); }
+      if (Has(e, SelectionItemPattern.Pattern, out p) && (whole ? ((SelectionItemPattern)p).Cached.IsSelected : ((SelectionItemPattern)p).Current.IsSelected)) states.Add("selected");
+      if (info.ControlType == ControlType.Edit && Has(e, ValuePattern.Pattern, out p) && (whole ? ((ValuePattern)p).Cached.IsReadOnly : ((ValuePattern)p).Current.IsReadOnly)) states.Add("read-only");
     } catch { }
     return states.Count == 0 ? "" : " (" + string.Join(", ", states.ToArray()) + ")";
   }
@@ -754,11 +803,12 @@ public static class Uia {
     string name = "", type = "", value = "", automationId = "";
     useful = false;
     try {
-      name = Clean(e.Current.Name);
-      type = e.Current.ControlType.ProgrammaticName.Replace("ControlType.", "");
-      automationId = e.Current.AutomationId ?? "";
+      AutomationElement.AutomationElementInformation info = Info(e);
+      name = Clean(info.Name);
+      type = info.ControlType.ProgrammaticName.Replace("ControlType.", "");
+      automationId = info.AutomationId ?? "";
       object pattern;
-      if (e.TryGetCurrentPattern(ValuePattern.Pattern, out pattern)) value = Clean(((ValuePattern)pattern).Current.Value);
+      if (Has(e, ValuePattern.Pattern, out pattern)) value = Clean(IsWhole(e) ? ((ValuePattern)pattern).Cached.Value : ((ValuePattern)pattern).Current.Value);
       // Rich editors such as Windows 11 Notepad expose their text only through TextPattern; without it a read cannot
       // show what was typed, and the title (which lags behind typing) becomes the only, misleading, evidence.
       if (value.Length == 0 && (type == "Document" || type == "Edit") && e.TryGetCurrentPattern(TextPattern.Pattern, out pattern))
@@ -779,8 +829,8 @@ public static class Uia {
    * numbers stay valid for Act and Find on this window until the next Read of it.
    */
   public static string Read(long handle, int maxItems, int maxChars, int maxMs) {
-    AutomationElement root = AutomationElement.FromHandle(new IntPtr(handle));
-    TreeWalker walker = TreeWalker.ControlViewWalker;
+    AutomationElement root = Fresh(AutomationElement.FromHandle(new IntPtr(handle)));
+    Inside.Clear(); Inside[root] = (int)handle;
     StringBuilder text = new StringBuilder();
     List<AutomationElement> numbered = new List<AutomationElement>();
     numbered.Add(null);
@@ -798,8 +848,9 @@ public static class Uia {
       }
       List<AutomationElement> children = new List<AutomationElement>();
       try {
-        AutomationElement child = walker.GetFirstChild(next.Key);
-        while (child != null && children.Count < 200) { children.Add(child); child = walker.GetNextSibling(child); }
+        AutomationElement child = Step(next.Key, true);
+        int around; Inside.TryGetValue(next.Key, out around);
+        while (child != null && children.Count < 200) { children.Add(child); try { Inside[child] = OwnWindow(child, around); } catch { } child = Step(child, false); }
       } catch { }
       for (int i = children.Count - 1; i >= 0; i--) stack.Push(new KeyValuePair<AutomationElement, int>(children[i], next.Value + 1));
     }
@@ -812,8 +863,8 @@ public static class Uia {
    * name matches come first. Each match gets a number for Act. Returns lines [n] description, or "" for none.
    */
   public static string Find(long handle, string name, string role, string automationId, int limit) {
-    AutomationElement root = AutomationElement.FromHandle(new IntPtr(handle));
-    TreeWalker walker = TreeWalker.ControlViewWalker;
+    AutomationElement root = Fresh(AutomationElement.FromHandle(new IntPtr(handle)));
+    Inside.Clear(); Inside[root] = (int)handle;
     List<AutomationElement> numbered;
     if (!Numbered.TryGetValue(handle, out numbered)) { numbered = new List<AutomationElement>(); numbered.Add(null); }
     Remember(handle, numbered);
@@ -828,22 +879,24 @@ public static class Uia {
     while (stack.Count > 0 && visited < 2000 && clock.ElapsedMilliseconds < 5000 && exact.Count < limit) {
       AutomationElement e = stack.Pop(); visited++;
       try {
-        string type = e.Current.ControlType.ProgrammaticName.Replace("ControlType.", "").ToLowerInvariant();
+        AutomationElement.AutomationElementInformation info = Info(e);
+        string type = info.ControlType.ProgrammaticName.Replace("ControlType.", "").ToLowerInvariant();
         bool typeOk = kind.Length == 0 || type == kind;
-        bool idOk = id.Length == 0 || e.Current.AutomationId == id;
+        bool idOk = id.Length == 0 || info.AutomationId == id;
         if (typeOk && idOk && e != root) {
-          string n = Clean(e.Current.Name).ToLowerInvariant();
+          string n = Clean(info.Name).ToLowerInvariant();
           string v = "";
           object pattern;
-          if (needle.Length > 0 && n != needle && e.TryGetCurrentPattern(ValuePattern.Pattern, out pattern)) v = Clean(((ValuePattern)pattern).Current.Value).ToLowerInvariant();
+          if (needle.Length > 0 && n != needle && Has(e, ValuePattern.Pattern, out pattern)) v = Clean(IsWhole(e) ? ((ValuePattern)pattern).Cached.Value : ((ValuePattern)pattern).Current.Value).ToLowerInvariant();
           if (needle.Length == 0 || n == needle) exact.Add(e);
           else if (n.Contains(needle) || (v.Length > 0 && v.Contains(needle))) partial.Add(e);
         }
       } catch { }
       List<AutomationElement> children = new List<AutomationElement>();
       try {
-        AutomationElement child = walker.GetFirstChild(e);
-        while (child != null && children.Count < 300) { children.Add(child); child = walker.GetNextSibling(child); }
+        AutomationElement child = Step(e, true);
+        int around; Inside.TryGetValue(e, out around);
+        while (child != null && children.Count < 300) { children.Add(child); try { Inside[child] = OwnWindow(child, around); } catch { } child = Step(child, false); }
       } catch { }
       for (int i = children.Count - 1; i >= 0; i--) stack.Push(children[i]);
     }
@@ -875,7 +928,7 @@ public static class Uia {
   }
   /** The centre of a numbered element as x y, for a real click. */
   public static string Point(long handle, int index) {
-    AutomationElement e = Element(handle, index);
+    AutomationElement e = Fresh(Element(handle, index));
     int x, y;
     if (!Centre(e, out x, out y)) throw new Exception("element [" + index + "] is off screen or hidden; scroll it into view or expand its parent first");
     return x + " " + y;
@@ -921,7 +974,7 @@ public static class Uia {
     System.Threading.Thread.Sleep(150);
     bool useful;
     string line;
-    try { line = Describe(e, out useful); } catch { line = ""; }
+    try { line = Describe(Fresh(e), out useful); } catch { line = ""; }
     return line.Length == 0 ? "done; the element is gone now (a dialog or menu may have closed)" : line;
   }
 }
