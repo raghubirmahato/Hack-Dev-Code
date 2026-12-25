@@ -100,7 +100,7 @@ Custom persona templates must not depend on a built-in `{{cwd}}` variable: the l
 
 ### Contribute tool schemas
 
-Tool-schema providers are evaluated per assembly and contribute the model-visible `ToolSchema` set; `ToolRuntime` registers itself automatically, so most tools need no manual wiring here. A provider returns the post-restriction visible set plus the pre-restriction name universe used by `toolOrder`.
+Tool-schema providers are evaluated per assembly and contribute the model-visible `ToolSchema` set; `ToolRuntime` registers itself automatically, so most tools need no manual wiring here. A provider returns the post-restriction visible set plus the pre-restriction name universe used by `toolOrder`. It may name the schemas an Agent loaded on demand (`onDemandNames`): those are ordered after the others, so a load leaves the start of the tool list unchanged.
 
 ### Suppress runtime context
 
@@ -186,7 +186,7 @@ Ordinary updates preserve earlier messages. Route changes, resume, explicit requ
 
 #### What the model sees
 
-For shipped tools, the model receives the entries the Agent's root registry declares for the step: under a native root, the per-agent-visible subset of the [generated tool schemas](../../../docs/tool-catalog.md#hackdevcodedsh-tool-registry-ptc), ordered by configuration or lexicographically after restrictions and the tools providers add per Agent; under a [PTC root](../tool-registry-ptc/README.md), only `run_code`. Extensions can contribute additional definitions through the same registry. Sections and schema providers are separate assembly inputs. A tool's `guidance` section has the tool's scope and lifetime and renders only while the Agent can call the tool, so a restriction removes both the schema and that section.
+For shipped tools, the model receives the entries the Agent's root registry declares for the step: under a native root, the per-agent-visible subset of the [generated tool schemas](../../../docs/tool-catalog.md#hackdevcodedsh-tool-registry-ptc), ordered by configuration or lexicographically after restrictions and the tools providers add per Agent, with tools loaded on demand after the always-offered ones; under a [PTC root](../tool-registry-ptc/README.md), only `run_code`. Extensions can contribute additional definitions through the same registry. Sections and schema providers are separate assembly inputs. A tool's `guidance` section has the tool's scope and lifetime and renders only while the Agent can call the tool, so a restriction removes both the schema and that section.
 
 #### Token effect
 

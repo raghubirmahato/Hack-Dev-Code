@@ -173,7 +173,7 @@ A rejected native call throws `CuaDriverError` with `CUA_DRIVER_FAILED`, keeping
 
 #### What the model sees
 
-The provider contributes the following computer-use guidance while its native tools are mounted.
+The provider contributes the following computer-use guidance. With `onDemand` (the default) an agent gets it together with the tools, once it loaded the `desktop` or `desktop-more` group; otherwise it is there while the native tools are mounted.
 
 ##### Native Cua Driver guidance
 
@@ -189,7 +189,7 @@ On macOS, cursor-overlay operations may return facility_unavailable even when sc
 
 #### Token effect
 
-This fixed guidance adds system-prompt tokens while the provider is mounted. Upstream guidance resources are not automatically loaded.
+This fixed guidance adds system-prompt tokens while an agent has one of the groups loaded, or with `onDemand: false` while the provider is mounted. Upstream guidance resources are not automatically loaded.
 
 #### KV Cache effect
 
@@ -199,7 +199,7 @@ The unchanged guidance preserves its repeated prompt prefix. Mounting, removing,
 
 #### What the model sees
 
-On Windows and Linux a second guidance section explains when to use real input instead of background delivery, how display coordinates work, that results name the window receiving input, that apps running as administrator, UAC prompts and the lock screen refuse input from a normal process, how to act on numbered controls and OCR text instead of guessing coordinates, how to start apps by name and wait for text, how to pass `expect` so a call checks its own outcome, how to fill a file dialog, and how to save and run repeated `desktop_sequence` workflows as parameterized `desktop_playbook` records. The `desktop_*` tools return text; `desktop_screenshot` returns the image with its coordinate mapping, plus up to 8000 characters of numbered `[n]` accessible controls and OCR lines when `controls`/`ocr` are enabled (which both default to `true` on window captures for text-only model routes, even when a vision describer is mounted). When `desktop_element` matches by name without an exact match, its result includes the chosen control's label, `[n]` index, score and runner-up; tied top matches refuse and ask for `[n]`.
+On Windows and Linux a second guidance section, shown while the `desktop` group is loaded or with `onDemand: false`, explains when to use real input instead of background delivery, how display coordinates work, that results name the window receiving input, that apps running as administrator, UAC prompts and the lock screen refuse input from a normal process, how to act on numbered controls and OCR text instead of guessing coordinates, how to start apps by name and wait for text, how to pass `expect` so a call checks its own outcome, how to fill a file dialog, and how to save and run repeated `desktop_sequence` workflows as parameterized `desktop_playbook` records. The `desktop_*` tools return text; `desktop_screenshot` returns the image with its coordinate mapping, plus up to 8000 characters of numbered `[n]` accessible controls and OCR lines when `controls`/`ocr` are enabled (which both default to `true` on window captures for text-only model routes, even when a vision describer is mounted). When `desktop_element` matches by name without an exact match, its result includes the chosen control's label, `[n]` index, score and runner-up; tied top matches refuse and ask for `[n]`.
 
 #### Token effect
 

@@ -4,6 +4,8 @@
  * @module @hackdevcode/dsh-tools/groups
  */
 
+import type { Message } from '@hackdevcode/dsh-llm'
+
 /** One on-demand group a tool joins. */
 export interface ToolGroup {
   /** Group name the model passes to `load_tools`, such as `desktop`. */
@@ -47,14 +49,6 @@ export function splitGroupNames(value: string): string[] {
   return [...new Set(value.split(',').map(name => name.trim()).filter(name => name.length > 0))]
 }
 
-/** The conversation shape {@link groupsLoadedIn} reads: assistant tool calls and the tool results answering them. */
-interface ConversationMessage {
-  readonly role: string
-  readonly content?: unknown
-  readonly callId?: unknown
-  readonly isError?: unknown
-}
-
 /**
  * The groups a conversation loaded: each `load_tools` call answered by a result that is not an error, and each group a
  * successful result of a recorder tool (`tool_search` by default) names on its {@link loadedGroupsLine}.
@@ -63,16 +57,17 @@ interface ConversationMessage {
  * @returns the loaded group names.
  */
 export function groupsLoadedIn(
-  messages: readonly ConversationMessage[], recorders: ReadonlySet<string> = new Set(['tool_search']),
+  messages: readonly Message[], recorders: ReadonlySet<string> = new Set(['tool_search']),
 ): string[] {
   const requested = new Map<string, string>()
   const searches = new Set<string>()
   const loaded: string[] = []
   for (const message of messages) {
-    if (message.role === 'assistant' && Array.isArray(message.content)) {
-      for (const block of message.content as readonly { type?: unknown; id?: unknown; name?: unknown; arguments?: unknown }[]) {
-        if (block.type === 'tool-call' && typeof block.name === 'string' && recorders.has(block.name) && typeof block.id === 'string') searches.add(block.id)
-        if (block.type !== 'tool-call' || block.name !== LOAD_TOOLS_NAME || typeof block.id !== 'string' || typeof block.arguments !== 'string') continue
+    if (message.role === 'assistant') {
+      for (const block of message.content) {
+        if (block.type !== 'tool-call') continue
+        if (recorders.has(block.name)) searches.add(block.id)
+        if (block.name !== LOAD_TOOLS_NAME) continue
         let group: unknown
         try {
           group = (JSON.parse(block.arguments) as { group?: unknown }).group
@@ -82,18 +77,33 @@ export function groupsLoadedIn(
         }
         if (typeof group === 'string' && group.trim() !== '') requested.set(block.id, group.trim())
       }
-    } else if (message.role === 'tool' && typeof message.callId === 'string' && message.isError !== true) {
-      if (searches.has(message.callId) && Array.isArray(message.content)) {
-        for (const block of message.content as readonly { type?: unknown; text?: unknown }[]) {
-          const match = block.type === 'text' && typeof block.text === 'string' ? SEARCH_GROUPS_LINE.exec(block.text) : null
+    } else if (message.role === 'tool' && message.isError !== true) {
+      if (searches.has(message.toolCallId)) {
+        for (const block of message.content) {
+          const match = block.type === 'text' ? SEARCH_GROUPS_LINE.exec(block.text) : null
           if (match?.[1] !== undefined) loaded.push(...splitGroupNames(match[1]))
         }
       }
-      const group = requested.get(message.callId)
+      const group = requested.get(message.toolCallId)
       if (group !== undefined) loaded.push(...splitGroupNames(group))
     }
   }
   return loaded
+}
+
+/** What an agent's Session still shows of the groups it loaded before this agent object existed. */
+export interface RestoredGroupLoads {
+  /** Groups its conversation names as loaded. */
+  readonly groups: Iterable<string>
+  /** Tools its last request offered; the group of each one was loaded, also when no message records the load. */
+  readonly tools: Iterable<string>
+}
+
+/** One agent's loaded groups. */
+interface AgentGroups {
+  readonly names: Set<string>
+  /** Restored tool names no group holds yet; an MCP server may register its tools after the agent is first asked about. */
+  readonly pending: Set<string>
 }
 
 /** One declared group. */
@@ -107,24 +117,31 @@ interface GroupRecord {
 /** The groups declared in one tool runtime and which agents have loaded them. */
 export class ToolGroups {
   private readonly groups = new Map<string, GroupRecord>()
-  private readonly loaded = new WeakMap<object, Set<string>>()
+  private readonly loaded = new WeakMap<object, AgentGroups>()
   /** The group of each grouped tool name, with how many registrations of that name the group holds. */
   private readonly tools = new Map<string, { group: string; count: number }>()
 
   /**
-   * @param restore - the groups an agent loaded earlier in its conversation, read the first time the agent is asked
-   * about; a resumed or forked session gets a new agent object, and its history still holds those loads.
+   * @param restore - the loads an agent's Session still shows, read once, the first time the agent is asked about; a
+   * resumed or forked session gets a new agent object, and its log still holds those loads.
    */
-  constructor(private readonly restore: (agent: object) => Iterable<string> = () => []) {}
+  constructor(private readonly restore: (agent: object) => RestoredGroupLoads = () => ({ groups: [], tools: [] })) {}
 
-  /** The agent's loaded set, rebuilt from its conversation the first time. */
+  /** The agent's loaded set, rebuilt from its Session the first time and completed as restored tools register. */
   private loadedBy(agent: object): Set<string> {
-    let set = this.loaded.get(agent)
-    if (set === undefined) {
-      set = new Set(this.restore(agent))
-      this.loaded.set(agent, set)
+    let state = this.loaded.get(agent)
+    if (state === undefined) {
+      const { groups, tools } = this.restore(agent)
+      state = { names: new Set(groups), pending: new Set(tools) }
+      this.loaded.set(agent, state)
     }
-    return set
+    for (const tool of state.pending) {
+      const group = this.groupOf(tool)
+      if (group === undefined) continue
+      state.names.add(group)
+      state.pending.delete(tool)
+    }
+    return state.names
   }
 
   /**

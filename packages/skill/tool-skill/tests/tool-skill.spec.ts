@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { Context } from '@hackdevcode/cordis'
 import { brandString } from '@hackdevcode/dsh-brand'
-import { createUserMessage, type ToolCallId, type Message } from '@hackdevcode/dsh-llm'
+import { createAssistantMessage, createToolResultMessage, createUserMessage, type ToolCallId, type Message } from '@hackdevcode/dsh-llm'
 import type { ContextFormed, MessageSource } from '@hackdevcode/dsh-llm'
 import { createScope, type Scope } from '@hackdevcode/dsh-scope'
 import {
@@ -1599,9 +1599,12 @@ describe('glob-triggered skill activation', () => {
     const text = result.content.map(block => block.type === 'text' ? block.text : '').join('')
     // Only the group that exists is loaded and recorded.
     expect(text.endsWith('\n\nLoaded tool groups: desktop. Their other tools were added too.')).toBe(true)
+    const id = brandString<ToolCallId>('c1')
     expect(groupsLoadedIn([
-      { role: 'assistant', content: [{ type: 'tool-call', id: 'c1', name: 'skill', arguments: '{"name":"desk-helper"}' }] },
-      { role: 'tool', callId: 'c1', content: result.content },
+      createAssistantMessage({
+        content: [{ type: 'tool-call', id, name: 'skill', arguments: '{"name":"desk-helper"}' }], source: { provider: 'test', model: 'test' },
+      }),
+      createToolResultMessage({ callId: id, content: result.content, isError: false }),
     ], new Set(['skill']))).toEqual(['desktop'])
   })
 

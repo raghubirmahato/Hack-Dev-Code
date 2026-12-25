@@ -234,7 +234,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     return dispose()
   }, { global: true })
   ctx.effect(() => dispose, 'mcp-client.connection')
-  registerServerContext(ctx, config.serverName, connection)
+  // Only eager loading puts the tools in the group; the other modes offer them without it.
+  registerServerContext(ctx, config.serverName, connection, config.toolLoading === 'eager' ? config.toolGroup?.name : undefined)
 
   // Block plugin activation on the initial connection + tool discovery so
   // Cordis consumers observe the tools immediately after the fiber activates.

@@ -6863,6 +6863,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'pruned content, or `null` when the text is within budget.',
       },
       {
+        signature: 'estimateSavings(session: Session): number',
+        description: 'Estimate what pruneSession would free now, without changing the session.',
+        parameters: [{ name: 'session', description: 'session whose current surface is priced.' }],
+        returns: 'heuristic tokens the pass would remove from the next request; 0 when nothing is over budget.',
+      },
+      {
         signature: 'pruneSession(session: Session): PruneResult',
         description: 'Prune every over-budget tool result from one stable current-surface snapshot. Each replacement preserves the complete event data except for `content`, cites the shadowed node so replay can recover the replacement input, and is immediately preceded by a `compaction/prune` shadow-price event pricing the shadowed node through the injected token meter, so pure consumers can subtract it without per-node state.',
         parameters: [{ name: 'session', description: 'session whose current surface is rewritten.' }],
@@ -13710,6 +13716,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type RestartReason = \'no-hmr\' | \'package-moved\' | \'host-module\' | \'unmanaged-plugin\' | \'module-comparison\';',
   },
   {
+    name: 'RestoredGroupLoads',
+    declaration: 'export interface RestoredGroupLoads {\n    readonly groups: Iterable<string>;\n    readonly tools: Iterable<string>;\n}',
+  },
+  {
     name: 'RestoredWorktree',
     declaration: 'export interface RestoredWorktree {\n    path: string;\n    branchRecreated: boolean;\n}',
   },
@@ -15811,7 +15821,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ToolGroups',
-    declaration: 'export class ToolGroups {\n    constructor(private readonly restore: (agent: object) => Iterable<string> = () => []);\n    join(name: string, description: string, tool?: string, hint?: string): () => void;\n    has(name: string): boolean;\n    groupOf(tool: string): string | undefined;\n    hintOf(name: string): string | undefined;\n    get size(): number;\n    isLoaded(agent: object, name: string): boolean;\n    load(agent: object, name: string): boolean;\n    describe(agent?: object): string;\n}',
+    declaration: 'export class ToolGroups {\n    constructor(private readonly restore: (agent: object) => RestoredGroupLoads = () => ({ groups: [], tools: [] }));\n    join(name: string, description: string, tool?: string, hint?: string): () => void;\n    has(name: string): boolean;\n    groupOf(tool: string): string | undefined;\n    hintOf(name: string): string | undefined;\n    get size(): number;\n    isLoaded(agent: object, name: string): boolean;\n    load(agent: object, name: string): boolean;\n    describe(agent?: object): string;\n}',
   },
   {
     name: 'ToolGuard',
@@ -15855,7 +15865,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ToolProviderResult',
-    declaration: 'export interface ToolProviderResult {\n    readonly schemas: readonly ToolSchema[];\n    readonly knownNames?: readonly string[];\n}',
+    declaration: 'export interface ToolProviderResult {\n    readonly schemas: readonly ToolSchema[];\n    readonly knownNames?: readonly string[];\n    readonly onDemandNames?: readonly string[];\n}',
   },
   {
     name: 'ToolRegistrationOptions',

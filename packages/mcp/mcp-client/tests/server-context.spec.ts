@@ -5,7 +5,7 @@ import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import SystemPrompt, { renderPrompt } from '@hackdevcode/dsh-system-prompt'
-import ToolRuntime from '@hackdevcode/dsh-tools'
+import ToolRuntime, { defineTool } from '@hackdevcode/dsh-tools'
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { ToolCallId } from '@hackdevcode/dsh-llm/types'
 import McpResources from '@hackdevcode/dsh-mcp-resources'
@@ -47,6 +47,30 @@ describe('MCP server context', () => {
       callId: brandString<ToolCallId>('disposed-resource'), signal: new AbortController().signal,
     })
     expect(result.isError).toBe(true)
+  })
+
+  it('shows a grouped server\'s instructions only to an agent that loaded the group, a resumed one included', async () => {
+    const ctx = await setup()
+    await ctx.plugin(Object.assign((inner: Context) => {
+      inner.tools.register(defineTool({
+        name: 'mcp__docs__find', description: 'Find a page.', parameters: {},
+        output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+        execute: () => Promise.resolve('found'),
+      }), { group: { name: 'mcp-docs', description: 'read docs' } })
+      registerServerContext(inner, 'docs', {
+        resources: { request: async () => ({ resources: [] }) },
+        instructions: () => 'Search before reading.',
+      }, 'mcp-docs')
+    }, { inject: ['tools'] }))
+    const prompt = async (scope?: object) => renderPrompt(await ctx.systemPrompt.assemble(scope === undefined ? {} : { scope }))
+    const agent = {}
+    expect(await prompt(agent)).not.toContain('Search before reading.')
+    ctx.tools.loadGroups(agent, ['mcp-docs'])
+    expect(await prompt(agent)).toContain('Search before reading.')
+    const resumed = { session: { deriveMessages: () => [], requestHeader: () => ({ tools: [{ name: 'mcp__docs__find' }] }) } }
+    expect(await prompt(resumed)).toContain('Search before reading.')
+    // A view of no particular agent lists every grouped tool, so it keeps the instructions too.
+    expect(await prompt()).toContain('Search before reading.')
   })
 
   it('shows scoped server instructions only to the owning scope', async () => {

@@ -52,6 +52,25 @@ describe('SystemPrompt tool order', () => {
     expect(names(await ctx.systemPrompt.assemble())).toEqual(['todo_write', 'echo_a', 'echo_b', 'bash'])
   })
 
+  it('orders tools loaded on demand after the always-offered ones, and keeps the mark out of the schemas', async () => {
+    const ctx = await mount()
+    let loaded = false
+    ctx.systemPrompt.tools(() => ({
+      schemas: [tool('z'), ...loaded ? [tool('c'), tool('b')] : [], tool('a'), tool('m')], onDemandNames: ['b', 'c'],
+    }))
+    expect(names(await ctx.systemPrompt.assemble())).toEqual(['a', 'm', 'z'])
+    loaded = true
+    const assembly = await ctx.systemPrompt.assemble()
+    expect(names(assembly)).toEqual(['a', 'm', 'z', 'b', 'c'])
+    expect(assembly.tools[3]).toEqual(tool('b'))
+  })
+
+  it('keeps a configured toolOrder ahead of the on-demand order, which applies inside the rest entry', async () => {
+    const ctx = await mount({ toolOrder: ['c', TOOL_ORDER_REST, 'a'] })
+    ctx.systemPrompt.tools(() => ({ schemas: ['z', 'b', 'a', 'c', 'm'].map(name => tool(name)), onDemandNames: ['b', 'c'] }))
+    expect(names(await ctx.systemPrompt.assemble())).toEqual(['c', 'm', 'z', 'b', 'a'])
+  })
+
   it('rejects the assembly when toolOrder names a tool that is not registered (misconfiguration blocks work)', async () => {
     const ctx = await mount({ toolOrder: ['todo_write', 'ghost', TOOL_ORDER_REST, 'wraith'] })
     ctx.systemPrompt.tools(() => ({ schemas: [tool('bash'), tool('todo_write')] }))

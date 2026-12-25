@@ -134,7 +134,7 @@ The tool definition is stable. An installed skill changes the skill catalog once
 
 #### What the model sees
 
-One tool, `app_control`, with `action` `installed` (one line per installed app with its version, publisher and key, filtered by `query`, at most 200), `connect` (by key or exact name; `map` opens the app once; `wait`, default true, waits up to 40 minutes for the builder and stops waiting when the call is cancelled), `list` (each connected app with its group, skill, command lines, automation interfaces and failed checks), `refresh`, `build` (starts a builder; `wait` false by default), `issues` (the recorded problems), `save` (a builder's `recipes`, `guide`, `summary`, `mode` and `resolve`) and `remove`. Its description tells an agent whose task needs an installed app that is not connected to connect it itself. `connect` replies with the control mode, the group to load, the skill to read and each check's result, then what the builder saved (or that it is still working; a builder's own connect does not wait for itself). A connected app's own tools are named `mcp__<id>__<tool>` and load with its group, its tested operations as `mcp__<id>__do_<name>`; the server's MCP instructions name the mode, the operations and the order to work in.
+One tool, `app_control`, with `action` `installed` (one line per installed app with its version, publisher and key, filtered by `query`, at most 200), `connect` (by key or exact name; `map` opens the app once; `wait`, default true, waits up to 40 minutes for the builder and stops waiting when the call is cancelled), `list` (each connected app with its group, skill, command lines, automation interfaces and failed checks), `refresh`, `build` (starts a builder; `wait` false by default), `issues` (the recorded problems), `save` (a builder's `recipes`, `guide`, `summary`, `mode` and `resolve`) and `remove`. `save` and `refresh` restart the app's server and wait up to 15 seconds until it offers its tools again, so an agent that loaded the group has them in its next step; when they are not there by then, the reply says so. Its description tells an agent whose task needs an installed app that is not connected to connect it itself. `connect` replies with the control mode, the group to load, the skill to read and each check's result, then what the builder saved (or that it is still working; a builder's own connect does not wait for itself). A connected app's own tools are named `mcp__<id>__<tool>` and load with its group, its tested operations as `mcp__<id>__do_<name>`; the server's MCP instructions name the mode, the operations and the order to work in.
 
 #### Token effect
 
@@ -142,7 +142,7 @@ One small tool definition on every request. A connected app adds nothing until i
 
 #### KV Cache effect
 
-The tool definition is stable. Loading an app's group changes the tool prefix once; connecting or refreshing an app changes its skill text, which an agent reads when it loads the skill.
+The tool definition is stable. Loading an app's group changes the tool prefix once, and so does a save or refresh whose server is back in time; connecting or refreshing an app changes its skill text, which an agent reads when it loads the skill.
 
 ### The mcp_directory tool
 

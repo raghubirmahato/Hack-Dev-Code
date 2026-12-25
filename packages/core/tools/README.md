@@ -194,6 +194,27 @@ Arguments, results, and additional context are data-dependent and resent until c
 
 Append-only; newly visible content follows the reusable request prefix and does not invalidate existing KV Cache entries.
 
+### On-demand tool groups
+
+#### What the model sees
+
+While a tool is registered with a `group`, the model gets one `load_tools` tool (`group`, one name or several separated by commas) and the section below. A group's tools are offered from the step after an agent loads it. The section reads the same before and after a load; what is loaded shows in the tool list. A resumed or forked Session keeps its groups: they are read from the loads its conversation records and from the tools of its last request, which also covers a load that was compacted away or made for the agent (a message that asks for the screen). A program (PTC) request lists only `run_code`, so there only the recorded loads are restored.
+
+##### Group section
+
+```markdown
+More tools are available on demand. Call load_tools with one or more group names (comma-separated) to add their tools from your next step:
+- <group>: <description>
+```
+
+#### Token effect
+
+One schema and one line per group until a group is loaded; then its tool schemas are sent with every request. A provider that adds guidance for grouped tools should render it only while `ctx.tools.groups.isLoaded(scope, group)` is true.
+
+#### KV Cache effect
+
+Loaded groups' tools are ordered after the always-offered ones, so a load keeps the start of the tool list. On routes without native tool additions the history after the list is sent again once.
+
 ### Tool search
 
 #### What the model sees

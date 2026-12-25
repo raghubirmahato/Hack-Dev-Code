@@ -319,10 +319,16 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
       }
     })
     observeToolActions(inner, names, execution => execution.arguments)
+    /** Whether the viewing Agent can call tools of one of these groups, and so needs their guidance. */
+    const offered = (scope: object | undefined, ...groups: readonly { readonly name: string }[]): boolean =>
+      !onDemand || scope === undefined || groups.some(group => inner.tools.groups.isLoaded(scope, group.name))
     inner.systemPrompt.section({
       name: 'computer-use:cua-driver-native',
       order: inner.systemPrompt.getSectionOrder('TOOL_COMPUTER_USE'),
-      text: wayland ? WAYLAND_GUIDANCE : GUIDANCE,
+      text: ({ scope }) => {
+        if (!offered(scope, DESKTOP_GROUP, DESKTOP_MORE_GROUP)) return ''
+        return wayland ? WAYLAND_GUIDANCE : GUIDANCE
+      },
       retirement: 'The instructions for computer-use:cua-driver-native no longer apply.',
     })
     // On a Linux Wayland desktop, set up prompt-free input and screenshots once, before the first desktop action needs
@@ -348,7 +354,7 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
       inner.systemPrompt.section({
         name: 'computer-use:displays',
         order: inner.systemPrompt.getSectionOrder('TOOL_COMPUTER_USE'),
-        text: DISPLAY_GUIDANCE,
+        text: ({ scope }) => offered(scope, DESKTOP_GROUP) ? DISPLAY_GUIDANCE : '',
       })
     }
   }

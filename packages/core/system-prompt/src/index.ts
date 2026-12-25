@@ -171,6 +171,11 @@ export interface ToolProviderResult {
   readonly schemas: readonly ToolSchema[]
   /** The pre-restriction name universe for config validation (defaults to `schemas`' names). */
   readonly knownNames?: readonly string[]
+  /**
+   * Names of the `schemas` the Agent loaded on demand. They are ordered after the always-offered ones, so a load leaves
+   * the start of the tool list, which the provider has cached, unchanged. The mark never reaches a schema.
+   */
+  readonly onDemandNames?: readonly string[]
 }
 
 /**
@@ -297,22 +302,26 @@ function validateToolOrder(toolOrder: string[] | undefined): string[] | undefine
 }
 
 /**
- * Apply configured tool order, inserting unlisted tools lexicographically at
- * {@link TOOL_ORDER_REST}. Unknown configured names fail; known but restricted
+ * Apply configured tool order, inserting unlisted tools at {@link TOOL_ORDER_REST}:
+ * always-offered ones lexicographically, then on-demand ones lexicographically. Unknown configured names fail; known but restricted
  * names may be absent.
  */
-function orderTools(tools: ToolSchema[], toolOrder: string[] | undefined, knownNames: ReadonlySet<string>): ToolSchema[] {
+function orderTools(
+  tools: ToolSchema[], toolOrder: string[] | undefined, knownNames: ReadonlySet<string>, onDemand: ReadonlySet<ToolSchema>,
+): ToolSchema[] {
+  const compareTools = (a: ToolSchema, b: ToolSchema): number =>
+    Number(onDemand.has(a)) - Number(onDemand.has(b)) || compareNames(a.name, b.name)
   const reserved = tools.find(tool => tool.name === TOOL_ORDER_REST)
   if (reserved !== undefined) {
     throw new Error(`tool provider returned reserved tool name "${TOOL_ORDER_REST}" (reserved for toolOrder's rest entry)`)
   }
-  if (toolOrder === undefined) return tools.sort(compareToolNames)
+  if (toolOrder === undefined) return tools.sort(compareTools)
   const unknown = toolOrder.filter(name => name !== TOOL_ORDER_REST && !knownNames.has(name))
   if (unknown.length > 0) {
     throw new Error(`toolOrder lists unregistered tool${unknown.length > 1 ? 's' : ''} ${unknown.map(name => `"${name}"`).join(', ')}; known tools: ${[...knownNames].sort().join(', ') || '(none)'}`)
   }
   const listed = new Set(toolOrder)
-  const rest = tools.filter(tool => !listed.has(tool.name)).sort(compareToolNames)
+  const rest = tools.filter(tool => !listed.has(tool.name)).sort(compareTools)
   return toolOrder.flatMap(name =>
     name === TOOL_ORDER_REST ? rest : tools.filter(tool => tool.name === name))
 }
@@ -325,11 +334,6 @@ function compareNames(a: string, b: string): number {
 /** Order prompt sections by their explicit placement, then deterministically by name. */
 function comparePromptSections(a: PromptSection, b: PromptSection): number {
   return a.order - b.order || compareNames(a.name, b.name)
-}
-
-/** Order tool schemas lexicographically by name. */
-function compareToolNames(a: ToolSchema, b: ToolSchema): number {
-  return compareNames(a.name, b.name)
 }
 
 /** Plugin config: the deployment-authored fragment of the system prompt (see {@link Config.personaPrefix} for its contract). */
@@ -356,7 +360,9 @@ export interface Config {
    * Invalid fields fail at load. At assembly each listed name must be offered
    * by the scope's own or inherited contributions or declared by its root, and
    * any other name fails the assembly; a known name the scope does not declare
-   * is absent from its order. Omitted means lexicographic order.
+   * is absent from its order. Omitted means lexicographic order, with the
+   * tools an Agent loaded on demand after the always-offered ones; the rest
+   * entry orders unlisted tools the same way.
    */
   toolOrder?: string[]
 }
@@ -782,6 +788,7 @@ export class SystemPrompt extends Service {
     const providers = visibleLayers.flatMap(layer => [...layer.toolProviders.values()])
     const collected: ToolSchema[] = []
     const knownNames = new Set<string>()
+    const onDemand = new Set<ToolSchema>()
     for (const provider of providers) {
       const result = provider(context)
       const schemas = result.schemas.map(({ name, description, parameters, deferLoading }): ToolSchema => ({
@@ -791,6 +798,8 @@ export class SystemPrompt extends Service {
         ...deferLoading === true ? { deferLoading } : {},
       }))
       collected.push(...schemas)
+      const onDemandNames = new Set(result.onDemandNames)
+      for (const schema of schemas) if (onDemandNames.has(schema.name)) onDemand.add(schema)
       const acceptedKnownNames = result.knownNames ?? schemas.map(tool => tool.name)
       for (const name of acceptedKnownNames) knownNames.add(name)
     }
@@ -812,7 +821,7 @@ export class SystemPrompt extends Service {
       if (section.complete === true) completeSection = { ...assembled }
       sections.push(assembled)
     }
-    const tools = orderTools(collected, this.toolOrder, knownNames)
+    const tools = orderTools(collected, this.toolOrder, knownNames, onDemand)
     const contexts = [...contextByName.values()]
       .filter(entry => !runtimeContextSuppressed || entry.required === true)
       .sort((a, b) => a.order - b.order)

@@ -11,6 +11,7 @@ import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import { brandString } from '@hackdevcode/dsh-brand'
+import { createAssistantMessage, createToolResultMessage } from '@hackdevcode/dsh-llm'
 import type { ToolCallId } from '@hackdevcode/dsh-llm'
 import { SessionId } from '@hackdevcode/dsh-session'
 import { MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
@@ -135,9 +136,12 @@ describe('rankToolSearch', () => {
 
 describe('groupsLoadedIn', () => {
   it('restores groups a successful tool_search loaded, and ignores a failed one', () => {
-    const call = (id: string) => ({ role: 'assistant', content: [{ type: 'tool-call', id, name: 'tool_search', arguments: '{"query":"x"}' }] })
-    const result = (callId: string, isError: boolean) => ({
-      role: 'tool', callId, isError,
+    const call = (id: string) => createAssistantMessage({
+      content: [{ type: 'tool-call', id: brandString<ToolCallId>(id), name: 'tool_search', arguments: '{"query":"x"}' }],
+      source: { provider: 'test', model: 'test' },
+    })
+    const result = (callId: string, isError: boolean) => createToolResultMessage({
+      callId: brandString<ToolCallId>(callId), isError,
       content: [{ type: 'text', text: 'Added these tools; they are available from your next step:\n- screen (group desktop)\nLoaded tool groups: desktop, browser. Their other tools were added too.' }],
     })
     expect(groupsLoadedIn([call('a'), result('a', false)])).toEqual(['desktop', 'browser'])

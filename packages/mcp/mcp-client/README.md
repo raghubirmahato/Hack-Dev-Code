@@ -250,7 +250,7 @@ A load changes the agent's tool list. Routes that declare tool updates append th
 
 #### What the model sees
 
-One server-labeled section contains the nonblank instructions returned by each successful connection. Absent or blank instructions add no prompt text. Braces remain literal. A replacement connection publishes its instructions only after discovery succeeds; disposal, lost authorization, or exhausted recovery withdraws them. In a Session that already received a server's instructions, a change or withdrawal appends a system message with the notice `The earlier instructions supplied by MCP server "<name>" no longer apply.`, followed by the new instructions when there are any. The earlier text stays in history until compaction.
+One server-labeled section contains the nonblank instructions returned by each successful connection. Absent or blank instructions add no prompt text. When the server's tools join an on-demand group (`toolGroup` with eager loading), an agent gets the section in the step its tools arrive, after it loaded the group, and not before. Braces remain literal. A replacement connection publishes its instructions only after discovery succeeds; disposal, lost authorization, or exhausted recovery withdraws them. In a Session that already received a server's instructions, a change or withdrawal appends a system message with the notice `The earlier instructions supplied by MCP server "<name>" no longer apply.`, followed by the new instructions when there are any. The earlier text stays in history until compaction.
 
 #### Token effect
 

@@ -18,7 +18,7 @@ import { ToolExecutionPipeline } from './pipeline.ts'
 import { executeToolBatch } from './batch.ts'
 import { defineTool, ToolArgsError } from './schema.ts'
 import { groupsLoadedIn, loadedGroupsLine, LOAD_TOOLS_NAME, splitGroupNames, ToolGroups } from './groups.ts'
-import type { ToolGroup, ToolRegistrationOptions } from './groups.ts'
+import type { RestoredGroupLoads, ToolGroup, ToolRegistrationOptions } from './groups.ts'
 import {
   DEFAULT_SEARCH_RESULTS, MAX_SEARCH_RESULTS, rankToolSearch, searchSummary, TOOL_SEARCH_NAME,
   type ToolSearchEntry, type ToolSearchProvider,
@@ -48,14 +48,19 @@ declare module '@hackdevcode/cordis' {
 }
 
 /**
- * The groups an Agent's conversation loaded earlier: a resumed or forked Session gets a new Agent object, and its
- * history still holds those loads.
+ * The group loads an Agent's Session still shows: a resumed or forked Session gets a new Agent object. The last request
+ * covers loads no message records any more or ever did: a compacted-away call, or a group preloaded for the Agent.
  * @param agent - the Agent asked about for the first time.
- * @returns the group names its conversation loaded.
+ * @param recorders - names of the tools whose results record loaded groups.
+ * @returns the groups its conversation loaded and the tools its last request offered.
  */
-function groupsLoadedBy(agent: object, recorders: ReadonlySet<string>): string[] {
+function groupsLoadedBy(agent: object, recorders: ReadonlySet<string>): RestoredGroupLoads {
   const session = (agent as Partial<Pick<Agent, 'session'>>).session
-  return session === undefined ? [] : groupsLoadedIn(session.deriveMessages(), recorders)
+  if (session === undefined) return { groups: [], tools: [] }
+  return {
+    groups: groupsLoadedIn(session.deriveMessages(), recorders),
+    tools: session.requestHeader()?.tools?.map(tool => tool.name) ?? [],
+  }
 }
 
 /** An agent key that has loaded nothing, for describing what every agent can search. */
@@ -206,6 +211,7 @@ export class ToolsService extends Service implements ToolRegistry {
       return {
         schemas: declared.map(definition => projectToolSchema(definition, false)),
         knownNames: [...new Set([...declared.map(definition => definition.name), ...this.names(scope).known])],
+        onDemandNames: declared.map(definition => definition.name).filter(name => this.groups.groupOf(name) !== undefined),
       }
     })
   }
@@ -343,8 +349,9 @@ export class ToolsService extends Service implements ToolRegistry {
       name: 'tools:groups',
       order: this.home.systemPrompt.getSectionOrder('TOOL_COMPUTER_USE') - 1,
       interpolate: false,
-      text: ({ scope }) => `More tools are available on demand. Call ${LOAD_TOOLS_NAME} with one or more group names (comma-separated) to add their tools from your next step:\n`
-        + this.groups.describe(scope),
+      // The groups without the agent's loads: the tool list already shows those, and a changed section is sent again whole.
+      text: () => `More tools are available on demand. Call ${LOAD_TOOLS_NAME} with one or more group names (comma-separated) to add their tools from your next step:\n`
+        + this.groups.describe(),
     })
     return () => {
       removeTool()
@@ -936,5 +943,5 @@ export type { NativeToolRegistry } from './native-registry.ts'
 export { groupsLoadedIn, loadedGroupsLine, LOAD_TOOLS_NAME, splitGroupNames, ToolGroups } from './groups.ts'
 export { rankToolSearch, TOOL_SEARCH_NAME } from './search.ts'
 export type { ToolSearchEntry, ToolSearchProvider } from './search.ts'
-export type { ToolGroup, ToolRegistrationOptions } from './groups.ts'
+export type { RestoredGroupLoads, ToolGroup, ToolRegistrationOptions } from './groups.ts'
 export { ToolsService as ToolRuntime }

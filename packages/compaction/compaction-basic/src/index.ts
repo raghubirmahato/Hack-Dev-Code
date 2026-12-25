@@ -79,6 +79,21 @@ function routeUnavailable(error: unknown): boolean {
   return error instanceof Error && 'code' in error && typeof error.code === 'string' && ROUTE_UNAVAILABLE_CODES.has(error.code)
 }
 
+/** Failure codes of a provider that did not serve the call for a passing reason. */
+const PROVIDER_OUTAGE_CODES: ReadonlySet<string> = new Set(['RATE_LIMIT', 'SERVER', 'TRANSPORT'])
+
+/**
+ * Whether a shorter history could let a failed summary succeed. It cannot when the provider or the route was
+ * unavailable; every other failure, an unclassified one included, may come from the size of the request.
+ * @param error - what the summary attempt threw.
+ * @returns false for a coded outage or an unusable route, true otherwise.
+ */
+function mayFitWhenShorter(error: unknown): boolean {
+  if (!(error instanceof Error) || !('code' in error) || typeof error.code !== 'string') return true
+  return error.code === CONTEXT_WINDOW_EXCEEDED_CODE
+    || !(PROVIDER_OUTAGE_CODES.has(error.code) || ROUTE_UNAVAILABLE_CODES.has(error.code))
+}
+
 /**
  * The header a step on a newly selected route will request under, or undefined
  * when the selection keeps the latest durable route. The previous reasoning
@@ -125,6 +140,12 @@ function conversationTarget(
 ): SummaryRoute | undefined {
   return completeRoute(answered ?? undefined) ?? routedTarget(agent.session) ?? completeRoute(agent.options)
 }
+
+/**
+ * Pressure pruning runs before the summary only when it brings the request to this share of the threshold or below.
+ * A smaller gain invalidates the provider's prefix cache and still leaves the summary due within a few steps.
+ */
+const PRUNE_FIRST_THRESHOLD_SHARE = 0.9
 
 const thresholdRatioSchema = z.number()
 const maxThresholdTokensSchema = z.number().step(1).min(1)
@@ -404,7 +425,11 @@ export class BasicCompactionEngine extends CompactionEngine {
     }
   }
 
-  /** Price the proposed header; switch checks require history below its threshold. */
+  /**
+   * Price the proposed header; switch checks require history below its threshold.
+   * Step pressure summarizes the unpruned history unless pruning alone frees enough; pruning is then
+   * the fallback for a failed or insufficient summary.
+   */
   private async compactPressure(
     agent: Agent,
     header: EpochHeader,
@@ -415,7 +440,7 @@ export class BasicCompactionEngine extends CompactionEngine {
     const policy = resolveTargetPolicy(this.config, target)
     const meter = this.ctx.tokenMeter
     let measurement = meter.measure(agent.session, header)
-    const prune = this.ctx.get('toolResultPruner')
+    const pruner = this.ctx.get('toolResultPruner')
     const info = await this.ctx.llm.resolveModelInfo(target.provider, target.model, signal)
     assertNoActiveCompaction(agent.session, 'automatic pressure compaction')
     const targetKey = `${target.provider}/${target.model}`
@@ -433,13 +458,16 @@ export class BasicCompactionEngine extends CompactionEngine {
     )
     if (measurement.totalTokens < spec.thresholdTokens) return null
 
-    // Once pressure qualifies, land the model-free pass before choosing a
-    // summary range, then remeasure through the singleton replay fold.
-    if (prune !== undefined) {
-      prune.pruneSession(agent.session)
+    let prunable = pruner !== undefined
+    // A switch destination may have a window too small for the unpruned history, so it always prunes first.
+    if (pruner !== undefined && (requireBelowThreshold
+      || measurement.totalTokens - pruner.estimateSavings(agent.session) <= spec.thresholdTokens * PRUNE_FIRST_THRESHOLD_SHARE
+      || selectCompactableRange(agent.session, measurement, spec.retainTokens) === null)) {
+      prunable = false
+      pruner.pruneSession(agent.session)
       measurement = meter.measure(agent.session, header)
+      if (measurement.totalTokens < spec.thresholdTokens) return null
     }
-    if (measurement.totalTokens < spec.thresholdTokens) return null
 
     let result: CompactionResult | null = null
     for (let attempt = 0; attempt <= spec.compactionRetries; attempt += 1) {
@@ -451,9 +479,30 @@ export class BasicCompactionEngine extends CompactionEngine {
           + `(${measurement.totalTokens} estimated tokens >= threshold ${spec.thresholdTokens})`,
         )
       }
-      result = await this.compactRegion(range.start, range.end, agent, signal)
+      try {
+        result = await this.compactRegion(range.start, range.end, agent, signal)
+      } catch (error: unknown) {
+        if (signal.aborted || pruner === undefined || !prunable) throw error
+        // A prune that neither clears the threshold nor helps the next summary would only cost it the original results.
+        const prunedTokens = meter.measure(agent.session, header).totalTokens - pruner.estimateSavings(agent.session)
+        if (prunedTokens >= spec.thresholdTokens && !mayFitWhenShorter(error)) throw error
+        pruner.pruneSession(agent.session)
+        measurement = meter.measure(agent.session, header)
+        if (measurement.totalTokens >= spec.thresholdTokens) throw error
+        this.ctx.logger.warn(
+          `compaction summary failed: ${error instanceof Error ? error.message : String(error)}; `
+          + 'pruning old tool results brought the context below the threshold instead',
+        )
+        return null
+      }
       measurement = meter.measure(agent.session, header)
       if (measurement.totalTokens < spec.thresholdTokens) return result
+      if (pruner !== undefined && prunable) {
+        prunable = false
+        pruner.pruneSession(agent.session)
+        measurement = meter.measure(agent.session, header)
+        if (measurement.totalTokens < spec.thresholdTokens) return result
+      }
     }
 
     throw new Error(

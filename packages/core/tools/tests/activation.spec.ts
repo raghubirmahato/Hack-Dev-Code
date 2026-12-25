@@ -13,7 +13,8 @@ import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { executeModelToolFixture, executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import { brandString } from '@hackdevcode/dsh-brand'
-import type { ToolCallId } from '@hackdevcode/dsh-llm'
+import { createAssistantMessage, createToolResultMessage } from '@hackdevcode/dsh-llm'
+import type { Message, ToolCallId } from '@hackdevcode/dsh-llm'
 import { SessionId } from '@hackdevcode/dsh-session'
 import { createScope, type Scope } from '@hackdevcode/dsh-scope'
 import { MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
@@ -105,22 +106,55 @@ it('points a misspelled tool name at the callable one', async () => {
   expect(missed.error?.message).toContain('did you mean "read_file"')
 })
 
+/** An agent whose Session holds these messages and whose last request offered these tools. */
+function agentOf(id: string, messages: readonly Message[], lastTools?: readonly string[]): Agent {
+  const header = lastTools === undefined ? undefined : { tools: lastTools.map(name => ({ name, description: '', parameters: {} })) }
+  return { id: SessionId(id), session: { deriveMessages: () => messages, requestHeader: () => header } } as never
+}
+
 it('gives the agent of a resumed session the groups its conversation loaded', async () => {
   const h = await setup()
   h.ctx.tools.register(plainTool('screen'), { group: { name: 'desktop', description: 'operate the desktop' } })
-  const call = (id: string, args: string) => ({ type: 'tool-call', id, name: 'load_tools', arguments: args })
-  const conversation = [
-    { role: 'assistant', content: [call('a', '{"group":"browser"}'), call('b', '{"group":" desktop "}'), call('c', 'not json')] },
+  const call = (id: string, args: string) => ({ type: 'tool-call' as const, id: brandString<ToolCallId>(id), name: 'load_tools', arguments: args })
+  const result = (id: string, isError: boolean) => createToolResultMessage({ callId: brandString<ToolCallId>(id), isError, content: [] })
+  const resumed = agentOf('resumed', [
+    createAssistantMessage({
+      content: [call('a', '{"group":"browser"}'), call('b', '{"group":" desktop "}'), call('c', 'not json')],
+      source: { provider: 'test', model: 'test' },
+    }),
     // The browser load was refused, so only the desktop group counts.
-    { role: 'tool', callId: 'a', isError: true, content: [] },
-    { role: 'tool', callId: 'b', isError: false, content: [] },
-    { role: 'tool', callId: 'c', isError: false, content: [] },
-  ]
-  const resumed: Agent = { id: SessionId('resumed'), session: { deriveMessages: () => conversation } } as never
+    result('a', true), result('b', false), result('c', false),
+  ])
   expect(h.ctx.tools.groups.isLoaded(resumed, 'desktop')).toBe(true)
   expect(h.ctx.tools.groups.isLoaded(resumed, 'browser')).toBe(false)
-  const fresh = { id: SessionId('fresh'), session: { deriveMessages: () => [] } }
-  expect(h.ctx.tools.groups.isLoaded(fresh, 'desktop')).toBe(false)
+  expect(h.ctx.tools.groups.isLoaded(agentOf('fresh', []), 'desktop')).toBe(false)
+})
+
+it('restores a group from the last request when no message records its load, also when its tools register later', async () => {
+  const h = await setup()
+  h.ctx.tools.register(plainTool('read_file'))
+  h.ctx.tools.register(plainTool('screen'), { group: { name: 'desktop', description: 'operate the desktop' } })
+  const resumed = agentOf('compacted', [], ['load_tools', 'mcp__docs__find', 'read_file', 'screen'])
+  const offered = () => h.ctx.tools.getAll(resumed).map(tool => tool.name).sort()
+  expect(offered()).toEqual(['load_tools', 'read_file', 'screen'])
+  // The MCP server connects after the agent was first asked about.
+  h.ctx.tools.register(plainTool('mcp__docs__find'), { group: { name: 'mcp-docs', description: 'read docs' } })
+  h.ctx.tools.register(plainTool('mcp__mail__send'), { group: { name: 'mcp-mail', description: 'send mail' } })
+  expect(offered()).toEqual(['load_tools', 'mcp__docs__find', 'read_file', 'screen'])
+  expect(h.ctx.tools.groups.isLoaded(resumed, 'mcp-mail')).toBe(false)
+})
+
+it('adds a loaded group after the always-offered tools and leaves the system prompt unchanged', async () => {
+  const h = await setup()
+  for (const name of ['a', 'm', 'z']) h.ctx.tools.register(plainTool(name))
+  h.ctx.tools.register(plainTool('c'), { group: { name: 'extra', description: 'more operations' } })
+  const before = await h.ctx.systemPrompt.assemble({ scope: h.agent })
+  expect(before.tools.map(tool => tool.name)).toEqual(['a', 'load_tools', 'm', 'z'])
+  h.ctx.tools.loadGroups(h.agent, ['extra'])
+  const after = await h.ctx.systemPrompt.assemble({ scope: h.agent })
+  expect(after.tools.map(tool => tool.name)).toEqual(['a', 'load_tools', 'm', 'z', 'c'])
+  expect(after.sections).toEqual(before.sections)
+  expect(Object.keys(after.tools.at(-1)!).sort()).toEqual(['description', 'name', 'parameters'])
 })
 
 it('keeps each Agent\'s grouped tools in its own scope, so two Agents can register the same names', async () => {

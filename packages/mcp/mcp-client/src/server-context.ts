@@ -7,6 +7,7 @@
 import type { Context } from '@hackdevcode/cordis'
 import type { McpResourceProvider } from '@hackdevcode/dsh-mcp-resources'
 import type {} from '@hackdevcode/dsh-system-prompt'
+import type {} from '@hackdevcode/dsh-tools'
 
 /** Connection-owned values used by the resource and prompt consumers. */
 export interface ServerContext {
@@ -24,8 +25,9 @@ export interface ServerContext {
  * @param ctx - server plugin's registration scope and effect owner.
  * @param server - configured server identity.
  * @param connection - live resource operations and successful instruction snapshot.
+ * @param group - on-demand group holding the server's tools; an Agent reads the instructions only once it loaded it.
  */
-export function registerServerContext(ctx: Context, server: string, connection: ServerContext): void {
+export function registerServerContext(ctx: Context, server: string, connection: ServerContext, group?: string): void {
   ctx.inject(['mcpResources'], (inner) => {
     inner.mcpResources.register(server, connection.resources)
   })
@@ -36,7 +38,9 @@ export function registerServerContext(ctx: Context, server: string, connection: 
       name: `mcp:${server}`,
       order: inner.systemPrompt.getSectionOrder('MCP_SERVERS'),
       interpolate: false,
-      text: () => connection.instructions(),
+      text: ({ scope }) => group === undefined || scope === undefined || ctx.tools.groups.isLoaded(scope, group)
+        ? connection.instructions()
+        : '',
       replacement: superseded,
       retirement: superseded,
     })

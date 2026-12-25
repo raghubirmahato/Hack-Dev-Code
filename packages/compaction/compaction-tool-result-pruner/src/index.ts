@@ -35,9 +35,12 @@ declare module '@hackdevcode/cordis' {
   }
 }
 
-interface SnapshotCandidate {
+/** One over-budget tool result on the current surface with its prepared replacement. */
+interface PruneCandidate {
   readonly seq: SessionSeq
   readonly event: SessionEvent<'tool/result'>
+  readonly original: ToolResultMessage
+  readonly message: ToolResultMessage
 }
 
 /** Deterministic head/middle/tail pruning for current tool-result surface nodes. */
@@ -122,6 +125,17 @@ export class ToolResultPruner extends Service {
   }
 
   /**
+   * Estimate what {@link pruneSession} would free now, without changing the session.
+   * @param session - session whose current surface is priced.
+   * @returns heuristic tokens the pass would remove from the next request; 0 when nothing is over budget.
+   */
+  estimateSavings(session: Session): number {
+    const meter = this.ctx.tokenMeter
+    return this.pruneCandidates(session).reduce((total, { original, message }) =>
+      total + meter.estimateMessage(original) - meter.estimateMessage(message), 0)
+  }
+
+  /**
    * Prune every over-budget tool result from one stable current-surface snapshot.
    * Each replacement preserves the complete event data except for `content`,
    * cites the shadowed node so replay can recover the replacement input, and is
@@ -134,26 +148,11 @@ export class ToolResultPruner extends Service {
    * earlier in the pass remain durable.
    */
   pruneSession(session: Session): PruneResult {
-    const candidates: SnapshotCandidate[] = []
-    for (const seq of [...session.surface.nodes]) {
-      // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-      const event = session.eventAt(seq)
-      /* v8 ignore next -- surface seqs are validated contiguous log references. */
-      if (event?.type === 'tool/result') candidates.push({ seq, event })
-    }
-
     const pruned: PrunedEntry[] = []
     let charsRemoved = 0
-    for (const { seq, event } of candidates) {
-      const original = session.deriveEventMessage(event) as ToolResultMessage
-      const content = this.pruneContent(original.content)
-      if (content === null) continue
+    for (const { seq, event, original, message } of this.pruneCandidates(session)) {
       const charsBefore = this.measureContent(original.content)
-      const charsAfter = this.measureContent(content)
-      const message = freezeMessage<ToolResultMessage>({
-        ...original,
-        content,
-      })
+      const charsAfter = this.measureContent(message.content)
       // Shadow-price protocol: the metering event and its replacement are
       // appended synchronously adjacent, so pure consumers subtract the
       // shadowed node's heuristic price without retaining per-node state.
@@ -179,6 +178,22 @@ export class ToolResultPruner extends Service {
       charsRemoved += charsBefore - charsAfter
     }
     return { pruned, charsRemoved }
+  }
+
+  /** Snapshot the over-budget tool results of the current surface, in surface order. */
+  private pruneCandidates(session: Session): PruneCandidate[] {
+    const candidates: PruneCandidate[] = []
+    for (const seq of session.surface.nodes) {
+      // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
+      const event = session.eventAt(seq)
+      /* v8 ignore next -- surface seqs are validated contiguous log references. */
+      if (event?.type !== 'tool/result') continue
+      const original = session.deriveEventMessage(event) as ToolResultMessage
+      const content = this.pruneContent(original.content)
+      if (content === null) continue
+      candidates.push({ seq, event, original, message: freezeMessage<ToolResultMessage>({ ...original, content }) })
+    }
+    return candidates
   }
 }
 

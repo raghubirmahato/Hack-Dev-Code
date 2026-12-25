@@ -216,6 +216,8 @@ export interface Config {
   appCheckDelayMs?: number | undefined
   /** Test seam: milliseconds between those checks; six hours when unset. */
   appCheckIntervalMs?: number | undefined
+  /** Test seam: longest wait for a saved or refreshed app's restarted server to offer its tools; 15 s when unset. */
+  appRestartWaitMs?: number | undefined
 }
 
 /** Rank of a skill that ships with the app (mirrors `BUNDLED_SKILL_RANK` of the skill registry): the person's own skills win. */
@@ -439,6 +441,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     reminded: boolean
     /** The last error its session reported, kept for the reason it failed. */
     error: string
+    /** Whether its tools are on disk, so its session ending while the server restarts is not a failure. */
+    saved: boolean
     /** Settles with whether it saved. */
     done: PromiseWithResolvers<boolean>
   }
@@ -545,7 +549,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     else if (recipes.appVersion !== version) kind = 'update'
     else kind = 'improve'
     const queued = runningBuilders() >= maxBuilders
-    const run: BuildRun = { status: { state: queued ? 'queued' : 'building', kind, sessionId: '', note: '' }, reminded: false, error: '', done: Promise.withResolvers<boolean>() }
+    const run: BuildRun = { status: { state: queued ? 'queued' : 'building', kind, sessionId: '', note: '' }, reminded: false, error: '', saved: false, done: Promise.withResolvers<boolean>() }
     builds.set(id, run)
     if (queued) {
       ctx.emit('mcp-directory/changed')
@@ -585,13 +589,13 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   ctx.on('agent/status', ({ agent, status }) => {
     const found = runningBuilderOf(agent)
     if (found === undefined || status !== 'idle') return
-    finishBuild(found.id, false, found.run.error === ''
+    finishBuild(found.id, found.run.saved, found.run.error === ''
       ? 'the builder session ended without saving the tools; open it to see why, or press Update to try again'
       : `the builder session failed: ${found.run.error.slice(0, 300)}`)
   })
   ctx.on('agent/disposed', ({ agent }) => {
     const found = runningBuilderOf(agent)
-    if (found !== undefined) finishBuild(found.id, false, 'the builder session was closed before it saved the tools')
+    if (found !== undefined) finishBuild(found.id, found.run.saved, 'the builder session was closed before it saved the tools')
   })
   /**
    * Start an app's builder and, when asked, wait for it; the answer tells an agent what it can use now.
@@ -848,6 +852,34 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     })()
     return syncing
   }
+  /**
+   * Wait until an app's restarted server offers its tools again, so the next request holds them and the tool list
+   * changes once instead of twice. Only the actions that restart a server for an agent wait; `syncOnce` does not, so a
+   * slow server never delays the others.
+   * @param id - the app's id.
+   * @param signal - the caller's cancellation, which ends the wait.
+   * @returns `ready` once its tools are registered, `pending` when they still are not, `off` when no server should run.
+   */
+  const restarted = async (id: string, signal: AbortSignal): Promise<'ready' | 'pending' | 'off'> => {
+    const fiber = running.get(id)?.fiber
+    if (fiber === undefined) return 'off'
+    const stop = Promise.withResolvers<undefined>()
+    const cancel = (): void => { stop.resolve(undefined) }
+    const timer = setTimeout(cancel, config.appRestartWaitMs ?? 15_000)
+    signal.addEventListener('abort', cancel, { once: true })
+    if (signal.aborted) cancel()
+    try {
+      // The client activates after its first tool discovery. A failed start also settles; the missing group shows it.
+      await Promise.race([fiber.await().then(() => undefined, () => undefined), stop.promise])
+    } finally {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', cancel)
+    }
+    return ctx.tools.groups.has(`mcp-${id}`) ? 'ready' : 'pending'
+  }
+  /** What an agent is told about a restarted server whose tools are not there yet. */
+  const pendingNote = (id: string): string => 'Its server has not offered its tools yet (it is still starting, or it could not start). '
+    + `Call load_tools with the group mcp-${id} in a later step before you use them.`
   ctx.on('loader/volatile-update', () => {
     void sync()
     invalidateSkills()
@@ -1724,14 +1756,25 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           if (issues.trim() !== '') await appendFile(join(dir, 'issues.resolved.jsonl'), issues)
           await rm(join(dir, APP_FILES.issues), { force: true })
         }
+        const build = builds.get(id)
+        if (build !== undefined) build.saved = true
         // The app's server starts again with the new do_ tools.
         appRevisions.set(id, (appRevisions.get(id) ?? 0) + 1)
         await sync()
         invalidateSkills()
-        finishBuild(id, true, '')
+        // Before the build counts as finished: an agent waiting for it goes on to use the new tools at once.
+        const server = await restarted(id, exec.signal)
+        // Its session may have ended meanwhile, and another build of the app may have started since.
+        if (builds.get(id) === build) finishBuild(id, true, '')
+        const outcome = {
+          ready: '; its server restarted with them.',
+          pending: `. ${pendingNote(id)}`,
+          off: '; the app is off, so its server is not running.',
+        }[server]
+        const load = server === 'ready' ? `Load the group mcp-${id} unless you already have, then` : 'Then'
         return [
-          `Saved ${String(recipes.length)} tested operation(s)${guide === '' ? '' : ' and the guide'} for ${id}; its server restarted with them.`,
-          recipes.length === 0 ? '' : `Load the group mcp-${id} again and call each one with safe inputs: ${recipes.map(recipe => `mcp__${id}__do_${recipe.name}`).join(', ')}.`,
+          `Saved ${String(recipes.length)} tested operation(s)${guide === '' ? '' : ' and the guide'} for ${id}${outcome}`,
+          recipes.length === 0 || server === 'off' ? '' : `${load} call each one with safe inputs: ${recipes.map(recipe => `mcp__${id}__do_${recipe.name}`).join(', ')}.`,
           'Fix any that fail and save again.',
         ].filter(line => line !== '').join('\n')
       }
@@ -1765,8 +1808,10 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         'It probes and operates an installed app on this machine outside the workspace sandbox.',
       )
       await control.refreshApp(id, args.map === true)
+      const server = await restarted(id, exec.signal)
       const status = (await control.apps()).find(row => row.id === id)
       return `Probed ${id} again. Checks: ${status?.checks.map(check => `${check.name} ${check.ok ? 'ok' : 'failed'}`).join(', ') ?? 'none'}.`
+        + (server === 'pending' ? ` ${pendingNote(id)}` : '')
     },
   }))
 

@@ -1025,22 +1025,156 @@ describe('optional model-free tool-result pruning', () => {
     expect(session.surface.replaceGeneration).toBe(1)
   })
 
-  it('summarizes the pruned surface when pruning is insufficient', async () => {
-    const ctx = createContext(2_000)
+  /** An engine whose threshold is exactly `thresholdTokens`, with the pruner mounted. */
+  function pressured(thresholdTokens: number, config: BasicCompactionConfig = {}) {
+    const ctx = createContext(100_000)
+    onTestFinished(() => ctx.fiber.dispose())
+    const warnings: string[] = []
+    ctx.logger.warn = ((message: string) => void warnings.push(message)) as typeof ctx.logger.warn
     void new ToolResultPruner(ctx, pruneConfig)
     const compact = new TestCompactionEngine(ctx, {
       headroomTokens: 0,
       maxTokens: 8192,
       auto: false,
-      thresholdRatio: 0.5,
+      thresholdRatio: 0.8,
+      maxThresholdTokens: thresholdTokens,
       retainTokens: 50,
+      ...config,
     })
+    return { ctx, compact, warnings }
+  }
+
+  /** Tokens of a fixture session and what pruning would free from it. */
+  async function priced(create: (ctx: Context) => Promise<Session>): Promise<{ total: number; savings: number }> {
+    const ctx = createContext(100_000)
+    onTestFinished(() => ctx.fiber.dispose())
+    const session = await create(ctx)
+    return {
+      total: ctx.tokenMeter.measure(session).totalTokens,
+      savings: new ToolResultPruner(ctx, pruneConfig).estimateSavings(session),
+    }
+  }
+
+  const prunes = (session: Session): number =>
+    session.snapshotEvents().filter(event => event.type === 'compaction/prune').length
+
+  it('summarizes the unpruned surface when pruning is insufficient', async () => {
+    const { ctx, compact } = pressured(2_000)
     const session = await toolConversation(ctx)
 
     expect(await compactIfNeeded(compact, session)).not.toBeNull()
     expect(compact.calls).toHaveLength(1)
-    expect(summarizedText(compact.calls[0]!.input)).toContain('tool result middle pruned')
-    expect(summarizedText(compact.calls[0]!.input)).not.toContain('result 1 '.repeat(300))
+    expect(summarizedText(compact.calls[0]!.input)).toContain('result 1 '.repeat(300))
+    expect(summarizedText(compact.calls[0]!.input)).not.toContain('tool result middle pruned')
+    expect(prunes(session)).toBe(0)
+  })
+
+  it('prunes first only when that brings the request to 90% of the threshold', async () => {
+    const { total, savings } = await priced(toolConversation)
+    const after = total - savings
+    const enough = pressured(Math.ceil(after / 0.9))
+    const pruned = await toolConversation(enough.ctx)
+    expect(await compactIfNeeded(enough.compact, pruned)).toBeNull()
+    expect(enough.compact.calls).toHaveLength(0)
+    expect(prunes(pruned)).toBe(3)
+
+    // Below the threshold, but not by enough to pay for the lost prefix cache.
+    const small = pressured(Math.ceil(after / 0.9) - 2)
+    const summarized = await toolConversation(small.ctx)
+    expect(await compactIfNeeded(small.compact, summarized)).not.toBeNull()
+    expect(small.compact.calls).toHaveLength(1)
+    expect(prunes(summarized)).toBe(0)
+  })
+
+  it('falls back to a small prune when the summary fails', async () => {
+    const { total, savings } = await priced(toolConversation)
+    const { ctx, compact, warnings } = pressured(total - savings + 1)
+    const session = await toolConversation(ctx)
+    compact.error = new Error('summary unavailable')
+
+    expect(await compactIfNeeded(compact, session)).toBeNull()
+    expect(compact.calls).toHaveLength(1)
+    expect(prunes(session)).toBe(3)
+    expect(ctx.tokenMeter.measure(session).totalTokens).toBe(total - savings)
+    expect(warnings).toContainEqual(expect.stringContaining('summary unavailable'))
+  })
+
+  it('reports the summary failure when the fallback prune leaves the request above the threshold', async () => {
+    const { ctx, compact } = pressured(1_000)
+    const session = await toolConversation(ctx)
+    compact.error = new Error('summary unavailable')
+
+    await expect(compactIfNeeded(compact, session)).rejects.toBe(compact.error)
+    expect(compact.calls).toHaveLength(1)
+    expect(prunes(session)).toBe(3)
+  })
+
+  it.each([
+    ['SERVER', 0],
+    ['TRANSPORT', 0],
+    ['QUOTA', 0],
+    ['CONTEXT_WINDOW_EXCEEDED', 3],
+    ['MAX_TOKENS', 3],
+  ])('after a summary failure with %s, an insufficient prune rewrites %i results', async (code, rewritten) => {
+    const { ctx, compact } = pressured(1_000)
+    const session = await toolConversation(ctx)
+    compact.error = Object.assign(new Error('summary failed'), { code })
+
+    await expect(compactIfNeeded(compact, session)).rejects.toBe(compact.error)
+    expect(prunes(session)).toBe(rewritten)
+
+    // The next summary reads the original results unless the failed one may have been too long.
+    compact.error = undefined
+    compact.calls = []
+    compact.summary = [{ type: 'text', text: 'small checkpoint' }]
+    await compactIfNeeded(compact, session)
+    expect(summarizedText(compact.calls[0]!.input).includes('result 1 '.repeat(300))).toBe(rewritten === 0)
+  })
+
+  it('prunes after an outage when that alone clears the threshold', async () => {
+    const { total, savings } = await priced(toolConversation)
+    const { ctx, compact } = pressured(total - savings + 1)
+    const session = await toolConversation(ctx)
+    compact.error = Object.assign(new Error('provider unavailable'), { code: 'SERVER' })
+
+    expect(await compactIfNeeded(compact, session)).toBeNull()
+    expect(prunes(session)).toBe(3)
+  })
+
+  it('does not prune when the summary is aborted', async () => {
+    const { total, savings } = await priced(toolConversation)
+    const { ctx, compact } = pressured(total - savings + 1)
+    const session = await toolConversation(ctx)
+    const controller = new AbortController()
+    compact.mutateDuringSummary = () => { controller.abort('cancelled during summary') }
+    compact.error = new Error('summary cancelled')
+
+    await expect(compact.compactIfNeeded(agent(session, MODEL), 'pressure', controller.signal)).rejects.toBe(compact.error)
+    expect(prunes(session)).toBe(0)
+    expect(session.surface.replaceGeneration).toBe(0)
+  })
+
+  it('prunes a small gain when no range can be summarized', async () => {
+    const { total, savings } = await priced(oversizedToolResult)
+    const { ctx, compact } = pressured(total - savings + 1, { retainTokens: 0 })
+    const session = await oversizedToolResult(ctx)
+
+    expect(await compactIfNeeded(compact, session)).toBeNull()
+    expect(compact.calls).toHaveLength(0)
+    expect(prunes(session)).toBe(1)
+  })
+
+  it('prunes the retained tail when the summary leaves the request above the threshold', async () => {
+    const { total, savings } = await priced(ctx => oversizedToolResult(ctx, 3_000, true))
+    // The summary replaces only the prompt; the retained tool result alone exceeds the threshold.
+    const { ctx, compact } = pressured(total - savings - 300)
+    const session = await oversizedToolResult(ctx, 3_000, true)
+
+    expect(await compactIfNeeded(compact, session)).not.toBeNull()
+    expect(compact.calls).toHaveLength(1)
+    expect(prunes(session)).toBe(1)
+    const types = session.snapshotEvents().map(event => event.type)
+    expect(types.indexOf('compaction/summary')).toBeLessThan(types.indexOf('compaction/prune'))
   })
 
   it('retains the original compaction-basic behavior without the optional plugin', async () => {
@@ -2013,6 +2147,21 @@ describe('model-switch pressure', () => {
     expect(session.requestHeader()).toEqual(previous)
     expect(session.snapshotEvents().filter(event => event.type === 'compaction/summary'))
       .toHaveLength(1)
+  })
+
+  it('prunes before summarizing for the destination even when the gain is small', async () => {
+    const { ctx } = harness({ retainTokens: 0 })
+    const pruner = new ToolResultPruner(ctx, { thresholdChars: 100, headChars: 20, tailChars: 10 })
+    const session = await oversizedToolResult(fixtureCtx, 3_000, true)
+    expect(ctx.tokenMeter.measure(session).totalTokens - pruner.estimateSavings(session)).toBeGreaterThan(500)
+
+    await request(ctx, session, { provider: 'small', model: 'small' })
+
+    const types = session.snapshotEvents().map(event => event.type)
+    expect(types).toContain('compaction/summary')
+    expect(types).toContain('compaction/prune')
+    expect(types.indexOf('compaction/prune')).toBeLessThan(types.indexOf('compaction/start'))
+    expect(ctx.tokenMeter.measure(session).totalTokens).toBeLessThan(500)
   })
 
   it('carries a caller-set output reservation into the destination window with its retention policy', async () => {

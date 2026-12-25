@@ -279,6 +279,28 @@ describe('ToolResultPruner session transaction', () => {
     expect(second).toEqual({ pruned: [], charsRemoved: 0 })
   })
 
+  it('estimates the tokens a pass would free without appending anything', async () => {
+    const ctx = serviceContext()
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('estimate') })
+    appendToolStep(session, 1, 'a', [{ type: 'text', text: 'A'.repeat(4_000) }])
+    appendToolStep(session, 2, 'b', [{ type: 'text', text: 'short' }])
+    appendToolStep(session, 3, 'c', [{ type: 'text', text: 'C'.repeat(800) }])
+    session.append('turn/start', { turn: 4 })
+    const prune = service()
+    const price = (): number => session.deriveMessages().reduce((sum, message) => sum + METER.estimateMessage(message), 0)
+    const seqBefore = session.seq
+    const priceBefore = price()
+
+    const savings = prune.estimateSavings(session)
+
+    expect(savings).toBeGreaterThan(1_000)
+    expect(session.seq).toBe(seqBefore)
+    expect(session.surface.replaceGeneration).toBe(0)
+    prune.pruneSession(session)
+    expect(priceBefore - price()).toBe(savings)
+    expect(prune.estimateSavings(session)).toBe(0)
+  })
+
   it('replays to the identical pruned model messages', async () => {
     const ctx = serviceContext()
     const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('replay') })

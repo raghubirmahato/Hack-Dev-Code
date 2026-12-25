@@ -7,7 +7,7 @@ import { MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import SkillRegistry from '@hackdevcode/dsh-skill'
@@ -190,6 +190,8 @@ describe('the mcpDirectory service', () => {
     builder?: boolean
     /** Milliseconds before connected apps are checked for updates; off when unset. */
     checkDelay?: number
+    /** Longest wait for a saved or refreshed app's server, in milliseconds; 15 s when unset. */
+    restartWait?: number
     /** Most builder sessions at once. */
     maxBuilders?: number
     /** The browser website sessions find; none when null. */
@@ -321,6 +323,7 @@ describe('the mcpDirectory service', () => {
           appLister: () => Promise.resolve(start.installed ?? []),
           appCheckDelayMs: start.checkDelay ?? 0,
           appCheckIntervalMs: start.checkDelay,
+          appRestartWaitMs: start.restartWait,
           appMaxBuilders: start.maxBuilders,
           authRunner: start.authRunner ?? fakeRunner,
           home,
@@ -1043,6 +1046,80 @@ describe('the mcpDirectory service', () => {
       bus.emit('agent/status', { agent: builder.agents[1]!, status: 'idle' })
       expect((await state(two))?.state).toBe('failed')
       expect(builder.prompts).toHaveLength(2)
+    }, 180_000)
+
+    /** Connect the app without a builder and wait for its server, so a test can replace the server's program. */
+    const connectRunning = async (ctx: Context, control: Directory.McpDirectoryControl) => {
+      const { id } = await control.connectApp({ key: 'node-test', build: false })
+      const agent = {}
+      await vi.waitFor(() => { expect(ctx.tools.loadGroups(agent, [`mcp-${id}`])).toHaveLength(1) }, { timeout: 60_000 })
+      return { id, agent }
+    }
+    /** Put a program before an app's generated server: it runs these lines first, then the server when asked to. */
+    const wrapServer = async (dir: string, lines: string, start: boolean) => {
+      await rename(join(dir, 'server.mjs'), join(dir, 'real.mjs'))
+      await writeFile(join(dir, 'server.mjs'), `${lines}\n${start ? 'await import(\'./real.mjs\')\n' : ''}`)
+    }
+    /** A server that never answers, and ends with its input. */
+    const SILENT = 'process.stdin.resume()\nprocess.stdin.on(\'end\', () => { process.exit(0) })'
+
+    it('returns from save once the restarted server offers the new tools', async () => {
+      const { ctx, control, home } = await mount({ installed: [cliApp], restartWait: 60_000 })
+      const { id, agent } = await connectRunning(ctx, control)
+      await wrapServer(join(home, 'app-control', id), 'await new Promise(resolve => setTimeout(resolve, 500))', true)
+      const saved = await tool(ctx)({ action: 'save', app: id, recipes: [recipe] })
+      // The agent's load still holds, so its next request has the tools without another load_tools call.
+      expect(ctx.tools.getAll(agent).map(entry => entry.name)).toContain(`mcp__${id}__do_eval_js`)
+      expect(saved.text).toContain('its server restarted with them')
+    }, 180_000)
+
+    it('says the tools are not there yet when the restarted server stays silent, and that an app is off', async () => {
+      const { ctx, control, home } = await mount({ installed: [cliApp], restartWait: 300 })
+      const { id } = await connectRunning(ctx, control)
+      await wrapServer(join(home, 'app-control', id), SILENT, false)
+      const late = await tool(ctx)({ action: 'save', app: id, recipes: [recipe] })
+      expect(late.isError).toBe(false)
+      expect(late.text).toContain('Its server has not offered its tools yet')
+      expect(late.text).not.toContain('its server restarted with them')
+      await control.setApp(id, false)
+      expect((await tool(ctx)({ action: 'save', app: id, recipes: [recipe] })).text).toContain('the app is off')
+    }, 180_000)
+
+    it('stops waiting for the restarted server when the save is cancelled', async () => {
+      const { ctx, control, home } = await mount({ installed: [cliApp], restartWait: 600_000 })
+      const { id } = await connectRunning(ctx, control)
+      const dir = join(home, 'app-control', id)
+      await wrapServer(dir, `import { writeFileSync } from 'node:fs'\nwriteFileSync(new URL('started', import.meta.url), '')\n${SILENT}`, false)
+      const controller = new AbortController()
+      const call = executeToolFixture(ctx, {
+        name: 'app_control', callId: ToolCallId('s1'), arguments: { action: 'save', app: id, recipes: [recipe] }, signal: controller.signal,
+      })
+      await vi.waitFor(() => stat(join(dir, 'started')), { timeout: 60_000 })
+      controller.abort()
+      // It settles long before the wait of ten minutes; the operations are saved all the same.
+      await call
+      expect(await readFile(join(dir, 'recipes.json'), 'utf8')).toContain('eval_js')
+    }, 180_000)
+
+    it('counts a build as saved when its session ends while the server restarts', async () => {
+      const { ctx, control, home, builder } = await mount({ builder: true, installed: [cliApp], restartWait: 600_000 })
+      const { id } = await control.connectApp({ key: 'node-test' })
+      await vi.waitFor(() => { expect(ctx.tools.groups.has(`mcp-${id}`)).toBe(true) }, { timeout: 60_000 })
+      const dir = join(home, 'app-control', id)
+      await wrapServer(dir, `import { writeFileSync } from 'node:fs'\nwriteFileSync(new URL('started', import.meta.url), '')\n${SILENT}`, false)
+      const controller = new AbortController()
+      const call = executeToolFixture(ctx, {
+        name: 'app_control', callId: ToolCallId('s2'), arguments: { action: 'save', app: id, recipes: [recipe] }, signal: controller.signal,
+      })
+      await vi.waitFor(() => stat(join(dir, 'started')), { timeout: 60_000 })
+      expect((await control.apps())[0]?.build?.state).toBe('building')
+      ctx.events.emit('agent/status', { agent: builder.agents[0]!, status: 'idle' })
+      expect((await control.apps())[0]?.build).toBeUndefined()
+      // A build started since then is not ended by the first one's save.
+      expect(await control.improveApp(id)).toEqual({ sessionId: 'builder-2' })
+      controller.abort()
+      await call
+      expect((await control.apps())[0]?.build).toMatchObject({ state: 'building', sessionId: 'builder-2' })
     }, 180_000)
 
     it('stops waiting on connect when the caller is cancelled', async () => {

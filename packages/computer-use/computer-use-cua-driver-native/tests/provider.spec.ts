@@ -10,10 +10,11 @@ import { asksForDesktop, sessionEnded } from '../src/index.ts'
 import ComputerUseRegistry from '@hackdevcode/dsh-computer-use'
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { ComputerUseProviderName } from '@hackdevcode/dsh-computer-use/types'
-import SystemPrompt from '@hackdevcode/dsh-system-prompt'
+import SystemPrompt, { renderPrompt } from '@hackdevcode/dsh-system-prompt'
 import ToolRuntime from '@hackdevcode/dsh-tools'
 import type { ToolCallId } from '@hackdevcode/dsh-llm'
 import * as NativeProvider from '../src/index.ts'
+import { DISPLAY_GUIDANCE } from '../src/displays.ts'
 import { catalog, fixture, resetFixture } from './fixtures/cua-driver.ts'
 
 vi.mock('@trycua/cua-driver', async () => import('./fixtures/cua-driver.ts'))
@@ -68,6 +69,56 @@ describe('Cua Driver native provider', () => {
     expect(ctx.tools.groups.isLoaded(claim('Open the Calculator app'), 'desktop')).toBe(true)
     expect(ctx.tools.groups.isLoaded(claim('Fix the failing test'), 'desktop')).toBe(false)
     await fiber.dispose()
+  })
+
+  describe('guidance', () => {
+    const displays = process.platform === 'win32' || process.platform === 'linux'
+    /** Which of the two guidance sections an agent's prompt holds. */
+    const guidance = async (scope?: object): Promise<{ driver: boolean; displays: boolean }> => {
+      const assembly = await ctx.systemPrompt.assemble(scope === undefined ? {} : { scope })
+      const prompt = renderPrompt(assembly)
+      // Both the usual and the Wayland text of the driver section name its tools this way.
+      return { driver: prompt.includes('The cua_driver_native__* tools'), displays: prompt.includes(DISPLAY_GUIDANCE.trim()) }
+    }
+
+    it('stays out until an agent loads a desktop group, and then comes with the tools', async () => {
+      await ctx.plugin(NativeProvider)
+      const agent = {}
+      expect(await guidance(agent)).toEqual({ driver: false, displays: false })
+      ctx.tools.loadGroups(agent, ['desktop'])
+      expect(await guidance(agent)).toEqual({ driver: true, displays })
+    })
+
+    it('explains the driver tools to an agent that loaded only desktop-more', async () => {
+      await ctx.plugin(NativeProvider)
+      const agent = {}
+      ctx.tools.loadGroups(agent, ['desktop-more'])
+      expect(await guidance(agent)).toEqual({ driver: true, displays: false })
+    })
+
+    it('is kept by a resumed session whose last request held a desktop tool', async () => {
+      await ctx.plugin(NativeProvider)
+      const tool = ctx.tools.getAll().find(entry => ctx.tools.groups.groupOf(entry.name) === 'desktop')
+      const resumed = { session: { deriveMessages: () => [], requestHeader: () => ({ tools: [{ name: tool?.name }] }) } }
+      expect(await guidance(resumed)).toEqual({ driver: true, displays })
+    })
+
+    it('is always there when the tools are not on demand, or for no particular agent', async () => {
+      const eager = ctx.plugin(NativeProvider, { onDemand: false })
+      await eager
+      expect(await guidance({})).toEqual({ driver: true, displays })
+      await eager.dispose()
+      await ctx.plugin(NativeProvider)
+      expect(await guidance()).toEqual({ driver: true, displays })
+    })
+
+    it.runIf(displays)('is in the first step of a request that asks for the screen', async () => {
+      await ctx.plugin(NativeProvider)
+      const agent = {}
+      const message = { role: 'user', content: [{ type: 'text', text: 'Open the Calculator app' }], source: { kind: 'user' } }
+      ctx.emit('agent/inbox/claimed', { agent, message, turn: 1 } as never)
+      expect(await guidance(agent)).toEqual({ driver: true, displays: true })
+    })
   })
 
   it('registers the upstream catalog and calls its raw names', async () => {
