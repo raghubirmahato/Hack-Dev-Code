@@ -289,6 +289,16 @@ describe('desktop_element scored matching integration', () => {
     expect(res.text).toContain("matched 'Settings' [12] (fuzzy match, score 36)")
   })
 
+  it('takes the cell that says exactly the name, not the row that also holds it', async () => {
+    const { backend, actions } = desktop({
+      find: '~[17] Custom "Row 1" = "Old printer;Sale;2500" @(762,290)\n~[19] Custom "Item Row 1" = "Old printer" @(408,290)\n', read: '',
+    })
+    const res = await call(backend, { action: 'click', name: 'Old printer', timeout_ms: 0 })
+    expect(res.isError).toBe(false)
+    expect(actions).toHaveLength(1)
+    expect(res.text).toContain('[19]')
+  })
+
   it('keeps OCR fallback for clicks when neither controls nor fuzzy match find anything', async () => {
     const { backend, actions } = desktop({
       find: '',

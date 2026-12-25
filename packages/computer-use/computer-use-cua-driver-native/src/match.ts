@@ -188,7 +188,8 @@ function scoreCandidate(
     const cleanValue = cleanLabel(candidate.value)
     const plainValue = plainLabel(candidate.value)
     if (cleanValue.includes(cleanQuery) || (plainQuery.length > 0 && plainValue.includes(plainQuery))) {
-      base = 42
+      // The cell that says exactly this, not the row around it that also holds the words.
+      base = cleanValue === cleanQuery ? 46 : 42
       kind = 'contains'
     }
   }

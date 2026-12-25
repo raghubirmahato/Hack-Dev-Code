@@ -669,6 +669,9 @@ def main():
                 editable = node.get_editable_text_iface()
                 if kind(listed) == 'ComboBox' and editable is None:
                     done = choose(listed, value)
+                elif kind(listed) == 'Spinner' and node.get_value_iface() is not None:
+                    # A text put into a number box shows, but the app goes on with the old number.
+                    done = Atspi.Value.set_current_value(node.get_value_iface(), float(value))
                 elif editable is not None:
                     done = Atspi.EditableText.set_text_contents(editable, value)
                 else:
