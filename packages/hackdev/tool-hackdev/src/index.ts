@@ -54,7 +54,8 @@ export const READ_ONLY_ROLE
 
 /** What a read-only role is told when it tries to edit a project file, run an unproven command or use an unknown tool. */
 export const READ_ONLY_REFUSAL = 'Your role is read-only: it does not change the project\'s files or run commands that '
-  + 'may change them; only notes under .hackdev may be written. Finish your own part and report; the builders make the changes.'
+  + 'may change them; only notes under .hackdev may be written. To look at something, use read, glob or grep, or one plain read command per call, '
+  + 'such as ls or git status, without quotes, pipes, redirection, ; or &&. Finish your own part and report; the builders make the changes.'
 
 /** What a read-only role is told when it tries to hand work to, message or steer other agents. */
 export const DELEGATION_REFUSAL = 'Your role does not start, message or control other agents or workflows. Finish your '
