@@ -34,7 +34,12 @@ vi.mock('../src/web-document.ts', () => ({
 }))
 // These tests cover the recovery that follows a Host failure. The automatic restarts that come first are tested in
 // host-restart.spec.ts, so here the restart budget is already spent.
-vi.mock('../src/host-restart.ts', () => ({ HostRestartBudget: class { take(): boolean { return false } } }))
+// A test that watches the page being loaded again gives it a budget.
+const pageBudget = vi.hoisted(() => ({ left: 0 }))
+vi.mock('../src/host-restart.ts', () => ({ HostRestartBudget: class {
+  constructor(private readonly pages?: number) {}
+  take(): boolean { return this.pages !== undefined && pageBudget.left-- > 0 }
+} }))
 vi.mock('../src/operation-report-job.ts', () => ({ runOperationReportJob: vi.fn(async () => ({ appended: false, timedOut: false, cancelled: false })) }))
 // Report persistence has its own unit tests; here it resolves within microtasks so the fatal
 // dialog never outlives the test that triggered it.
@@ -3157,6 +3162,26 @@ describe('desktop main startup', () => {
     expect(harness.dialog.showMessageBox).toHaveBeenCalledOnce()
     expect((harness.dialog.showMessageBox.mock.calls[0]![0] as MessageBoxOptions).detail).not.toContain('secondary failure')
     expect(window.urls).toEqual(['dsh-app://app/'])
+  })
+
+  it('loads the page again when only its process died, keeps the Host, and asks when that goes on', async () => {
+    pageBudget.left = 4
+    const host = await readyForUpdate()
+    const window = harness.windows[0]!
+    await window.shown.promise
+    await vi.advanceTimersByTimeAsync(0)
+    const before = window.urls.length
+    for (let crash = 1; crash <= 4; crash += 1) {
+      window.webContents.emit('render-process-gone', {}, { reason: 'crashed', exitCode: -1073741819 })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(window.urls).toHaveLength(before + crash)
+    }
+    expect(harness.dialog.showMessageBox).not.toHaveBeenCalled()
+    expect(harness.hosts).toEqual([host])
+    expect(writeCrashReport).toHaveBeenCalledWith(harness.app.getPath('logs'), expect.objectContaining({ source: 'renderer', phase: 'running' }))
+    window.webContents.emit('render-process-gone', {}, { reason: 'crashed', exitCode: -1073741819 })
+    await harness.dialogShown.promise
+    expect((harness.dialog.showMessageBox.mock.calls[0]![0] as MessageBoxOptions).detail).toContain('crashed (exit code -1073741819)')
   })
 
   it('ignores clean renderer exits and exits of a destroyed window', async () => {

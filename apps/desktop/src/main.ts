@@ -15,6 +15,7 @@ import {
   app,
   BrowserWindow,
   clipboard,
+  crashReporter,
   dialog,
   ipcMain,
   Menu,
@@ -203,6 +204,9 @@ function persistCrashReport(error: unknown, source: CrashReportSource): Promise<
   return report
 }
 
+/** Times the page is loaded again within ten minutes after its process died, before the person is asked. */
+const PAGE_RELOADS = 4
+
 function reportFatal(error: unknown, source: CrashReportSource): void {
   console.error(error)
   if (shuttingDown) {
@@ -223,6 +227,8 @@ function reportFatal(error: unknown, source: CrashReportSource): void {
 // interrupting the person, since the operation that owned it has already given up.
 // Installed only in the Electron runtime: under a test runner the runner owns these process-wide handlers.
 if ((process.versions as Partial<Record<string, string>>)['electron'] !== undefined) {
+  // A page that dies natively leaves no JavaScript error. Its dump stays on this computer, beside the profile of the app.
+  crashReporter.start({ uploadToServer: false })
   process.on('uncaughtException', (error) => { reportFatal(error, 'main') })
   process.on('unhandledRejection', (reason) => {
     console.error('dsh desktop: unhandled rejection in the main process', reason)
@@ -666,6 +672,7 @@ async function main(): Promise<void> {
     () => 'en_US', process.platform === 'win32' || process.platform === 'linux' ? process.platform : 'darwin',
     owner => isMandatory() || updateOverlays.input(owner).blocked)
   const hostRestarts = new HostRestartBudget()
+  const pageReloads = new HostRestartBudget(PAGE_RELOADS)
   const backend = new DesktopBackendController((onFailure) => {
     const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject, {
       inspectPort: developmentHostInspectPort(development),
@@ -1729,9 +1736,17 @@ async function main(): Promise<void> {
     window.webContents.on('render-process-gone', (_event, details) => {
       void textures.reset().catch((error: unknown) => { console.error('Shared texture cleanup failed', error) })
       navigation = undefined
-      if (!quitting && !window.isDestroyed() && details.reason !== 'clean-exit') {
-        reportFatal(new Error(`Desktop renderer exited: ${details.reason}`), 'renderer')
+      if (quitting || shuttingDown || window.isDestroyed() || details.reason === 'clean-exit') return
+      const code = typeof details.exitCode === 'number' ? ` (exit code ${String(details.exitCode)})` : ''
+      const failure = new Error(`Desktop renderer exited: ${details.reason}${code}`)
+      // Only the page is gone: the Host and its running tasks are well, so the page is loaded again a bounded number of times.
+      if (!enteredWorkspace || recovery.active || !pageReloads.take()) {
+        reportFatal(failure, 'renderer')
+        return
       }
+      console.error('desktop: the page stopped; loading it again', failure)
+      void persistCrashReport(failure, 'renderer')
+      void navigateMain(applicationUrl).catch((error: unknown) => { reportFatal(error, 'renderer') })
     })
     return window
   }
