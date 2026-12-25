@@ -5,7 +5,7 @@ import LlmRuntime, { createUserMessage, ReasoningEffortId } from '@hackdevcode/d
 import type { StreamChunk } from '@hackdevcode/dsh-llm'
 import { PiAiAdapter } from '@hackdevcode/dsh-llm-pi-ai'
 import { DEFAULT_THINKING_LIMIT, resolveProfiles } from '../src/config.ts'
-import { isDraft, limitThinking, thinkingLimitOf, withoutThinking } from '../src/thinking-limit.ts'
+import { isDraft, limitThinking, nextLimit, thinkingLimitOf, withoutThinking } from '../src/thinking-limit.ts'
 import { memoryAuth } from './auth-double.ts'
 import { assemble } from './assemble.ts'
 import { closeMockServers, mockServer, textEvents } from './mock-server.ts'
@@ -134,6 +134,14 @@ describe('limitThinking', () => {
     expect(isDraft('Row 5: headers. K6 is =SUM(E6:J6), L6 =IF(COUNT(D6:J6)=0,"",D6-K6). Freeze panes D6, column N wide, fill from $C$5.')).toBe(true)
     expect(isDraft('Let P1 and P2 be the pieces, S2 the state after T1. If A1 holds then B2 follows, since G(n) counts rows of length k. '.repeat(3)))
       .toBe(false)
+  })
+
+  it('gives a plan that was stopped once a quarter of the room the next time', () => {
+    const replied = (thinking: string) => ({ messages: [{ role: 'assistant', content: [{ type: 'thinking', thinking }] }] }) as unknown as Parameters<typeof nextLimit>[0]
+    const draft = 'K6 is =SUM(E6:J6), fill from $C$5, column N wide. '.repeat(40)
+    expect(nextLimit(replied(draft), 1_000)).toBe(250)
+    expect(nextLimit(replied(draft.slice(0, 900)), 1_000)).toBe(1_000)
+    expect(nextLimit(replied('If the queue is empty the loop ends. '.repeat(60)), 1_000)).toBe(1_000)
   })
 
   it('turns thinking off in a body whatever level it asked for', () => {

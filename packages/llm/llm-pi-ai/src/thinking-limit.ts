@@ -41,6 +41,12 @@ const DRAFT_DENSITY = 2
 /** Characters of new thinking between two looks at it. */
 const LOOK_EVERY = 2_000
 
+/** Replies looked back on for a draft that was stopped. */
+const RECENT_REPLIES = 6
+
+/** After a stopped draft, the share of the limit that the next one gets: the plan exists, so it only has to be written. */
+const NEXT_SHARE = 4
+
 /** Levels a person picks to have the model think for as long as it wants. */
 const UNLIMITED_LEVELS: ReadonlySet<ModelThinkingLevel> = new Set(['xhigh', 'max'])
 
@@ -164,4 +170,19 @@ function continued(chunk: StreamChunk, offset: number, thought: number): StreamC
     default:
       return 'index' in chunk ? { ...chunk, index: chunk.index + offset } : chunk
   }
+}
+
+/**
+ * The limit of the next reply. A model that was stopped while it laid something out likes to begin the same plan again.
+ * @param context - the request about to be sent.
+ * @param limit - the usual limit in characters.
+ * @returns a quarter of the limit when one of the last replies was a stopped draft, else the limit.
+ */
+export function nextLimit(context: Context, limit: number): number {
+  const replies = context.messages.filter(message => message.role === 'assistant').slice(-RECENT_REPLIES)
+  const stopped = replies.some((reply) => {
+    const thought = reply.content.map(block => block.type === 'thinking' ? block.thinking : '').join('')
+    return thought.length >= limit && isDraft(thought.slice(-limit))
+  })
+  return stopped ? Math.ceil(limit / NEXT_SHARE) : limit
 }

@@ -61,7 +61,7 @@ import { resolveImageRequestBudget } from './image-policy.ts'
 import { conversationUpdates, createModels, getSupportedThinkingLevels } from './models.ts'
 import { OllamaContext, isLocalModelServer, isOllamaRoute } from './ollama-context.ts'
 import { toStreamChunks } from './stream.ts'
-import { limitThinking, thinkingLimitOf, withNotes, withoutThinking } from './thinking-limit.ts'
+import { limitThinking, nextLimit, thinkingLimitOf, withNotes, withoutThinking } from './thinking-limit.ts'
 import { bindThinkingToPrefix } from './prefix-binding.ts'
 import type { PrefixDigests } from './prefix-binding.ts'
 import type { PiAiRequestHeaderContext } from './types.ts'
@@ -648,7 +648,7 @@ export class PiAiAdapter extends LlmAdapter {
         }
         const iterator = thinkingLimit === undefined
           ? read(send(sent, false, watchdog.signal))
-          : limitThinking(read(send(sent, false, planning.signal)), thinkingLimit, (notes) => {
+          : limitThinking(read(send(sent, false, planning.signal)), nextLimit(sent, thinkingLimit), (notes) => {
             planning.abort('pi-ai thinking limit reached')
             return read(send(withNotes(sent, notes), true, watchdog.signal))
           })
