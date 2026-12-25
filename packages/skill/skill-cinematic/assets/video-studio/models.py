@@ -99,15 +99,16 @@ def stand():
     from mathutils import Matrix
     phone, thick, tilt, slot = 78, 11, 65, 14                                  # The phone lying across, its thickness, degrees from the table, the cable.
     wall, foot, rest, lip = 5, 6, 95, 10                                       # Thickness of the back and the foot, length of the back, height of the lip.
+    e = .4                                                                     # Rounded edges push every face out by this much, also into the pocket.
     a = math.radians(tilt)
     up, out = (math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a))          # Along the back, and from the back to the front.
     at = lambda q, along, front: (q[0] + along * up[0] + front * out[0], q[1] + along * up[1] + front * out[1])
-    seat, gap = (0, 12), thick + 1.5                                           # Where back and seat meet; room for the phone.
+    seat, gap = (0, 12), thick + 1.5 + 2 * e                                        # Where back and seat meet; room for the phone.
     behind = lambda z: (at(seat, 0, -wall)[0] + (z - at(seat, 0, -wall)[1]) / math.tan(a), z)
     side = [(-22, 0), (62, 0), (62, foot), (20, foot), behind(foot + 9), at(seat, rest, -wall), at(seat, rest, 0), seat,
             at(seat, 0, gap), at(seat, lip, gap), at(seat, lip, gap + 4), at(seat, 0, gap + 4), (-22, foot)]
     mat = model.stuff('plastic', '#d8672f', wear=0, dirt=0)
-    one = model.plate('stand', [(y / 1000, z / 1000) for y, z in side], (phone + 6) / 1000, mat, .0008)
+    one = model.plate('stand', [(y / 1000, (z + e) / 1000) for y, z in side], (phone + 6) / 1000, mat, e / 1000)
     one.data.transform(Matrix.Rotation(math.radians(90), 4, 'Z'))              # The outline runs from front to back.
     model.cut(one, model.block('cable', (slot / 1000, .0295, .06), None, .001, (0, -.01525, .025)))
     model.export('stand.stl', [one])
