@@ -96,6 +96,7 @@ Stable definitions and prompt text keep the prefix reusable; the report is appen
 
 <a id="known-limitations-and-deferred-work"></a>
 
+- **A skipped worker starts one round after what it depends on** — when a worker crashes, those that depend on it are skipped, and each starts in the round after its dependencies have produced their part. A chain moves one worker per round, so with the default `maxSwarmRounds` of 3 only the first level after a crash in round 1 is made up for.
 - **Worktree workers keep their worktree** — a swarm worker in its own git worktree keeps it, on `hackdev/swarm/<name>`, and its conversation across rounds; the mission pipeline's builders still get a new worktree per task, since each task runs once.
 - **Read-only roles use a closed allowlist** — they can inspect files and run a narrow set of proven read-only shell commands, but cannot run tests, builds, installs or arbitrary tools. The shell check is a conservative syntactic allowlist over the command text, not an operating-system sandbox; allowed programs such as `git` still rely on the repository's configured behavior.
 - **Cost and time** — a mission runs many agents; the caps bound it, but a large mission is still long and expensive on paid models.

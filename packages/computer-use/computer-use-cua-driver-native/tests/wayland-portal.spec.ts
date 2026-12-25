@@ -361,6 +361,25 @@ describe('linuxBackend Wayland portal integration', () => {
     ])
   })
 
+  it('pastes into a terminal through the portal with ctrl+shift+v', async () => {
+    const fake = createFakePortalBus()
+    const run: CommandRunner = async (file, args) => {
+      if (file === 'gdbus' && args.some(arg => arg.endsWith('Windows.List'))) {
+        const place = { x: 0, y: 0, width: 640, height: 480 }
+        const terminal = { id: 7, pid: 50, wm_class: 'org.gnome.Terminal', title: 'Shell', ...place, focus: true }
+        return `('${JSON.stringify([terminal])}',)\n`
+      }
+      return file === 'sh' && args.some(arg => arg.includes('wl-copy')) ? 'COPIED\n' : ''
+    }
+    const tokenStore = createFileRestoreTokenStore(await makeTempTokenPath())
+    const backend = linuxBackend(run, WAYLAND_ENV, { portalBus: fake.bus, tokenStore })
+    await backend.type('pasted text', true)
+    backend.close()
+    const keysyms = fake.events.filter(e => e.op === 'NotifyKeyboardKeysym').map(e => e.args.slice(1))
+    expect(keysyms.map(([, down]) => down)).toEqual([1, 1, 1, 0, 0, 0])
+    expect(keysyms.slice(0, 2)).toEqual([[0xFFE3, 1], [0xFFE1, 1]])
+  })
+
   it('falls back to ydotool when the portal bus reports unavailable', async () => {
     const fake = createFakePortalBus({ available: false })
     const calls: string[][] = []

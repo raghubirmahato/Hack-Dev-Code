@@ -15,7 +15,7 @@ import { join } from 'node:path'
 import type { Context } from '@hackdevcode/cordis'
 import { createMcpToolDefinition } from '@hackdevcode/dsh-mcp-client'
 import { defineTool } from '@hackdevcode/dsh-tools'
-import { holdsKey } from '@hackdevcode/dsh-llm'
+import { holdsKey, replaceUnknownKeys, SECRET_PATTERNS } from '@hackdevcode/dsh-llm'
 import type { ToolDefinition, ToolExecution } from '@hackdevcode/dsh-tools'
 import { dateOrder, findField, formFields, isChosen, isoDate, isOn, shows, tellsDateOrder, wantsOn, type FormField } from './fill.ts'
 import { parseKeys } from './keys.ts'
@@ -33,6 +33,7 @@ import {
 } from './playbook.ts'
 import { checkedExpectation, describeExpectation, waitForChange, waitForStable } from './verify.ts'
 import { ATSPI_FOCUSED_TEXT, ATSPI_HELPERS, atspiArgs, PORTAL_PROMPT } from './atspi.ts'
+import type { AtspiMode } from './atspi.ts'
 import { formatSetup, LINUX_PROBE, linuxSetup, parseProbe, WINDOWS_PROBE, windowsSetup } from './setup.ts'
 import type { SetupReport } from './setup.ts'
 import type { CheckedExpectation, Expectation } from './verify.ts'
@@ -45,7 +46,7 @@ import type { CuaDriverErrorCode } from './error.ts'
 import { observeToolActions } from './events.ts'
 import {
   gvariantString, parseKdotoolGeometry, parseWindowCalls,
-  NO_TEXT_TYPES, PORTAL_SCREENSHOT, WAYLAND_HELPERS, WAYLAND_PASTE,
+  NO_TEXT_TYPES, PORTAL_SCREENSHOT, TERMINAL_PASTE_KEYS, TERMINALS, TYPED_TERMINALS, WAYLAND_HELPERS, WAYLAND_PASTE,
   WAYLAND_SCREENSHOT, isWaylandSession, parseHyprClients, parseSwayTree, parseWlrRandr,
   ydotoolClickCode, ydotoolHoldArgs, ydotoolKeyArgs, ydotoolMoveArgs,
 } from './wayland.ts'
@@ -174,6 +175,11 @@ export interface DisplayBackend {
   findElements?(handle: number, query: ElementQuery): Promise<string>
   /** Operate a numbered element; returns its line afterwards, or `CLICK x y` / `TYPE x y` when real input is needed. */
   elementAction?(handle: number, index: number, action: ElementPatternAction, value?: string): Promise<string>
+  /**
+   * `count` characters of a numbered element's text from character `from` on, with up to `margin` characters around
+   * them; a password field is refused.
+   */
+  elementText?(handle: number, index: number, from: number, count: number, margin: number): Promise<ElementText>
   /** The centre of a numbered element in virtual-desktop pixels. */
   elementPoint?(handle: number, index: number): Promise<{ x: number; y: number }>
   /** Recognize the text shown in one area of the screen, where the platform has text recognition. */
@@ -210,6 +216,21 @@ export interface ElementQuery {
 
 /** Element operations that go through accessibility patterns rather than real input. */
 export type ElementPatternAction = 'invoke' | 'toggle' | 'expand' | 'collapse' | 'select' | 'set_value' | 'focus'
+
+/** A part of the text of one control. Its offsets count characters the way the platform does. */
+export interface ElementText {
+  /** The control's line as a read shows it, without its number. */
+  readonly line: string
+  /** Where the part starts and ends. */
+  readonly from: number
+  readonly to: number
+  /** Length of the whole text, or undefined when it is longer than was looked at. */
+  readonly total: number | undefined
+  readonly text: string
+  /** The text right before and after the part, to recognize a key that lies across its border. */
+  readonly before: string
+  readonly after: string
+}
 
 /** One line of recognized screen text in virtual-desktop pixels. */
 export interface OcrLine {
@@ -671,6 +692,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Text;
 namespace HackDev {
 public static class Uia {
   static readonly Dictionary<long, List<AutomationElement>> Numbered = new Dictionary<long, List<AutomationElement>>();
@@ -684,6 +706,8 @@ public static class Uia {
     while (Recent.Count > 16) { Numbered.Remove(Recent[0]); Recent.RemoveAt(0); }
   }
   static readonly HashSet<string> Controls = new HashSet<string> { "Edit", "Document", "ComboBox", "Button", "CheckBox", "RadioButton", "Slider", "Spinner", "SplitButton", "MenuItem", "TabItem", "ListItem", "TreeItem", "Hyperlink" };
+  /** So much of a document is fetched to show its start and its end; a book open in Word can be far longer. */
+  const int TextLimit = 200000;
   static string Clean(string text) { return (text ?? "").Replace("\r", " ").Replace("\n", " ").Trim(); }
   static string Quote(string text) { return Quote(text, 200); }
   /** A value in quotes; a long one keeps its start and its end, where new typing usually lands. */
@@ -709,11 +733,87 @@ public static class Uia {
     return request;
   }
   /** The next control of a walk with everything about it, or bare where the program cannot answer all at once. */
-  static AutomationElement Step(AutomationElement from, bool child) {
+  static AutomationElement Step(AutomationElement from, bool child) { return Step(from, child, Whole); }
+  static AutomationElement Step(AutomationElement from, bool child, CacheRequest request) {
     TreeWalker walker = TreeWalker.ControlViewWalker;
-    try { return child ? walker.GetFirstChild(from, Whole) : walker.GetNextSibling(from, Whole); }
+    try { return child ? walker.GetFirstChild(from, request) : walker.GetNextSibling(from, request); }
     catch (ElementNotAvailableException) { throw; }
     catch { return child ? walker.GetFirstChild(from) : walker.GetNextSibling(from); }
+  }
+  /** What tells whether an entry far down a list is wanted; asking for more would make the way there slow. */
+  static readonly CacheRequest Glance = MakeGlance();
+  static CacheRequest MakeGlance() {
+    CacheRequest request = new CacheRequest();
+    request.TreeScope = TreeScope.Element;
+    request.TreeFilter = Automation.ControlViewCondition;
+    request.Add(AutomationElement.NameProperty);
+    request.Add(AutomationElement.IsOffscreenProperty);
+    return request;
+  }
+  static bool InView(AutomationElement e) {
+    try { return !e.Cached.IsOffscreen; } catch { }
+    try { return !e.Current.IsOffscreen; } catch { return false; }
+  }
+  static bool Named(AutomationElement e, string needle) {
+    if (needle.Length == 0) return false;
+    try { return Clean(e.Cached.Name).ToLowerInvariant().Contains(needle); } catch { }
+    try { return Clean(e.Current.Name).ToLowerInvariant().Contains(needle); } catch { return false; }
+  }
+  /** The most children of a container that are looked at. */
+  const int MostChildren = 5000;
+  /**
+   * The children of a control: the first ones, and of a longer list also those in view, wherever it is scrolled, and
+   * those whose name holds the needle. Where others are left out, those in view or named come first, so that they are
+   * not what a limit cuts; a list that is complete keeps its order, which tells how far away an entry is.
+   * Each step is a message to the program, so looking further down a list takes at most half of the time left.
+   * @param first - how many children are taken wherever they are.
+   * @param needle - part of a name in lower case, or "" for none.
+   * @param limit - the clock's milliseconds at which the walk ends.
+   * @param cut - set when children were left out.
+   */
+  static List<AutomationElement> Children(AutomationElement parent, int first, string needle, Stopwatch clock, long limit, ref bool cut) {
+    List<AutomationElement> kept = new List<AutomationElement>();
+    int around; Inside.TryGetValue(parent, out around);
+    bool further = false, left = false;
+    try {
+      long half = 0;
+      bool passing = false;
+      AutomationElement child = Step(parent, true);
+      for (int at = 0; child != null; at++) {
+        if (at == first) {
+          further = true;
+          half = clock.ElapsedMilliseconds + (limit - clock.ElapsedMilliseconds) / 2;
+          // The rows in view stand together: once they are passed, only a name is worth going on for. A header or a
+          // scroll bar is always in view and is no row.
+          ControlType row = Info(kept[first - 1]).ControlType;
+          foreach (AutomationElement one in kept) if (InView(one) && Info(one).ControlType == row) passing = true;
+        }
+        if (at >= MostChildren || clock.ElapsedMilliseconds >= (further ? half : limit)) { left = true; break; }
+        if (!further) {
+          kept.Add(child);
+          try { Inside[child] = OwnWindow(child, around); } catch { }
+          child = Step(child, false);
+          continue;
+        }
+        bool shows = InView(child);
+        if (shows || Named(child, needle)) {
+          AutomationElement whole = Fresh(child);
+          kept.Add(whole);
+          try { Inside[whole] = OwnWindow(whole, around); } catch { }
+        } else {
+          left = true;
+          if (passing && needle.Length == 0) break;
+        }
+        if (shows) passing = true;
+        child = Step(child, false, Glance);
+      }
+    } catch { }
+    if (left) cut = true;
+    if (!further || !left) return kept;
+    List<AutomationElement> ordered = new List<AutomationElement>(), rest = new List<AutomationElement>();
+    foreach (AutomationElement one in kept) (InView(one) || Named(one, needle) ? ordered : rest).Add(one);
+    ordered.AddRange(rest);
+    return ordered;
   }
   /** The control as it is now. */
   static AutomationElement Fresh(AutomationElement e) { try { return e.GetUpdatedCache(Whole); } catch (ElementNotAvailableException) { throw; } catch { return e; } }
@@ -804,6 +904,16 @@ public static class Uia {
     } catch { }
     return states.Count == 0 ? "" : " (" + string.Join(", ", states.ToArray()) + ")";
   }
+  /** The text of a document, for Quote to shorten: one longer than the limit comes as its start and its very end. */
+  static string DocumentText(TextPattern pattern) {
+    TextPatternRange all = pattern.DocumentRange;
+    string text = all.GetText(TextLimit + 1);
+    if (text.Length <= TextLimit) return text;
+    TextPatternRange end = all.Clone();
+    end.MoveEndpointByRange(TextPatternRangeEndpoint.Start, all, TextPatternRangeEndpoint.End);
+    end.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, -1000);
+    return text + " ... " + end.GetText(2000);
+  }
   /** One line for an element: type, name, value, centre point and states. */
   static string Describe(AutomationElement e, out bool useful) {
     string name = "", type = "", value = "", automationId = "";
@@ -818,7 +928,7 @@ public static class Uia {
       // Rich editors such as Windows 11 Notepad expose their text only through TextPattern; without it a read cannot
       // show what was typed, and the title (which lags behind typing) becomes the only, misleading, evidence.
       if (value.Length == 0 && (type == "Document" || type == "Edit") && e.TryGetCurrentPattern(TextPattern.Pattern, out pattern))
-        value = Clean(((TextPattern)pattern).DocumentRange.GetText(2000));
+        value = Clean(DocumentText((TextPattern)pattern));
     } catch { return ""; }
     useful = name.Length > 0 || value.Length > 0 || Controls.Contains(type);
     StringBuilder line = new StringBuilder(type);
@@ -841,6 +951,7 @@ public static class Uia {
     List<AutomationElement> numbered = new List<AutomationElement>();
     numbered.Add(null);
     HashSet<string> seen = new HashSet<string>();
+    bool cut = false;
     Stopwatch clock = Stopwatch.StartNew();
     Stack<KeyValuePair<AutomationElement, int>> stack = new Stack<KeyValuePair<AutomationElement, int>>();
     stack.Push(new KeyValuePair<AutomationElement, int>(root, 0));
@@ -853,15 +964,11 @@ public static class Uia {
         text.Append(new string(' ', Math.Min(next.Value, 8) * 2)).Append('[').Append(numbered.Count).Append("] ").Append(line).Append('\n');
         numbered.Add(next.Key);
       }
-      List<AutomationElement> children = new List<AutomationElement>();
-      try {
-        AutomationElement child = Step(next.Key, true);
-        int around; Inside.TryGetValue(next.Key, out around);
-        while (child != null && children.Count < 200) { children.Add(child); try { Inside[child] = OwnWindow(child, around); } catch { } child = Step(child, false); }
-      } catch { }
+      List<AutomationElement> children = Children(next.Key, 200, "", clock, maxMs, ref cut);
       for (int i = children.Count - 1; i >= 0; i--) stack.Push(new KeyValuePair<AutomationElement, int>(children[i], next.Value + 1));
     }
     if (stack.Count > 0) text.Append("... more elements were not read\n");
+    if (cut) text.Append("... entries of a long list that are out of view were not read\n");
     Remember(handle, numbered);
     return text.ToString();
   }
@@ -884,6 +991,7 @@ public static class Uia {
     stack.Push(root);
     foreach (AutomationElement menu in OpenMenus(root)) { try { Inside[menu] = menu.Current.NativeWindowHandle; } catch { } stack.Push(menu); }
     int visited = 0;
+    bool cut = false;
     while (stack.Count > 0 && visited < 2000 && clock.ElapsedMilliseconds < 5000 && exact.Count < limit) {
       AutomationElement e = stack.Pop(); visited++;
       try {
@@ -900,12 +1008,7 @@ public static class Uia {
           else if (n.Contains(needle) || (v.Length > 0 && v.Contains(needle))) partial.Add(e);
         }
       } catch { }
-      List<AutomationElement> children = new List<AutomationElement>();
-      try {
-        AutomationElement child = Step(e, true);
-        int around; Inside.TryGetValue(e, out around);
-        while (child != null && children.Count < 300) { children.Add(child); try { Inside[child] = OwnWindow(child, around); } catch { } child = Step(child, false); }
-      } catch { }
+      List<AutomationElement> children = Children(e, 300, needle, clock, 5000, ref cut);
       for (int i = children.Count - 1; i >= 0; i--) stack.Push(children[i]);
     }
     exact.AddRange(partial);
@@ -928,6 +1031,32 @@ public static class Uia {
     if (!Numbered.TryGetValue(handle, out numbered) || index < 1 || index >= numbered.Count || numbered[index] == null)
       throw new Exception("element [" + index + "] is unknown for this window; read the window or find the element first");
     return numbered[index];
+  }
+  /**
+   * Characters start to end of the text of a numbered control, a line each: the control's own line, the length of its
+   * whole text (-1 when that is longer than was looked at) and the part as base64 of UTF-16, which keeps line ends.
+   */
+  public static string TextOf(long handle, int index, int start, int end) {
+    AutomationElement e = Element(handle, index);
+    string text = null, line = "";
+    bool all = true;
+    try {
+      if (e.Current.IsPassword) throw new Exception("element [" + index + "] holds a password, which is not read");
+      bool useful;
+      line = Describe(Fresh(e), out useful);
+      object p;
+      if (e.TryGetCurrentPattern(ValuePattern.Pattern, out p)) text = ((ValuePattern)p).Current.Value;
+      if (string.IsNullOrEmpty(text) && e.TryGetCurrentPattern(TextPattern.Pattern, out p)) {
+        int most = Math.Max(end, TextLimit) + 1;
+        text = ((TextPattern)p).DocumentRange.GetText(most);
+        all = text.Length < most;
+      }
+    } catch (ElementNotAvailableException) {
+      throw new Exception("element [" + index + "] no longer exists; read the window again");
+    }
+    if (text == null) throw new Exception("element [" + index + "] has no text to read in parts");
+    int from = Math.Min(start, text.Length), to = Math.Min(end, text.Length);
+    return line + "\n" + (all ? text.Length : -1) + "\n" + Convert.ToBase64String(Encoding.Unicode.GetBytes(text.Substring(from, to - from)));
   }
   /** Tab items anywhere in a window, including WinUI tab strips that the numbered read does not reach. */
   public static int CountTabs(long handle) {
@@ -1560,6 +1689,21 @@ export function windowsBackend(run?: ScriptRunner, options: WindowsBackendOption
     async elementAction(handle, index, action, value) {
       return ps(`${UIA_CHECK}[HackDev.Uia]::Act(${int(handle)}, ${int(index)}, '${action}', ${psQuote(value ?? '')})`, 15_000)
     },
+    async elementText(handle, index, from, count, margin) {
+      const start = Math.max(0, from - margin)
+      const out = await ps(`${UIA_CHECK}[HackDev.Uia]::TextOf(${int(handle)}, ${int(index)}, ${int(start)}, ${int(from + count + margin)})`, 15_000)
+      const [line = '', length = '', data = ''] = out.split(/\r?\n/u)
+      const wide = Buffer.from(data, 'base64').toString('utf16le')
+      const at = Math.min(from - start, wide.length)
+      let end = Math.min(at + count, wide.length)
+      // A character of two units stays whole.
+      if (end < wide.length && end > at && (wide.charCodeAt(end - 1) & 0xFC00) === 0xD800) end -= 1
+      const total = Number(length)
+      return {
+        line, from: start + at, to: start + end, total: total >= 0 ? total : undefined,
+        text: wide.slice(at, end), before: wide.slice(0, at), after: wide.slice(end),
+      }
+    },
     async elementPoint(handle, index) {
       const [x, y] = (await ps(`${UIA_CHECK}[HackDev.Uia]::Point(${int(handle)}, ${int(index)})`)).trim().split(/\s+/u).map(Number)
       if (x === undefined || y === undefined || !Number.isFinite(x) || !Number.isFinite(y)) {
@@ -1891,12 +2035,18 @@ export function accessibleLaunch(command: string): string {
   return CHROMIUM_BROWSERS.test(program) && !command.includes('--force-renderer-accessibility') ? `${command.trim()} --force-renderer-accessibility` : command.trim()
 }
 
-/** Shell script that pastes $1 through the clipboard and restores the earlier clipboard text; prints PASTED. */
+/**
+ * Shell script that pastes $1 through the clipboard and restores the earlier clipboard text; prints PASTED. Terminals
+ * keep ctrl+v for themselves and paste with ctrl+shift+v; those without a key for the clipboard leave it to typing.
+ */
 export const LINUX_PASTE = 'command -v xclip >/dev/null 2>&1 || exit 3; '
+  + 'class=$(xprop -id "$(xdotool getactivewindow 2>/dev/null)" WM_CLASS 2>/dev/null | tr "[:upper:]" "[:lower:]"); keys=ctrl+v; '
+  + `if printf %s "$class" | grep -qE '"(${TYPED_TERMINALS})"'; then exit 3; fi; `
+  + `if printf %s "$class" | grep -qE '${TERMINALS}'; then keys=ctrl+shift+v; fi; `
   + `xclip -o -selection clipboard -t TARGETS 2>/dev/null | grep -qE '${NO_TEXT_TYPES}' && exit 3; `
   + 'old=$(xclip -o -selection clipboard 2>/dev/null); had=$?; '
   + 'printf %s "$1" | xclip -selection clipboard || exit 4; '
-  + 'xdotool key --clearmodifiers ctrl+v; sleep 0.6; '
+  + 'xdotool key --clearmodifiers "$keys"; sleep 0.6; '
   + 'if [ "$had" = 0 ]; then printf %s "$old" | xclip -selection clipboard; fi; echo PASTED'
 
 /** Put text on a Wayland clipboard that holds no picture or files, and print what it held before. */
@@ -1904,6 +2054,13 @@ const PORTAL_COPY = 'command -v wl-copy >/dev/null 2>&1 || exit 3; '
   + `wl-paste --list-types 2>/dev/null | grep -qE '${NO_TEXT_TYPES}' && exit 3; `
   + 'old=$(wl-paste --no-newline 2>/dev/null) || old=; '
   + 'printf %s "$1" | wl-copy || exit 4; printf "COPIED\\n%s" "$old"'
+
+/** How the program of the window in front takes a paste: terminals have keys of their own, and some have none. */
+function pasteKeys(program: string): 'ctrl+v' | 'ctrl+shift+v' | undefined {
+  const name = program.trim().toLowerCase()
+  if (new RegExp(`^(?:${TYPED_TERMINALS})$`, 'u').test(name)) return undefined
+  return new RegExp(TERMINALS, 'u').test(name) ? 'ctrl+shift+v' : 'ctrl+v'
+}
 
 /** How long an app gets to take a paste before the earlier clipboard comes back. */
 const PASTE_SETTLE_MS = 600
@@ -1935,6 +2092,21 @@ export interface LinuxBackendOptions {
   readonly spawnInhibitor?: (command: string, args: readonly string[]) => ChildProcess
   /** Gives the file a process runs, or undefined when it cannot be seen; tests with their own `run` pass their own. */
   readonly programFile?: (pid: number) => Promise<string | undefined>
+}
+
+/** The control's line, the length of its text and the part asked for, as the AT-SPI script prints them. */
+function parseTextPart(out: string): [line: string, total: number, text: string] {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(out)
+  } catch (error) {
+    throw new CuaDriverError('the accessibility helper gave no readable answer; read the window again', 'CUA_DRIVER_FAILED', { cause: error })
+  }
+  if (Array.isArray(parsed)) {
+    const [line, total, text] = parsed as readonly unknown[]
+    if (typeof line === 'string' && typeof total === 'number' && typeof text === 'string') return [line, total, text]
+  }
+  throw new CuaDriverError('the accessibility helper gave no readable answer; read the window again', 'CUA_DRIVER_FAILED')
 }
 
 /** How long a position found by an element search is used for a click without asking again. */
@@ -2164,7 +2336,41 @@ export function linuxBackend(
   }
   /** The windows as the GNOME Shell extension last listed them, for what the common window list leaves out. */
   let shellWindows: ReadonlyMap<number, ShellWindow> = new Map()
+  /** The rectangle around the displays as last listed. */
+  let desktop: CaptureArea | undefined
   const list = async (): Promise<DisplayInfo[]> => {
+    const displays = await listDisplays()
+    if (displays.length > 0) desktop = boundsOf(displays)
+    return displays
+  }
+  /**
+   * The part of an area that is on the desktop: a crop of the screen holds no more than that, so a window dragged over
+   * an edge would otherwise be placed and scaled as if all of it were in the picture.
+   * @returns the area itself when all of it is on the desktop or the displays cannot be listed.
+   */
+  const onDesktop = async (area: CaptureArea): Promise<CaptureArea> => {
+    const cut = (): CaptureArea | undefined => {
+      if (desktop === undefined) return undefined
+      const x = Math.max(area.x, desktop.x), y = Math.max(area.y, desktop.y)
+      return {
+        x, y, width: Math.min(area.x + area.width, desktop.x + desktop.width) - x,
+        height: Math.min(area.y + area.height, desktop.y + desktop.height) - y,
+      }
+    }
+    const whole = (part: CaptureArea | undefined): boolean => part?.width === area.width && part.height === area.height
+    if (whole(cut())) return area
+    // A display may have been added since they were listed.
+    const known = await list().then(displays => displays.length > 0, () => false)
+    const part = known ? cut() : undefined
+    if (part === undefined || whole(part)) return area
+    if (part.width >= 1 && part.height >= 1) return part
+    throw new CuaDriverError(
+      `the window lies outside the screen: nothing of ${int(area.width)}x${int(area.height)} at (${int(area.x)}, ${int(area.y)}) is on a display; `
+      + 'move it back with desktop_window move first',
+      'CUA_DRIVER_FAILED',
+    )
+  }
+  const listDisplays = async (): Promise<DisplayInfo[]> => {
     const shell = await gnomeShell()
     if (shell !== undefined) return (await shell.monitors()).map((monitor, index) => ({ index, ...monitor }))
     if (wayland) {
@@ -2483,7 +2689,8 @@ export function linuxBackend(
   /** Where the last element search found its matches. */
   let foundPoints: { handle: number; at: number; points: ReadonlyMap<number, { x: number; y: number }> } | undefined
   /** Text on one part of the screen. */
-  const recognize = async (area: CaptureArea): Promise<OcrLine[]> => {
+  const recognize = async (asked: CaptureArea): Promise<OcrLine[]> => {
+    const area = await onDesktop(asked)
     const file = join(await mkdtemp(join(tmpdir(), 'hackdev-ocr-')), 'area.png')
     try {
       await shoot(file, area)
@@ -2512,7 +2719,7 @@ export function linuxBackend(
     return names
   }
   /** Read or operate the controls of one window through AT-SPI; see ATSPI_CONTROLS. */
-  const accessible = async (handle: number, mode: 'read' | 'find' | 'point' | 'act', ...rest: string[]): Promise<string> => {
+  const accessible = async (handle: number, mode: AtspiMode, ...rest: string[]): Promise<string> => {
     const window = (await windows()).find(candidate => candidate.handle === handle)
     if (window === undefined) throw new CuaDriverError(`no window with handle ${String(handle)}`, 'CUA_DRIVER_NOT_FOUND')
     // A native Wayland app does not know where its window is; the shell does.
@@ -2563,15 +2770,19 @@ export function linuxBackend(
   return {
     list,
     async capture(path, display, maxDimension) {
-      const area = display ?? (await list()).reduce<CaptureArea | undefined>((all, next) => all === undefined ? next : {
+      const part = display === undefined ? undefined : await onDesktop(display)
+      const area = part ?? (await list()).reduce<CaptureArea | undefined>((all, next) => all === undefined ? next : {
         ...all,
         x: Math.min(all.x, next.x), y: Math.min(all.y, next.y),
         width: Math.max(all.x + all.width, next.x + next.width) - Math.min(all.x, next.x),
         height: Math.max(all.y + all.height, next.y + next.height) - Math.min(all.y, next.y),
       }, undefined)
       const scale = area === undefined ? 1 : fitScale(area.width, area.height, maxDimension)
-      await shoot(path, display, scale < 1 ? maxDimension : undefined)
-      return { width: Math.round((area?.width ?? 0) * scale), height: Math.round((area?.height ?? 0) * scale), scale }
+      await shoot(path, part, scale < 1 ? maxDimension : undefined)
+      return {
+        width: Math.round((area?.width ?? 0) * scale), height: Math.round((area?.height ?? 0) * scale), scale,
+        ...part !== undefined && part !== display ? { x: part.x, y: part.y } : {},
+      }
     },
     async pointer(x, y, button, count, modifiers, signal) {
       if (await shellInput('pointer', { x: Math.round(x), y: Math.round(y), button, count, hold: modifiers?.x11.split('+') ?? [] }, signal)) return
@@ -2711,12 +2922,18 @@ export function linuxBackend(
         await untilCancelled(shell.type(text, paste === true, signal), signal)
         return
       }
+      /** Asked only where a Wayland paste is pressed from here; a window that cannot be told takes the usual keys. */
+      const frontPaste = async (): Promise<ReturnType<typeof pasteKeys>> => {
+        const listed = await windows().catch((): WindowInfo[] => [])
+        return pasteKeys(listed.find(window => window.foreground)?.process ?? '')
+      }
       const portal = await activePortal()
       if (portal !== undefined) {
-        if (paste === true) {
+        const chord = paste === true ? await frontPaste() : undefined
+        if (chord !== undefined) {
           const copied = await run('sh', ['-c', PORTAL_COPY, 'sh', text], 10_000).then(out => out, () => '')
           if (copied.startsWith('COPIED\n')) {
-            await portal.keys(parseKeys('ctrl+v'), signal)
+            await portal.keys(parseKeys(chord), signal)
             const earlier = copied.slice('COPIED\n'.length)
             if (earlier !== '') {
               await new Promise(resolve => setTimeout(resolve, PASTE_SETTLE_MS))
@@ -2733,8 +2950,12 @@ export function linuxBackend(
         // Long text goes through the clipboard (wl-clipboard on Wayland, xclip on X11), putting the earlier clipboard
         // text back; without the clipboard tool it is typed.
         if (paste === true) {
-          const script = await useXdotool() ? LINUX_PASTE : WAYLAND_PASTE
-          const pasted = await run('sh', ['-c', script, 'sh', text], 30_000).then(out => out.trim() === 'PASTED', () => false)
+          // The X11 script asks for the window's class itself.
+          const x11 = await useXdotool()
+          const chord = x11 ? 'ctrl+v' : await frontPaste()
+          const pressed = chord === 'ctrl+shift+v' ? [TERMINAL_PASTE_KEYS] : []
+          const pasted = chord !== undefined
+            && await run('sh', ['-c', x11 ? LINUX_PASTE : WAYLAND_PASTE, 'sh', text, ...pressed], 30_000).then(out => out.trim() === 'PASTED', () => false)
           if (pasted) return
         }
         // Both tools wait 12 ms per character, so long text needs more than the default limit.
@@ -2837,6 +3058,18 @@ export function linuxBackend(
       const open = menuNames?.handle === handle && Date.now() - menuNames.at < MENU_NAMES_MS
       const item = open ? menuNames?.names.get(Math.trunc(index)) : undefined
       return item !== undefined && Math.abs(item.y - y) <= MENU_SHIFT ? { x: item.x, y: item.y } : { x, y }
+    },
+    async elementText(handle, index, from, count, margin) {
+      const start = Math.max(0, from - margin)
+      const out = await accessible(handle, 'text', String(Math.trunc(index)), String(start), String(from + count + margin))
+      const [line, total, wide] = parseTextPart(out)
+      // The accessibility bus counts whole characters, not the units of a JavaScript string.
+      const characters = Array.from(wide)
+      const at = Math.min(from - start, characters.length), end = Math.min(at + count, characters.length)
+      return {
+        line, from: start + at, to: start + end, total,
+        text: characters.slice(at, end).join(''), before: characters.slice(0, at).join(''), after: characters.slice(end).join(''),
+      }
     },
     async elementAction(handle, index, action, value) {
       return accessible(handle, 'act', String(Math.trunc(index)), action, value ?? '')
@@ -4019,6 +4252,40 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     return `${text.length > 0 ? `${text}\n` : ''}${SCREEN_TEXT_NOTE} (centre points for desktop_pointer):\n${seenText}`
   }
   /**
+   * One part of the text of a numbered control: a window read shows only the start and the end of a long one.
+   * @param from - the character it starts at.
+   */
+  const readPart = async (window: WindowInfo, index: number, from: number, owner: string): Promise<string> => {
+    if (backend.elementText === undefined) {
+      throw new CuaDriverError('reading a control in parts is not available on this platform', 'CUA_DRIVER_UNAVAILABLE')
+    }
+    if (!Number.isInteger(index) || index < 1) throw new CuaDriverError('index must be the number of a control, from a read', 'CUA_DRIVER_INVALID_ARGUMENT')
+    if (!Number.isInteger(from) || from < 0 || from > PART_START_MAX) {
+      throw new CuaDriverError(`from must be a whole number between 0 and ${String(PART_START_MAX)}`, 'CUA_DRIVER_INVALID_ARGUMENT')
+    }
+    const part = await backend.elementText(window.handle, index, from, PART_CHARS, PART_MARGIN)
+    const control = parseControlLines([`[${String(index)}] ${part.line}`])[0]
+    const known = parseControlLines((seen.get(`${owner} ${String(window.handle)}`) ?? '').split('\n')).find(row => row.index === index)
+    // The numbers move when the window changes, and another control's text must not pass for this one's.
+    if (known !== undefined && (known.role !== control?.role || (known.name !== '' && known.name !== control.name))) {
+      throw new CuaDriverError(`[${String(index)}] is another control now than in the last read; read the window again for its number`, 'CUA_DRIVER_CONFLICT')
+    }
+    const which = `[${String(index)}] ${control?.role ?? 'control'}${control === undefined || control.name === '' ? '' : ` "${control.name}"`} in ${describeWindow(window)}`
+    if (part.text === '') return `${which} has ${String(part.total ?? part.to)} characters, none from ${String(from)} on.`
+    const hidden = hideKeys(part.before, part.text, part.after)
+    if (hidden !== part.text) showsKeys.set(window.handle, true)
+    const more = part.total === undefined
+      ? `\n(More follows: go on with from ${String(part.to)}.)`
+      : part.to < part.total ? `\n(${String(part.total - part.to)} characters remain: go on with from ${String(part.to)}.)` : ''
+    return `Characters ${String(part.from)} to ${String(part.to)} of ${part.total === undefined ? 'a longer text' : String(part.total)} in ${which}:\n${hidden}${more}`
+  }
+  /** How to read what a window read left out of long texts, or nothing when it shows them whole. */
+  const partsNote = (text: string): string => {
+    const long = backend.elementText === undefined ? [] : [...text.matchAll(SHORTENED_TEXT)].map(match => `[${match[1] ?? ''}]`)
+    return long.length === 0 ? ''
+      : `\n(Only the start and the end of the text of ${long.join(', ')} is shown: desktop_window read with its index and from 1000 gives what " ... " stands for.)`
+  }
+  /**
    * Refuse to close a window of a tabbed app (Notepad, browsers, Windows Terminal) that holds more than one tab. Such
    * apps open new files and pages as tabs in a window the person already has open, so closing "the window" would close
    * their tabs too; the task closes its own tab instead.
@@ -4736,6 +5003,8 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       seconds: { type: 'number', description: 'For reserve: how long the reservation lasts without input, 10 to 600 (default 120); each admitted action renews it.' },
       handle: { type: 'number', description: 'Window handle from list.' },
       title: { type: 'string', description: 'Part of the window title (or the process name, such as notepad), used when handle is omitted. For wait without text: the title to wait for.' },
+      index: { type: 'number', description: `For read: return only the text of this numbered control, ${String(PART_CHARS)} characters at a time, for a long document of which a read shows the start and the end.` },
+      from: { type: 'number', description: 'For read with index: the character to start at (default 0).' },
       text: { type: 'string', description: 'For wait: wait until the window (handle or title, else the foreground window) shows this text; with gone, until it no longer does.' },
       gone: { type: 'boolean', description: 'For wait: wait until the window (or the text) is gone.' },
       stable: { type: 'boolean', description: 'For wait: wait until the window (handle or title, else the one in front) stops changing, such as a page that finished loading.' },
@@ -4772,10 +5041,14 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         const window = args.handle === undefined && args.title === undefined
           ? await chosenWindow()
           : selectWindow(windows, args.handle, args.title)
+        if (args.index !== undefined) return { done: await readPart(window, args.index, args.from ?? 0, ownerOf(execution)) }
+        if (args.from !== undefined) {
+          throw new CuaDriverError('from needs index, the number of the control whose text to read', 'CUA_DRIVER_INVALID_ARGUMENT')
+        }
         watchedBy.delete(ownerOf(execution))
         const text = await windowText(window, execution.signal)
         seen.set(`${ownerOf(execution)} ${String(window.handle)}`, `${window.title}\n${cutShown(text)}`)
-        return { done: `Text of ${describeWindow(window)}:\n${text.length > 0 ? text : '(no readable text; capture it with desktop_screenshot)'}` }
+        return { done: `Text of ${describeWindow(window)}:\n${text.length > 0 ? text : '(no readable text; capture it with desktop_screenshot)'}${partsNote(text)}` }
       }
       if (args.action === 'move') {
         const window = selectWindow(windows, args.handle, args.title)
@@ -5378,9 +5651,18 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     const focused = await backend.elementAction(window.handle, index, 'focus').then(line => /\(.*focused.*\)/u.test(line), () => false)
     if (!focused) await backend.pointer(x, y, 'left', 1, undefined, signal)
     await backend.keys(parseKeys('ctrl+a'), signal)
-    await backend.type(args.value ?? '', (args.value ?? '').length > PASTE_THRESHOLD, signal)
+    const value = args.value ?? ''
+    await replaceSelection(value, value.length > PASTE_THRESHOLD, signal)
     const how = focused ? 'focused' : `clicked at (${String(x)}, ${String(y)})`
-    return withNote(`[${String(index)}] takes no direct value or belongs to a dialog that reads only typed input, so it was ${how}, its text selected and "${(args.value ?? '').slice(0, 80)}" typed.`)
+    if (value === '') return withNote(`[${String(index)}] takes no direct value or belongs to a dialog that reads only typed input, so it was ${how} and its text was deleted.`)
+    return withNote(`[${String(index)}] takes no direct value or belongs to a dialog that reads only typed input, so it was ${how}, its text selected and "${value.slice(0, 80)}" typed.`)
+  }
+
+  /** Type over the selected text. Typing nothing sends no key, so an empty value deletes it. */
+  async function replaceSelection(value: string, paste: boolean, signal: AbortSignal): Promise<void> {
+    // Not the delete key: if the focus went to a list of files instead, that would delete them all.
+    if (value === '') await backend.keys(parseKeys('backspace'), signal)
+    else await backend.type(value, paste, signal)
   }
 
   /**
@@ -5469,7 +5751,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     const typed = async (): Promise<void> => {
       await focus()
       await backend.keys(parseKeys('ctrl+a'), signal)
-      await backend.type(value, false, signal)
+      await replaceSelection(value, false, signal)
       await backend.keys(parseKeys('tab'), signal)
     }
     if (field.kind !== 'choice') {
@@ -5761,7 +6043,15 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       return x >= window.x && x < window.x + window.width && y >= window.y && y < window.y + window.height
     })?.trim()
     // A window that tells little about itself is read from the screen, any other is asked for the entry alone.
-    const drawn = backend.findElements === undefined || (await windowText(window, signal)).includes(SCREEN_TEXT_NOTE)
+    const first = await windowText(window, signal)
+    const drawn = backend.findElements === undefined || first.includes(SCREEN_TEXT_NOTE)
+    // Entries of a long list that the controls leave out are still on the screen, so it is read as well.
+    const cut = !drawn && (first.includes(LONG_LIST_NOTE) || first.includes(MORE_ELEMENTS_NOTE))
+    const onScreen = async (): Promise<string | undefined> => {
+      if (!cut) return undefined
+      const line = shown(formatOcr(await windowOcr(window, signal).catch((): OcrLine[] => [])))
+      return line === undefined ? undefined : `${line.replace(/^\[\d+\] /u, '')} (read from the screen, so it has no number)`
+    }
     let asked = false, entry = 0, role = ''
     const look = async (): Promise<string | undefined> => {
       const found = drawn ? await windowText(window, signal) : await backend.findElements?.(window.handle, { name: until }).catch(() => '') ?? ''
@@ -5779,14 +6069,18 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       }
       return shown(found)?.replace(/^[=~]/u, '')
     }
-    let line = await look(), same = 0
+    let line = await look() ?? await onScreen(), same = 0
     let picture = await captureFingerprint(window).catch(() => '')
     /** Rows that one notch passes, once two looks have told. */
     let pace = ROWS_PER_NOTCH, before: number | undefined, notches = NOTCHES_PER_LOOK, way = sign
     for (let turn = 0; turn < MOST_SCROLLS && line === undefined && same < 2; turn++) {
       if (entry > 0) {
         // The list knows the entry: its number and those in view tell how far to go, and which way.
-        const inView = parseControlLines((await windowText(window, signal)).split('\n')).filter(row => row.role === role && /@\(/u.test(row.rawLine))
+        const text = await windowText(window, signal)
+        // Where entries were left out the numbers do not count rows, so it goes on step by step as asked.
+        const counted = !text.includes(LONG_LIST_NOTE)
+        if (!counted) [notches, way, before] = [NOTCHES_PER_LOOK, sign, undefined]
+        const inView = !counted ? [] : parseControlLines(text.split('\n')).filter(row => row.role === role && /@\(/u.test(row.rawLine))
         const [first, last] = [inView[0]?.index, inView.at(-1)?.index]
         if (first !== undefined && last !== undefined) {
           if (before !== undefined && first !== before) pace = Math.max(0.2, Math.abs(first - before) / notches)
@@ -5799,7 +6093,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       await admit(owner, { x: at.x, y: at.y })
       await backend.scroll(at.x, at.y, (sideways ? sign : way) * (sideways ? NOTCHES_PER_LOOK : notches), sideways, signal)
       await pause(SCROLL_SETTLE_MS, signal)
-      line = await look()
+      line = await look() ?? await onScreen()
       // The picture tells the end: the text of a long list may show only its first entries.
       const next = await captureFingerprint(window).catch(() => String(turn))
       same = next === picture ? same + 1 : 0
@@ -5967,7 +6261,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         const window = await chosenWindow(step.handle, step.title)
         const text = await windowText(window, signal)
         return `text of "${window.title}":
-${text.length > 0 ? text : '(no readable text)'}`
+${text.length > 0 ? text : '(no readable text)'}${partsNote(text)}`
       }
       case 'focus': case 'minimize': case 'maximize': case 'restore': case 'close': {
         const before = await backend.windows()
@@ -6077,6 +6371,9 @@ interface WindowArgs extends Partial<CaptureArea> {
   action: string
   handle?: number
   title?: string
+  /** For read: the control whose text to read in parts, and the character to start at. */
+  index?: number
+  from?: number
   text?: string
   gone?: boolean
   stable?: boolean
@@ -6215,6 +6512,10 @@ function isCommandLine(target: string): boolean {
 /** Stands before the text of a window that was read from the screen. */
 const SCREEN_TEXT_NOTE = 'The window exposes few controls; text recognized on screen'
 
+/** What a read ends with when it left out entries of a long list, and when it ended at its limit. */
+const LONG_LIST_NOTE = '... entries of a long list that are out of view were not read'
+const MORE_ELEMENTS_NOTE = '... more elements were not read'
+
 /** Most times it scrolls on for a text, and the notches between two looks, few enough to pass nothing unseen. */
 const MOST_SCROLLS = 60
 const NOTCHES_PER_LOOK = 3
@@ -6298,6 +6599,31 @@ function isFrameLine(line: string, title: string): boolean {
  * them is nobody's business until a task asks for it.
  */
 const LONG_VALUE = /( = "[^"]{80})([^"]{20,})"/gu
+
+/** How much text one part of a control's text holds, and how much around it is looked at for keys across its border. */
+const PART_CHARS = 6000
+const PART_MARGIN = 8000
+/** The furthest a part may start. */
+const PART_START_MAX = 50_000_000
+
+/** A text control whose value a read shows as its first and last 1000 characters, of up to two units each. */
+const SHORTENED_TEXT = /^\s*\[(\d+)\] (?:Edit|Document)\b[^\n]* = "[^"\n]{500,2000} \.\.\. [^"\n]{500,2000}"/gmu
+
+/**
+ * Text without the keys in it. Judged together with the text around it, a key across its border does not show either.
+ * @param before - the text right before it.
+ * @param text - the text to return.
+ * @param after - the text right after it.
+ * @returns the text, with a note in place of each key.
+ */
+function hideKeys(before: string, text: string, after: string): string {
+  // Covered in the same length, so that the borders stay where they are.
+  const cover = (key: string): string => '\0'.repeat(key.length)
+  let whole = `${before}${text}${after}`.replaceAll('\0', ' ')
+  for (const { pattern } of SECRET_PATTERNS) whole = whole.replace(pattern, cover)
+  whole = replaceUnknownKeys(whole, cover)
+  return whole.slice(before.length, before.length + text.length).replace(/\0+/gu, '[key hidden]')
+}
 
 /** Window text cut to {@link OBSERVE_MAX_CHARS}. */
 function cutShown(text: string): string {

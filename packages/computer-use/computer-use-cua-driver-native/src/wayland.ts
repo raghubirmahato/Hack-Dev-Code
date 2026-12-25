@@ -169,12 +169,27 @@ export const PORTAL_SCREENSHOT = [
 /** Clipboard types of a copied picture or copied files, which a shell variable cannot keep: text is then typed instead. */
 export const NO_TEXT_TYPES = '^(image/|x-special/gnome-copied-files|text/uri-list)'
 
-/** Shell script that pastes $1 through the Wayland clipboard with ydotool and restores the earlier text; prints PASTED. */
+/**
+ * Part of the lower-case window class or program name of a terminal that pastes with ctrl+shift+v; a pattern for
+ * JavaScript and `grep -E`.
+ */
+export const TERMINALS = 'terminal|console|kgx|ptyxis|konsole|kitty|alacritty|foot|tilix|terminator|terminology|wezterm|ghostty|guake|yakuake|tilda|sakura'
+
+/** Whole lower-case names of terminals that have no key to paste the clipboard. */
+export const TYPED_TERMINALS = 'u?xterm|u?rxvt(-unicode)?|st(-256color)?'
+
+/** The ydotool key events of ctrl+shift+v. */
+export const TERMINAL_PASTE_KEYS = '29:1 42:1 47:1 47:0 42:0 29:0'
+
+/**
+ * Shell script that pastes $1 through the Wayland clipboard with ydotool and restores the earlier text; prints PASTED.
+ * $2 holds the key events to paste with, ctrl+v when it is left out.
+ */
 export const WAYLAND_PASTE = 'command -v wl-copy >/dev/null 2>&1 || exit 3; '
   + `wl-paste --list-types 2>/dev/null | grep -qE '${NO_TEXT_TYPES}' && exit 3; `
   + 'old=$(wl-paste --no-newline 2>/dev/null); had=$?; '
   + 'printf %s "$1" | wl-copy || exit 4; '
-  + 'ydotool key 29:1 47:1 47:0 29:0; sleep 0.6; '
+  + 'ydotool key ${2:-29:1 47:1 47:0 29:0}; sleep 0.6; '
   + 'if [ "$had" = 0 ]; then printf %s "$old" | wl-copy; fi; echo PASTED'
 
 /** A node of `swaymsg -t get_tree`, reduced to the fields used here. */

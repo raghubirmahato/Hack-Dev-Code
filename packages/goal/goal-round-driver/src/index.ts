@@ -49,8 +49,14 @@ interface DriverState {
   stopping: boolean
   quotaSleepTimer: ReturnType<typeof setTimeout> | undefined
   quotaSleepUntil: number | undefined
-  /** Passing errors in a row that kept the goal armed; a turn that ends without an error resets it. */
+  /** Passing errors in a row that kept the goal armed; a turn that ends without an error resets it and the outage. */
   transientFailures: number
+  /** When the last passing error in the row came. */
+  lastTransientAt: number
+  /** How long the row of passing errors has lasted. */
+  outageMs: number
+  /** The last passing error once the row has lasted too long; the next drive blocks the goal with it. */
+  unavailable: string | undefined
   /** Whether the current turn ended in an error, so its idle does not reset {@link transientFailures}. */
   erroredTurn: boolean
   /** Turns in a row that ended at the output limit; a completed turn or a goal that cannot be driven resets it. */
@@ -63,9 +69,13 @@ const OUTPUT_LIMIT_TURNS = 3
 /** First wait after a passing error, doubled after each further one. */
 const TRANSIENT_RETRY_INITIAL_MS = 30_000
 /** Longest wait between automatic resumes. */
-const TRANSIENT_RETRY_MAX_MS = 10 * 60_000
-/** Passing errors in a row after which the goal stops and waits for a person. */
-const TRANSIENT_RETRY_LIMIT = 6
+const TRANSIENT_RETRY_MAX_MS = 30 * 60_000
+/** How long passing errors in a row may last before the goal is blocked; each resume uses a round, so about 50 of them. */
+const TRANSIENT_OUTAGE_MAX_MS = 24 * 60 * 60_000
+/** Most time between two errors that counts as outage: a computer that slept meanwhile did not try. */
+const TRANSIENT_GAP_MAX_MS = 2 * 60 * 60_000
+/** Most characters of the last error in the reason of a blocked goal. */
+const UNAVAILABLE_CHARS = 500
 /** System errors of a disk or network that is briefly busy or unreachable. */
 const TRANSIENT_SYSTEM_CODES = new Set(['EBUSY', 'EAGAIN', 'ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'ENETUNREACH', 'EAI_AGAIN'])
 
@@ -116,6 +126,13 @@ function goalRef(goal: GoalView): GoalRef {
   return { id: goal.id, revision: goal.revision }
 }
 
+/** Forget a row of passing errors, so the next one starts with short waits and its full time. */
+function resetOutage(state: DriverState): void {
+  state.transientFailures = 0
+  state.outageMs = 0
+  state.unavailable = undefined
+}
+
 /** Human-readable unexpected values for logs. */
 function renderThrown(value: unknown): string {
   return value instanceof Error ? value.message : String(value)
@@ -151,6 +168,9 @@ export function apply(ctx: Context, config: Config = {}): void {
       quotaSleepTimer: undefined,
       quotaSleepUntil: undefined,
       transientFailures: 0,
+      lastTransientAt: 0,
+      outageMs: 0,
+      unavailable: undefined,
       erroredTurn: false,
       outputLimitTurns: 0,
     }
@@ -219,6 +239,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   /** Remove automatic authority while preserving the durable phase. */
   function disarm(state: DriverState): void {
     clearQuotaSleep(state)
+    resetOutage(state)
     try {
       const goal = currentGoal(state)
       if (goal?.activation === 'armed') ctx.goals.disarm(state.agent)
@@ -268,6 +289,17 @@ export function apply(ctx: Context, config: Config = {}): void {
     const goal = currentGoal(state)
     if (!drivable(goal)) {
       state.outputLimitTurns = 0
+      resetOutage(state)
+      return
+    }
+    if (state.unavailable !== undefined) {
+      const reason = state.unavailable
+      // A manual resume starts with the full time again.
+      resetOutage(state)
+      ctx.goals.block(agent, goalRef(goal), {
+        code: 'provider-unavailable',
+        message: `Every try failed for about ${String(TRANSIENT_OUTAGE_MAX_MS / 3_600_000)} hours. Last error: ${reason}`,
+      })
       return
     }
     // A round started while descendants progress would only wait for them.
@@ -381,6 +413,8 @@ export function apply(ctx: Context, config: Config = {}): void {
       const resetDelayMs = quotaResetDelayMs(error)
       if (resetDelayMs !== undefined && !state.stopping && drivable(currentGoal(state))) {
         state.attempt = undefined
+        // The provider answers and names its time, so this is no outage of unknown length.
+        resetOutage(state)
         ctx.logger.warn(
           `goal-round-driver: agent "${agent.id}" hit quota/rate-limit with reset in ${resetDelayMs}ms; `
           + 'keeping goal armed until reset',
@@ -388,17 +422,26 @@ export function apply(ctx: Context, config: Config = {}): void {
         scheduleQuotaSleep(state, Date.now() + resetDelayMs)
         return
       }
-      // A passing outage or busy disk resumes on its own with a growing wait, up to a limit, instead of stopping the goal.
-      if (isTransientError(error) && state.transientFailures < TRANSIENT_RETRY_LIMIT
-        && !state.stopping && drivable(currentGoal(state))) {
+      // A passing outage or busy disk resumes on its own with a growing wait, for about a day, instead of stopping the goal.
+      if (isTransientError(error) && !state.stopping && drivable(currentGoal(state))) {
+        const now = Date.now()
+        if (state.transientFailures > 0) state.outageMs += Math.min(TRANSIENT_GAP_MAX_MS, Math.max(0, now - state.lastTransientAt))
+        state.lastTransientAt = now
+        if (state.outageMs >= TRANSIENT_OUTAGE_MAX_MS) {
+          // The next drive blocks the goal: blocking appends an event, which must not happen inside this listener.
+          state.attempt = undefined
+          state.unavailable = renderThrown(error).slice(0, UNAVAILABLE_CHARS)
+          scheduleQuotaSleep(state, now)
+          return
+        }
         const waitMs = Math.min(TRANSIENT_RETRY_MAX_MS, TRANSIENT_RETRY_INITIAL_MS * 2 ** state.transientFailures)
         state.transientFailures += 1
         state.attempt = undefined
         ctx.logger.warn(
           `goal-round-driver: agent "${agent.id}" hit a passing error (${renderThrown(error)}); `
-          + `resuming the goal in ${String(waitMs)}ms (attempt ${String(state.transientFailures)} of ${String(TRANSIENT_RETRY_LIMIT)})`,
+          + `resuming the goal in ${String(waitMs)}ms (attempt ${String(state.transientFailures)})`,
         )
-        scheduleQuotaSleep(state, Date.now() + waitMs)
+        scheduleQuotaSleep(state, now + waitMs)
         return
       }
       clearQuotaSleep(state)
@@ -417,11 +460,12 @@ export function apply(ctx: Context, config: Config = {}): void {
       state.competingQueued = false
       state.needsCheckpoint = false
       state.outputLimitTurns = 0
+      resetOutage(state)
     })
     ctx.on('agent/status', ({ agent, status }) => {
       const state = stateFor(agent)
       if (status === 'idle') {
-        if (!state.erroredTurn) state.transientFailures = 0
+        if (!state.erroredTurn) resetOutage(state)
         state.erroredTurn = false
         state.competingQueued = false
         const attempt = state.attempt
@@ -451,7 +495,10 @@ export function apply(ctx: Context, config: Config = {}): void {
     ctx.on('goal/changed', ({ agent, change }) => {
       const state = stateFor(agent)
       state.needsCheckpoint = true
-      if (!drivable(currentGoal(state))) clearQuotaSleep(state)
+      if (!drivable(currentGoal(state))) {
+        clearQuotaSleep(state)
+        resetOutage(state)
+      }
       // A host-initiated pause stops goal execution: abort the live turn so the
       // model cannot keep acting or resume in the same turn. A model-initiated
       // pause (update_goal inside its own turn) finishes normally.

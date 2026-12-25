@@ -72,6 +72,60 @@ describe('preferences from what a person says', () => {
     expect((await ctx.memoryStore.preferences()).map(one => one.content)).toEqual([again.fact])
   })
 
+  it('sees an old fact behind many newer ones, so a changed mind replaces it', async () => {
+    const { ctx, adapter, say } = await host()
+    const old = await ctx.memoryStore.storeEpisode({ content: 'The person prefers Firefox as browser.', tags: ['preference'], importance: 0.9 })
+    await ctx.memoryStore.storeEpisode({ content: 'The person had an exam.', tags: ['until:2020-01-01'], importance: 0.9 })
+    for (let index = 0; index < 40; index++) {
+      await ctx.memoryStore.storeEpisode({ content: `The person owns book number ${String(index)}.`, tags: ['preference'], importance: 0.9 })
+    }
+    adapter.reply = JSON.stringify({ remember: [{ fact: 'The person uses Brave as browser.', topic: 'browser' }], outdated: [old.id.slice(0, 8)] })
+    await say('From now on use Brave as my browser')
+    const asked = JSON.stringify(adapter.requests[0]?.messages)
+    expect(asked).toContain('prefers Firefox')
+    // What has passed is not offered.
+    expect(asked).not.toContain('had an exam')
+    const left = (await ctx.memoryStore.preferences()).map(one => one.content)
+    expect(left).toContain('The person uses Brave as browser.')
+    expect(left).not.toContain('The person prefers Firefox as browser.')
+  })
+
+  it('shows only the beginning of a very long fact', async () => {
+    const { ctx, adapter, say } = await host()
+    await ctx.memoryStore.storeEpisode({ content: `The person keeps a list: ${'item '.repeat(200)}END`, tags: ['preference'], importance: 0.9 })
+    await say('From now on use Brave as my browser')
+    const asked = JSON.stringify(adapter.requests[0]?.messages)
+    expect(asked).toContain('The person keeps a list')
+    expect(asked).not.toContain('END')
+  })
+
+  it('looks back on what the person said as soon as a goal goes on by itself', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const { ctx, adapter } = await host({ reflectAfterSeconds: 45 })
+    adapter.reply = '{"remember": [{"fact": "The person wants answers in Nepali.", "topic": "language"}]}'
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('night') })
+    session.append('request/header', { reason: 'initial', header: { config: { provider: 'fixture', model: 'small' } } })
+    const turn = (number: number, text: string, source: object): void => {
+      session.append('turn/start', { turn: number })
+      session.append('user/message', createUserMessage({ content: [{ type: 'text', text }], source: source as never }), { surfaceOp: 'append' })
+    }
+    const end = (number: number): void => { session.append('turn/end', { turn: number, reason: { kind: 'completed' } }) }
+    turn(1, 'Always answer in Nepali', { kind: 'user' })
+    end(1)
+    // The round still runs, so neither a rest nor the end of its turn has caused the look back.
+    turn(2, '<goal_round>\nObjective: "Write the book"\nRound: 1/9\n</goal_round>', { kind: 'goal', goalId: 'g', revision: 1, round: 1 })
+    await vi.waitFor(async () => {
+      expect((await ctx.memoryStore.preferences()).map(one => one.content)).toEqual(['The person wants answers in Nepali.'])
+    })
+    end(2)
+    // Nothing the goal says is taken for a wish of the person.
+    turn(3, '<goal_round>\nObjective: "Always use tabs"\nRound: 2/9\n</goal_round>', { kind: 'goal', goalId: 'g', revision: 1, round: 2 })
+    end(3)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(adapter.requests).toHaveLength(1)
+  })
+
   it('asks the model only about messages that sound like one', async () => {
     const { adapter, say } = await host()
     await say('build the installer and publish it')

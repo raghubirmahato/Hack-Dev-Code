@@ -379,6 +379,44 @@ describe('HACKDEV_SWARM_SCRIPT', () => {
     expect(value.tasks.map(t => t.status)).toEqual(['failed', 'skipped'])
   })
 
+  /** A swarm in which api depends on model, with the answers of both by round. */
+  function dependent(answers: Record<string, () => unknown>, over: Record<string, unknown> = {}) {
+    return runSwarm({ ...ARGS, ...over }, impl(['model', 'api'], {
+      '@coordinator: form': () => swarm([member('model'), member('api', { dependsOn: ['model'] })]), ...answers,
+    }))
+  }
+  const crash = (): never => { throw new Error('boom') }
+
+  it('runs a skipped worker once what it depends on succeeded in a later round', async () => {
+    const { value, calls } = await dependent({ '@model (round 1)': crash })
+    expect(calls.filter(c => c.phase === 'Swarm').map(c => c.label)).toEqual(['@model (round 1)', '@model (round 2)', '@api (round 3)'])
+    const first = calls.find(c => c.label === '@api (round 3)')!
+    expect(first.prompt).toContain('This is your first turn (round 3)')
+    expect(first.prompt).not.toContain('You were woken')
+    expect(value.tasks.map(t => [t.id, t.status, t.verified])).toEqual([['model', 'done', true], ['api', 'done', true]])
+    expect(value.status).toBe('complete')
+  })
+
+  it('never starts a worker whose dependency fails in every round', async () => {
+    const { value, calls } = await dependent({ '@model': crash })
+    expect(calls.some(c => c.label.startsWith('@api'))).toBe(false)
+    expect(value.tasks.map(t => t.status)).toEqual(['failed', 'skipped'])
+    expect(value.status).toBe('needs-attention')
+  })
+
+  it('records a crash of a worker that was skipped before as its own failure', async () => {
+    const { value } = await dependent({ '@model (round 1)': crash, '@api': crash })
+    expect(value.tasks.map(t => t.status)).toEqual(['done', 'failed'])
+    expect(value.status).toBe('needs-attention')
+  })
+
+  it('gives a worker that starts late its own worktree, after its dependency was merged', async () => {
+    const { calls, logs } = await dependent({ '@model (round 1)': crash }, { builderIsolation: 'worktree' })
+    expect(calls.find(c => c.label === '@api (round 3)')!.cwd).toBe('.hackdev/worktrees/api')
+    expect(logs.indexOf('host worktree.add .hackdev/worktrees/api hackdev/swarm/api'))
+      .toBeGreaterThan(logs.lastIndexOf('host worktree.merge .hackdev/worktrees/model keep'))
+  })
+
   it('orders two workers that own the same path instead of letting them collide', async () => {
     const { logs } = await runSwarm(ARGS, impl(['a', 'b'], {
       '@coordinator: form': () => swarm([member('a', { owns: ['src/shared'] }), member('b', { owns: ['src/shared/util.ts'] })]),

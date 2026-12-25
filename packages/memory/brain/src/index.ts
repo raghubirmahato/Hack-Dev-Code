@@ -15,7 +15,7 @@ import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
 import { createUserMessage, type ContextFormed, type UserMessage } from '@hackdevcode/dsh-llm'
 import { extractTextContent } from '@hackdevcode/dsh-llm/message'
 import type { Session, SessionEvent } from '@hackdevcode/dsh-session'
-import type { ProceduralPlaybook } from '@hackdevcode/dsh-memory-store'
+import { requestedText, type ProceduralPlaybook } from '@hackdevcode/dsh-memory-store'
 import type {} from '@hackdevcode/dsh-system-prompt'
 import { transcribeAudioFile } from '@hackdevcode/dsh-tool-audio'
 import type { ToolExecution } from '@hackdevcode/dsh-tools'
@@ -138,7 +138,7 @@ export class BrainService extends Service {
   private readonly open = new WeakMap<Session, Recalled[]>()
   /** Lookups made for the running request. */
   private readonly looks = new WeakMap<Session, number>()
-  /** The person's last request in a Session. */
+  /** The last request in a Session. */
   private readonly asked = new WeakMap<Session, string>()
   /** Subagents whose task was looked at; later messages to them bring nothing to mind. */
   private readonly briefed = new WeakSet<Session>()
@@ -241,16 +241,18 @@ export class BrainService extends Service {
     }, 'brain: scheduled clean-up')
   }
 
-  /** Add what a person's request, or a subagent's task, brings to mind behind it, and learn from what the answer used. */
+  /**
+   * Add what a request (a person's, a goal round's or a scheduled run's) or a subagent's task brings to mind behind it,
+   * and learn from what the answer used.
+   */
   private rememberUnasked(): void {
     this.ctx.inject(['agents'], (scope) => {
       scope.on('agent/pre-step', async ({ agent, signal }, next): Promise<PreStepDecision> => {
         const decision = await next()
         if (decision.kind === 'reject' || signal.aborted) return decision
         const child = agent.session.header.origin === 'subagent'
-        const input = decision.messages.filter(message => message.source.kind === 'user')
         const cue = (child ? this.taskOf(agent.session, decision.messages)
-          : input.map(message => extractTextContent(message.content, { separator: ' ' })).join('\n')).slice(0, CUE_CHARS)
+          : decision.messages.map(requestedText).filter(text => text !== '').join('\n')).slice(0, CUE_CHARS)
         if (cue.trim() === '') return decision
         let text: string
         try {

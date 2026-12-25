@@ -140,6 +140,33 @@ it('gives a subagent the lessons that fit its task, once, and no facts', async (
   expect(await task(await child(), 'Paint the fence green')).not.toContain('You remember from earlier work')
 })
 
+it('brings lessons to mind in a goal round and a scheduled run, once in a Session', async () => {
+  const { ctx, adapter, folder, open } = await harness(Array.from({ length: 4 }, () => textResponse('ok')))
+  await ctx.memoryStore.upsertPlaybook({
+    name: 'courier-letter', domain: `folder:${folder}`, trigger: 'When a letter goes out',
+    steps: ['Set COURIER_MODE=signed and run: node courier.js letter.txt'],
+  })
+  // Shares its words only with the instructions around an objective.
+  await ctx.memoryStore.upsertPlaybook({ name: 'evidence', trigger: 'When you treat workspace narration as evidence', steps: ['Print it'] })
+  const run = async (agent: Agent, text: string, source: object): Promise<string> => {
+    agent.followup(createUserMessage({ content: [{ type: 'text', text }], source: source as never }))
+    await agent.whenIdle()
+    return JSON.stringify(adapter.requests.at(-1)?.messages.filter(one => one.role === 'user'))
+  }
+  const round = (agent: Agent, number: number): Promise<string> => run(agent, `<goal_round>\nObjective: "Send the parcel with courier.js"\nRound: ${String(number)}/9\n\n`
+    + 'Treat the current workspace as authoritative instead of earlier narration and gather evidence.\n</goal_round>', { kind: 'goal', goalId: 'g', revision: 1, round: number })
+  const worker = await open()
+  const first = await round(worker, 1)
+  expect(first.split('Set COURIER_MODE=signed').length).toBe(2)
+  expect(first).not.toContain('Print it')
+  expect((await round(worker, 2)).split('Set COURIER_MODE=signed').length).toBe(2)
+  const nightly = await run(await open(), '[SCHEDULE REMINDER]\nreminder_prompt_json: "Send the letter with courier.js"', { kind: 'schedule' })
+  expect(nightly).toContain('Set COURIER_MODE=signed')
+  // What a source reported brings nothing to mind.
+  expect(await run(await open(), '[SCHEDULE REMINDER]\nreminder_prompt_json: "Look at the inbox"\nsource_input_json: "courier.js"', { kind: 'schedule' }))
+    .not.toContain('COURIER_MODE')
+})
+
 it('names what was studied and how much more there is', () => {
   expect(studiedDigest([], 0)).toBe('')
   const text = studiedDigest([{ title: 'A\nBook', about: ['pumps', 'locks'] }], 3)

@@ -410,16 +410,29 @@ async function runWorker(task, round, isolated) {
   post(task.id, ['all'], 'status', status + ': ' + clip(summary, 300) + (files.length === 0 ? '' : ' Files: ' + files.slice(0, 12).join(', ')), round)
 }
 
-/** Round one follows the dependency graph; later rounds wake only the workers the board calls on. */
+/** Whether a dependency produced something its dependents can build on. */
+function produced(name) {
+  const r = results[name]
+  return r !== undefined && r.status !== 'failed' && r.status !== 'skipped'
+}
+
+/**
+ * Round one follows the dependency graph; later rounds wake only the workers the board calls on, and those that were
+ * skipped once what they depend on is there.
+ */
 async function runRound(names, round) {
   phase('Swarm')
   // Isolation follows the swarm's size, not how many workers a later round wakes: a lone woken worker keeps or retries its own worktree.
   const isolated = args.builderIsolation === 'worktree' && tasks.length > 1
-  if (round > 1) return Promise.all(names.map(function (n) { return runWorker(tasks.find(function (t) { return t.id === n }), round, isolated) }))
+  if (round > 1) {
+    // A skipped worker never ran: this is its first turn, and a crash in it is a failure of its own.
+    for (const n of names) if (results[n] !== undefined && results[n].status === 'skipped') delete results[n]
+    return Promise.all(names.map(function (n) { return runWorker(tasks.find(function (t) { return t.id === n }), round, isolated) }))
+  }
   const promises = {}
   const order = function (task) {
     return Promise.all(task.dependsOn.map(function (d) { return promises[d] })).then(function () {
-      const failed = task.dependsOn.find(function (d) { return results[d] === undefined || results[d].status === 'failed' || results[d].status === 'skipped' })
+      const failed = task.dependsOn.find(function (d) { return !produced(d) })
       if (failed !== undefined) {
         results[task.id] = { status: 'skipped', summary: 'Skipped because @' + failed + ' did not produce its part', filesChanged: [], evidence: [], needsHuman: [], changedThisRound: false }
         post('monitor', ['coordinator'], 'problem', '@' + task.id + ' was skipped because @' + failed + ' did not produce its part.', round)
@@ -570,7 +583,8 @@ async function verify(names, round) {
 // ----------------------------------------------------------------- Rounds
 function needsWake(name) {
   const r = results[name]
-  if (r === undefined || r.status === 'skipped') return false
+  if (r === undefined) return false
+  if (r.status === 'skipped') return tasks.find(function (t) { return t.id === name }).dependsOn.every(produced)
   // Blocked on a person: another round cannot help.
   if (r.status === 'blocked' && r.needsHuman.length > 0) return false
   if (verdicts[name] === false) return true

@@ -9,18 +9,21 @@
 export const ATSPI_HELPERS = 'sudo apt-get install -y python3-gi gir1.2-atspi-2.0 at-spi2-core'
 
 /**
- * Python that reads or operates the controls of one window. Arguments: mode (`read`, `find`, `point` or `act`), the
- * window's process id, its title, then the mode's own: find takes name, role, accessible id and a limit; point takes
- * an index; act takes an index, an action and a value.
+ * Python that reads or operates the controls of one window. Arguments: mode (`read`, `find`, `point`, `act` or
+ * `text`), the window's process id, its title, then the mode's own: find takes name, role, accessible id and a limit;
+ * point takes an index; act takes an index, an action and a value; text takes an index and the characters to start and
+ * end at, and prints the control's line, the length of its whole text and that part as JSON.
  *
  * Every mode walks the window's accessible tree in the same depth-first order (up to 4000 elements and 8 seconds,
  * not entering web pages that are not showing)
  * and numbers each useful element (one with a name, a value, or a control role) from 1, so the numbers of a read
- * stay valid for find, point and act while the window keeps the same controls. A process exists per call, so no
+ * stay valid for find, point, act and text while the window keeps the same controls. Of a container with more than 300
+ * children only the first 300 and those in view are walked; what is in view beyond the first 300 is numbered after
+ * everything else, so scrolling such a list changes no other control's number. A process exists per call, so no
  * numbering survives between calls except through that order.
  */
 export const ATSPI_CONTROLS = String.raw`
-import sys, time
+import json, sys, time
 import gi
 gi.require_version('Atspi', '2.0')
 from gi.repository import Atspi
@@ -103,6 +106,12 @@ class Bus:
         return out
 
 BUS = None
+# The window, and whether entries of a long list were left out of the walk.
+FRAME, CUT = None, False
+# The entries kept from further down a long list, and the place in the window of each numbered element.
+LATE, ORDER = set(), []
+# So many children of a container are walked wherever they are; of so many it is looked up whether they are in view.
+FIRST, MOST = 300, 5000
 
 def fast_frame(pid, title):
     """The window as a Node with everything in it read, or None when it has to be read through Atspi."""
@@ -135,6 +144,8 @@ def load(frame):
     Read the tree below a window, level by level: first everything on screen, then what is hidden or scrolled away while
     the limit allows, so a long web page never crowds out what the person sees. Pages of other tabs are not entered.
     """
+    global FRAME
+    FRAME = frame
     coord = int(Atspi.CoordType.SCREEN if RECTS is None else Atspi.CoordType.WINDOW)
     level, later, total = [frame], [], 0
     while level and total < 4000 and time.time() < BUS.end:
@@ -149,16 +160,44 @@ def load(frame):
             node.role = words.get(i) or (Atspi.role_get_name(Atspi.Role(out[i])) if out[i] is not None else '') or ''
             node.states, node.name = States(out[size + i]), out[2 * size + i] or ''
             closed = node is not frame and kind(node) == 'Document' and not showing(node)
-            node.kids = [] if closed else [Node(ref, at, node) for at, ref in enumerate((out[3 * size + i] or [])[:300])]
+            node.kids = [] if closed else [Node(ref, at, node) for at, ref in enumerate((out[3 * size + i] or [])[:MOST])]
         shown = [n for n in level if showing(n) or n is frame]
         for node, box in zip(shown, BUS.all([(n.ref, COMPONENT, 'GetExtents', ('(u)', (coord,))) for n in shown])):
             node.boxes[coord] = box
+        for node in level:
+            if len(node.kids) > FIRST:
+                shorten(node, coord)
         valued = [n for n in (shown if showing(frame) else level) if kind(n) not in NO_VALUE]
         read_values(valued)
         later += [kid for node in level if not showing(node) for kid in node.kids]
         level = [kid for node in level if showing(node) for kid in node.kids]
         if not level:
             level, later = later, []
+
+def shorten(node, coord):
+    """Keep the first children of a long list and those in view, wherever it is scrolled."""
+    global CUT
+    rest = node.kids[FIRST:] if showing(node) else []
+    size = len(rest)
+    out = BUS.all([(k.ref, ACC, 'GetState', None) for k in rest] + [(k.ref, COMPONENT, 'GetExtents', ('(u)', (coord,))) for k in rest])
+    for kid, state, box in zip(rest, out, out[size:]):
+        kid.states, kid.boxes[coord] = States(state), box
+    seen = [kid for kid in rest if in_view(kid)]
+    CUT = CUT or len(seen) < size
+    LATE.update(seen)
+    node.kids = node.kids[:FIRST] + seen
+
+def in_view(node):
+    """Whether a control overlaps the window: GTK 3 calls rows scrolled away showing too, but places them far outside."""
+    try:
+        if not showing(node):
+            return False
+        coord = Atspi.CoordType.SCREEN if RECTS is None else Atspi.CoordType.WINDOW
+        box, view = extents(node, coord), extents(FRAME, coord)
+        return (box.width > 0 and box.height > 0 and box.x < view.x + view.width and box.x + box.width > view.x
+            and box.y < view.y + view.height and box.y + box.height > view.y)
+    except Exception:
+        return False
 
 def read_values(nodes):
     counts = BUS.all([(n.ref, PROPS, 'Get', ('(ss)', (TEXT, 'CharacterCount'))) for n in nodes])
@@ -258,7 +297,21 @@ class Box:
 def children_of(node):
     if isinstance(node, Node):
         return node.kids
-    return [node.get_child_at_index(k) for k in range(min(node.get_child_count(), 300))]
+    global CUT
+    count = node.get_child_count()
+    kids = [node.get_child_at_index(k) for k in range(min(count, FIRST))]
+    if count > FIRST and showing(node):
+        # Each child is a round trip or two here, so this part ends after a while.
+        end = time.time() + 3
+        for k in range(FIRST, min(count, MOST)):
+            if time.time() > end:
+                break
+            kid = node.get_child_at_index(k)
+            if kid is not None and in_view(kid):
+                kids.append(kid)
+                LATE.add(kid)
+        CUT = CUT or len(kids) < count
+    return kids
 
 def pick(frames, title):
     """The window with this title among an app's windows, else its first."""
@@ -412,7 +465,8 @@ def choose(node, value):
     entries = entries_of(node)
     selection = real(node).get_selection_iface()
     wanted = clean(value).lower()
-    return selection is not None and wanted in entries and Atspi.Selection.select_child(selection, entries.index(wanted))
+    # Behind the first ones a place in this list is not the place in the app's.
+    return selection is not None and wanted in entries[:FIRST] and Atspi.Selection.select_child(selection, entries.index(wanted))
 
 def inside(node):
     """The rectangle of a control inside its window, with the offsets GTK 4 counts twice taken out."""
@@ -548,10 +602,12 @@ def repeats(node, owner):
     return (clean(node.get_name()) or (value_of(node) if role == 'Text' else '')) == owner
 
 def walk(frame):
-    """Every useful element with its depth and number, in the order all modes share."""
-    start, numbered, stack, visited = time.time(), [], [(frame, 0, None, '')], 0
+    """Every useful element with its depth, in the order of the numbers all modes share."""
+    global ORDER
+    start, numbered, stack, visited = time.time(), [], [(frame, 0, None, '', False)], 0
     while stack and visited < 4000 and time.time() - start < 8:
-        node, depth, parent, owner = stack.pop()
+        node, depth, parent, owner, late = stack.pop()
+        late = late or node in LATE
         if isinstance(node, Node) and not node.role:
             continue
         visited += 1
@@ -559,7 +615,7 @@ def walk(frame):
             settle(node, parent)
             line, useful = describe(node)
             if node is not frame and useful and not repeats(node, owner):
-                numbered.append((node, depth, line))
+                numbered.append((node, depth, line, late))
             if kind(node) in CONTROLS and kind(node) != 'Document':
                 owner = clean(node.get_name()) or owner
             # A web page that is not showing (a browser's background tab) can hold thousands of elements: it is listed
@@ -567,10 +623,12 @@ def walk(frame):
             if kind(node) == 'Document' and node is not frame and not showing(node):
                 continue
             for child in reversed([c for c in children_of(node) if c is not None]):
-                stack.append((child, depth + 1, node, owner))
+                stack.append((child, depth + 1, node, owner, late))
         except Exception:
             continue
-    return numbered, bool(stack)
+    # Which entries are in view changes with every scroll, so they come last and leave the other numbers alone.
+    ORDER = sorted(range(len(numbered)), key=lambda i: numbered[i][3])
+    return [numbered[i][:3] for i in ORDER], bool(stack)
 
 def element(numbered, index):
     if index < 1 or index > len(numbered):
@@ -592,10 +650,12 @@ def run_action(node, names):
     return False
 
 def main():
+    global FRAME
     mode, pid, title = sys.argv[1], int(sys.argv[2]), sys.argv[3]
     frame = fast_frame(pid, title) or frame_of(pid, title)
     if frame is None:
         sys.exit('no accessible window for this process; the app may not expose accessibility')
+    FRAME = frame
     set_origin(frame)
     numbered, more = walk(frame)
     if mode == 'read':
@@ -605,7 +665,7 @@ def main():
         visible = set(index for index, (node, depth, line) in enumerate(numbered, 1) if showing(node) and not far(node))
         hidden = len(numbered) - len(visible) if visible else 0
         out, seen, size = [], set(), 0
-        for index, (node, depth, line) in enumerate(numbered, 1):
+        for index, (node, depth, line) in sorted(enumerate(numbered, 1), key=lambda row: ORDER[row[0] - 1]):
             if visible and index not in visible:
                 continue
             if line in seen:
@@ -619,6 +679,8 @@ def main():
             size += len(row) + 1
         if more:
             out.append('... more elements were not read')
+        if CUT:
+            out.append('... entries of a long list that are out of view were not read; scrolling it changes the numbers of its entries')
         if hidden:
             out.append('(' + str(hidden) + ' more controls are hidden, such as the items of closed menus; open the menu, or find them by name)')
         print('\n'.join(out))
@@ -639,6 +701,23 @@ def main():
                 unnamed.append((index, line))
         rows = ['=[' + str(i) + '] ' + l for i, l in same] + ['~[' + str(i) + '] ' + l for i, l in partial]
         print('\n'.join(rows[:limit] + ['?[' + str(i) + '] ' + l for i, l in unnamed]))
+    elif mode == 'text':
+        node, start, end = element(numbered, int(sys.argv[4])), int(sys.argv[5]), int(sys.argv[6])
+        if (role_name(node) or '').lower() == 'password text':
+            sys.exit('element [' + sys.argv[4] + '] holds a password, which is not read')
+        fast = isinstance(node, Node)
+        source = None if fast else node.get_text_iface()
+        if fast:
+            total = BUS.one((node.ref, PROPS, 'Get', ('(ss)', (TEXT, 'CharacterCount'))))
+        else:
+            total = None if source is None else Atspi.Text.get_character_count(source)
+        if total is None:
+            sys.exit('element [' + sys.argv[4] + '] has no text to read in parts')
+        start, end = min(start, total), min(end, total)
+        text = BUS.one((node.ref, TEXT, 'GetText', ('(ii)', (start, end)))) if fast else Atspi.Text.get_text(source, start, end)
+        if text is None:
+            sys.exit('element [' + sys.argv[4] + '] did not give its text; read the window again')
+        print(json.dumps([numbered[int(sys.argv[4]) - 1][2], total, text]))
     elif mode == 'point':
         node = element(numbered, int(sys.argv[4]))
         point = centre(node) or reveal(node)
@@ -727,18 +806,21 @@ def main():
 main()
 `
 
+/** What {@link ATSPI_CONTROLS} is asked to do. */
+export type AtspiMode = 'read' | 'find' | 'point' | 'act' | 'text'
+
 /** The script as it is sent, without its comments: a command line has a limited length. */
 const CONTROLS_CODE = ATSPI_CONTROLS.replace(/^[ \t]*#.*\n/gmu, '').replace(/^[ \t]*"""[^"]*"""\n/gmu, '')
 
 /**
  * Arguments for `python3 -c ATSPI_CONTROLS` in one mode.
- * @param mode - read, find, point or act.
+ * @param mode - read, find, point, act or text.
  * @param pid - process id of the window's app.
  * @param title - the window's title, which picks its frame.
  * @param rest - the mode's own arguments.
  * @returns the arguments after `python3`.
  */
-export function atspiArgs(mode: 'read' | 'find' | 'point' | 'act', pid: number, title: string, ...rest: readonly string[]): string[] {
+export function atspiArgs(mode: AtspiMode, pid: number, title: string, ...rest: readonly string[]): string[] {
   return ['-W', 'ignore', '-c', CONTROLS_CODE, mode, String(pid), title, ...rest]
 }
 

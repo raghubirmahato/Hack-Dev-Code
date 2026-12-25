@@ -255,6 +255,72 @@ describe('same-session goal driving', () => {
     expect(test.ctx.goals.get(test.agent)).toMatchObject({ phase: 'active', activation: 'armed' })
   })
 
+  describe('through a long outage', () => {
+    afterEach(() => { vi.useRealTimers() })
+
+    const limited = (count: number): LlmError[] => Array.from({ length: count }, () => new LlmError('slow down', 'RATE_LIMIT'))
+
+    /** A goal whose waits run on a clock that the test moves. */
+    async function start(script: ScriptEntry[], maxGoalRounds: number) {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+      const test = await harness(script)
+      test.ctx.goals.create(test.agent, { objective: 'work through the night', maxGoalRounds })
+      const goal = () => test.ctx.goals.get(test.agent)
+      /** Move the clock on in steps of ten minutes until something holds. */
+      const until = async (holds: () => boolean): Promise<void> => {
+        for (let step = 0; step < 400 && !holds(); step++) await vi.advanceTimersByTimeAsync(10 * 60_000)
+        expect(holds()).toBe(true)
+      }
+      return { ...test, goal, until }
+    }
+
+    it('goes on after ten rate limits in a row', async () => {
+      const { adapter, goal, until } = await start([...limited(10), textResponse('done')], 11)
+      await until(() => goal()?.phase === 'blocked')
+      expect(goal()).toMatchObject({ roundsStarted: 11, blockedReason: { code: 'round-limit' } })
+      expect(adapter.requests).toHaveLength(11)
+    }, 60_000)
+
+    it('blocks with the reason after about a day, and starts afresh on resume', async () => {
+      const began = Date.now()
+      const { ctx, agent, adapter, goal, until } = await start(limited(120), 256)
+      await until(() => goal()?.phase === 'blocked')
+      const blocked = goal()!
+      expect(blocked).toMatchObject({ activation: 'disarmed', blockedReason: { code: 'provider-unavailable' } })
+      expect(blocked.blockedReason?.message).toContain('slow down')
+      expect(Date.now() - began).toBeGreaterThanOrEqual(24 * 3_600_000)
+      const tries = adapter.requests.length
+      expect(tries).toBeGreaterThan(30)
+      expect(tries).toBeLessThan(60)
+
+      ctx.goals.resume(agent, { id: blocked.id, revision: blocked.revision })
+      await vi.waitFor(() => { expect(adapter.requests).toHaveLength(tries + 1) })
+      await vi.waitFor(() => { expect(agent.status).toBe('idle') })
+      expect(goal()).toMatchObject({ phase: 'active', activation: 'armed' })
+      // The first wait is short again.
+      await vi.advanceTimersByTimeAsync(31_000)
+      await vi.waitFor(() => { expect(adapter.requests).toHaveLength(tries + 2) })
+    }, 60_000)
+
+    it('counts afresh after a turn that ended well', async () => {
+      // Each row lasts over 14 hours: together they are longer than the limit, alone neither is.
+      const { goal, until } = await start([...limited(35), textResponse('progress'), ...limited(35), textResponse('done')], 72)
+      await until(() => goal()?.phase === 'blocked')
+      expect(goal()).toMatchObject({ roundsStarted: 72, blockedReason: { code: 'round-limit' } })
+    }, 60_000)
+
+    it('does not take the time a computer slept for an outage', async () => {
+      const { adapter, agent, goal } = await start(limited(2), 8)
+      await vi.waitFor(() => { expect(adapter.requests).toHaveLength(1) })
+      await vi.waitFor(() => { expect(agent.status).toBe('idle') })
+      vi.setSystemTime(Date.now() + 3 * 24 * 3_600_000)
+      await vi.advanceTimersByTimeAsync(31_000)
+      await vi.waitFor(() => { expect(adapter.requests).toHaveLength(2) })
+      await vi.waitFor(() => { expect(agent.status).toBe('idle') })
+      expect(goal()).toMatchObject({ phase: 'active', activation: 'armed' })
+    })
+  })
+
   it('disarms automatic continuation after a request error', async () => {
     const test = await harness([new Error('provider broke')])
     test.ctx.goals.create(test.agent, { objective: 'stop safely', maxGoalRounds: 8 })

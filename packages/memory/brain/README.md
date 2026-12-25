@@ -98,7 +98,7 @@ The text is fixed for the Session, so it stays in the cached prefix.
 
 #### What the model sees
 
-Behind a person's request that surely fits something studied, stored as a fact or kept as a playbook, one reminder. A passage is shown once per Session. Behind the task a subagent was started with, only the first part, with lessons:
+Behind a request (a person's, the objective of a goal round or the prompt of a scheduled run) that surely fits something studied, stored as a fact or kept as a playbook, one reminder. A passage, fact or lesson is shown once per Session. Behind the task a subagent was started with, only the first part, with lessons:
 
 ##### Recalled knowledge
 

@@ -1,6 +1,7 @@
+import { spawnSync } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { existsSync, statSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -10,6 +11,7 @@ import {
 } from '../src/displays.ts'
 import type { CommandRunner, WindowInfo } from '../src/displays.ts'
 import { parseKeys } from '../src/keys.ts'
+import { TERMINALS, TYPED_TERMINALS } from '../src/wayland.ts'
 
 const XRANDR = [
   'Screen 0: minimum 320 x 200, current 4480 x 1440, maximum 16384 x 16384',
@@ -38,6 +40,36 @@ describe('Linux displays', () => {
       ['import', '-window', 'root', '-crop', '2560x1440+1920+0', '-resize', '1600x1600>', '/tmp/s.png'],
       ['xdotool', 'mousemove', '--sync', '2000', '100', 'click', '--repeat', '2', '1'],
     ])
+  })
+
+  it('captures and reads only the part of a window that is on the screen, and says where that part is', async () => {
+    const calls: string[][] = []
+    const screen = 'HDMI-1 connected primary 1920x1080+0+0 (normal) 527mm x 296mm\n'
+    const words = 'level\n5\t1\t1\t1\t1\t1\t10\t20\t30\t40\t96\tApply\n'
+    const run: CommandRunner = async (file, args) => {
+      calls.push([file, ...args])
+      return file === 'xrandr' ? screen : file === 'tesseract' ? words : ''
+    }
+    const backend = linuxBackend(run, { DISPLAY: ':0' })
+    const left = { x: -200, y: 50, width: 800, height: 600 }
+    expect(await backend.capture('/tmp/s.png', left, 1280)).toEqual({ width: 600, height: 600, scale: 1, x: 0, y: 50 })
+    expect(calls.at(-1)).toEqual(['import', '-window', 'root', '-crop', '600x600+0+50', '/tmp/s.png'])
+    expect(await backend.ocr?.(left)).toMatchObject([{ text: 'Apply', x: 10, y: 70 }])
+    // Over the right edge the picture is scaled from what is in it, not from the whole window.
+    const right = { x: 420, y: 0, width: 1900, height: 1000 }
+    expect(await backend.capture('/tmp/s.png', right, 1280)).toEqual({ width: 1280, height: 853, scale: 1280 / 1500, x: 420, y: 0 })
+    expect(calls.at(-1)).toContain('1500x1000+420+0')
+    await expect(backend.capture('/tmp/s.png', { ...left, x: -900 }, 1280)).rejects.toThrow('the window lies outside the screen')
+    // A window that is all on the screen is captured as before, without listing the displays again.
+    calls.length = 0
+    expect(await backend.capture('/tmp/s.png', { ...left, x: 0 }, 1280)).toEqual({ width: 800, height: 600, scale: 1 })
+    expect(calls.map(([file]) => file)).toEqual(['import'])
+  })
+
+  it('captures the area as asked when the displays cannot be listed', async () => {
+    const run: CommandRunner = async (file) => { if (file === 'xrandr') throw new Error('no xrandr'); return '' }
+    expect(await linuxBackend(run, { DISPLAY: ':0' }).capture('/tmp/s.png', { x: -200, y: 0, width: 800, height: 600 }, 1280))
+      .toEqual({ width: 800, height: 600, scale: 1 })
   })
 
   it('keeps the desktop session from going idle while it sends input, with one inhibitor', async () => {
@@ -269,6 +301,41 @@ describe('Linux drags and paste', () => {
     const noXclip: CommandRunner = async (file, args) => { typed.push([file, ...args]); if (file === 'sh') throw new Error('exit 3'); return '' }
     await linuxBackend(noXclip, { DISPLAY: ':0' }).type('long text', true)
     expect(typed.at(-1)).toEqual(['xdotool', 'type', '--clearmodifiers', '--delay', '12', '--', 'long text'])
+  })
+})
+
+describe('paste keys of terminals', () => {
+  it('knows terminals by their class or program, and those that have no key for the clipboard', () => {
+    for (const name of ['gnome-terminal-server', 'qterminal', 'xfce4-terminal', 'org.kde.konsole', 'kgx', 'kitty', 'foot']) {
+      expect(new RegExp(TERMINALS, 'u').test(name), name).toBe(true)
+      expect(new RegExp(`^(?:${TYPED_TERMINALS})$`, 'u').test(name), name).toBe(false)
+    }
+    expect(new RegExp(TERMINALS, 'u').test('mousepad')).toBe(false)
+    for (const name of ['xterm', 'uxterm', 'urxvt', 'st-256color']) expect(new RegExp(`^(?:${TYPED_TERMINALS})$`, 'u').test(name), name).toBe(true)
+  })
+
+  it.runIf(process.platform === 'linux')('asks the X11 window in front which keys it pastes with', async () => {
+    // Stand-ins for the programs of the script: what xdotool presses and what reaches the clipboard goes to a file.
+    const dir = await mkdtemp(join(tmpdir(), 'paste-'))
+    try {
+      const log = join(dir, 'log')
+      const program = async (name: string, body: string): Promise<void> => { await writeFile(join(dir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 }) }
+      await program('xclip', `case "$*" in *-o*) exit 1;; esac; printf 'clip ' >> ${log}; cat >> ${log}; echo >> ${log}`)
+      await program('xdotool', `if [ "$1" = getactivewindow ]; then echo 5; else echo "$*" >> ${log}; fi`)
+      const paste = async (windowClass: string): Promise<string> => {
+        await writeFile(log, '')
+        await program('xprop', `echo 'WM_CLASS(STRING) = ${windowClass}'`)
+        spawnSync('sh', ['-c', LINUX_PASTE, 'sh', 'text'], { env: { ...process.env, PATH: `${dir}:${process.env['PATH'] ?? ''}` } })
+        return readFile(log, 'utf8')
+      }
+      expect(await paste('"gnome-terminal-server", "Gnome-terminal"')).toBe('clip text\nkey --clearmodifiers ctrl+shift+v\n')
+      expect(await paste('"qterminal", "qterminal"')).toContain('ctrl+shift+v')
+      expect(await paste('"mousepad", "Mousepad"')).toBe('clip text\nkey --clearmodifiers ctrl+v\n')
+      // The clipboard is not touched for a terminal that gets the text typed.
+      expect(await paste('"xterm", "XTerm"')).toBe('')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 })
 

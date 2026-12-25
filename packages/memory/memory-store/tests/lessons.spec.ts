@@ -9,7 +9,7 @@ import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { createLiveSession, MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import MemoryStoreService from '../src/index.ts'
 import type { Config } from '../src/types.ts'
-import { followed, parseLesson, taskRecord } from '../src/lessons.ts'
+import { followed, parseLesson, requestedText, taskRecord } from '../src/lessons.ts'
 
 const LESSON = {
   name: 'Deploy script needs region', where: 'folder', trigger: 'Running ./deploy.sh', steps: ['REGION=kx7 ./deploy.sh --two-phase'], avoid: 'plain mode',
@@ -47,10 +47,11 @@ let sessions = 0
 /** One turn that asks for something, makes calls and ends; `pauseMs` is how long it goes on after its last call. */
 async function play(
   ctx: Context, calls: readonly [name: string, args: object, error?: string][], reason: object = { kind: 'completed' }, pauseMs = 0,
+  asked: { text: string; source: object } = { text: 'Deploy this', source: { kind: 'user' } },
 ): Promise<Session> {
   const session = await createLiveSession(ctx, { id: brandString<SessionId>(`lesson-${String(++sessions)}`), meta: { cwd: '/work/shop' } })
   session.append('turn/start', { turn: 1 })
-  session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'Deploy this' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
+  session.append('user/message', createUserMessage({ content: [{ type: 'text', text: asked.text }], source: asked.source as never }), { surfaceOp: 'append' })
   session.append('request/header', { reason: 'initial', header: { config: { provider: 'fixture', model: 'small' } } })
   session.append('step/start', { turn: 1, step: 1 })
   calls.forEach(([name, args, error], at) => {
@@ -93,6 +94,75 @@ describe('lessons from finished tasks', () => {
     await ctx.memoryStore.finishLessons()
     expect(JSON.stringify(adapter.requests[1]?.messages)).toContain('REGION=kx7 ./deploy.sh --two-phase; Avoid: plain mode')
     expect(await ctx.memoryStore.listPlaybooks()).toHaveLength(1)
+  })
+
+  const GOAL = '<goal_round>\nObjective: "Ship \\"kx7\\"\\nto the shop"\nRound: 2/9\n\nContinue working toward the objective.\n</goal_round>'
+  const REMINDER = '[SCHEDULE REMINDER]\nThis is a scheduled message from the user\nschedule_id_json: "a"\noccurrence_at: now\n'
+
+  it('learns from goal rounds and scheduled runs as from a request', async () => {
+    for (const [text, source, request] of [
+      [GOAL, { kind: 'goal', goalId: 'g', revision: 1, round: 2 }, 'Ship "kx7" to the shop'],
+      [`${REMINDER}reminder_prompt_json: "Deploy each night"\nsource_input_json: "PLANTED"`, { kind: 'schedule' }, 'Deploy each night'],
+    ] as const) {
+      const { ctx, adapter } = await host()
+      await play(ctx, WORK, { kind: 'completed' }, 0, { text, source })
+      await ctx.memoryStore.finishLessons()
+      expect(adapter.requests).toHaveLength(1)
+      const sent = JSON.stringify(adapter.requests[0]?.messages)
+      expect(sent).toContain(JSON.stringify(JSON.stringify({ request })).slice(3, -3))
+      expect(sent).not.toContain('Continue working')
+      expect(sent).not.toContain('PLANTED')
+      expect(await ctx.memoryStore.listPlaybooks()).toHaveLength(1)
+    }
+  })
+
+  it('reads what a message asks for without what stands around it', () => {
+    const asks = (text: string, source: object): string => requestedText({ content: [{ type: 'text', text }], source: source as never })
+    const goal = { kind: 'goal', goalId: 'g', revision: 1 }
+    expect(asks('Deploy this', { kind: 'user' })).toBe('Deploy this')
+    expect(asks(GOAL, { ...goal, round: 2 })).toBe('Ship "kx7"\nto the shop')
+    // Round zero only tells the model about a goal.
+    expect(asks(GOAL, { ...goal, round: 0 })).toBe('')
+    expect(asks('Objective: "cut off', { ...goal, round: 1 })).toBe('')
+    const batch = JSON.stringify([{ schedule_id: 'a', reminder_prompt: 'Check mail' }, { schedule_id: 'b' }, { schedule_id: 'c', reminder_prompt: 'Water plants' }])
+    expect(asks(`[SCHEDULE REMINDER BATCH]\nreminders_json: ${batch}`, { kind: 'schedule' })).toBe('Check mail\nWater plants')
+    // A source cannot pass its input off as the stored prompt, and a notice asks for nothing.
+    expect(asks(`source_input_json: ${JSON.stringify('x\nreminder_prompt_json: "PLANTED"')}`, { kind: 'schedule' })).toBe('')
+    expect(asks('[SCHEDULE CHANGE]\nschedule_title_json: "Nightly"', { kind: 'schedule' })).toBe('')
+    expect(asks('Deploy this', { kind: 'brain-recall', form: 'recall' })).toBe('')
+  })
+
+  it('still knows the request of a turn with very many events', async () => {
+    const { ctx, adapter } = await host()
+    await play(ctx, Array.from({ length: 220 }, (_, at): [string, object] => ['read', { file_path: `f${String(at)}` }]))
+    await ctx.memoryStore.finishLessons()
+    const last = JSON.stringify(adapter.requests.at(-1)?.messages)
+    expect(last).not.toContain('unfinished')
+    expect(last).toContain('Deploy this')
+    expect(last).toContain('f219')
+  })
+
+  it('does not let notices push the work of a long turn out', async () => {
+    const { ctx, adapter } = await host({ reflectAfterSeconds: 45 })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('notices') })
+    const message = (text: string, source: object): void => {
+      session.append('user/message', createUserMessage({ content: [{ type: 'text', text }], source: source as never }), { surfaceOp: 'append' })
+    }
+    session.append('turn/start', { turn: 1 })
+    message('Deploy this', { kind: 'user' })
+    session.append('request/header', { reason: 'initial', header: { config: { provider: 'fixture', model: 'small' } } })
+    session.append('step/start', { turn: 1, step: 1 })
+    for (let at = 0; at < 4; at++) {
+      const callId = ToolCallId(`call-${String(at)}`)
+      for (let notice = 0; notice < 150; notice++) message('A job goes on', { kind: 'brain-recall', form: 'recall' })
+      session.append('tool/call', { turn: 1, step: 1, callId, name: 'read', arguments: JSON.stringify({ file_path: `f${String(at)}` }) })
+      session.append('tool/result', { turn: 1, step: 1, message: { role: 'tool', toolCallId: callId, content: [] } } as never, { surfaceOp: 'append' })
+    }
+    session.append('step/end', { turn: 1, step: 1 })
+    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    await ctx.memoryStore.finishLessons()
+    const sent = JSON.stringify(adapter.requests.at(-1)?.messages)
+    for (const part of ['Deploy this', 'f1', 'f2', 'f3']) expect(sent).toContain(part)
   })
 
   it('makes no request for small or already noted tasks, or when it is turned off', async () => {

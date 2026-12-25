@@ -16,7 +16,10 @@ import { MemoryMediaPool, MemoryStorageBackend } from '../../../storage/storage-
 import { applyBootResume, RECOVERY_NOTE } from '../src/boot-resume.ts'
 
 const contexts: Context[] = []
-afterEach(async () => { for (const ctx of contexts.splice(0)) await ctx.fiber.dispose() })
+afterEach(async () => {
+  vi.useRealTimers()
+  for (const ctx of contexts.splice(0)) await ctx.fiber.dispose()
+})
 
 async function setup() {
   const ctx = new Context()
@@ -34,20 +37,31 @@ async function setup() {
   await ctx.plugin(GoalService)
   await ctx.plugin(AgentLoop, { agents: [] })
   let registry: ReturnType<typeof applyBootResume>
-  await ctx.plugin({ inject: ['storageDomain'], apply: (inner: Context) => { registry = applyBootResume(inner) } })
+  const mount = async () => ctx.plugin({ inject: ['storageDomain'], apply: (inner: Context) => { registry = applyBootResume(inner) } })
+  const plugin = await mount()
+  /** What the next start of the Host does: the module goes, its storage closes, and it is mounted again. */
+  const startAgain = async (): Promise<void> => {
+    await plugin.dispose()
+    await vi.waitFor(() => { expect(facility.get('goal_boot_resume')).toBeUndefined() })
+    await mount()
+  }
   const agent = await ctx.agentLoop.create(brandString<SessionId>(`boot-${String(Math.random())}`), { provider: 'mock', model: 'mock' })
   const recorded = async (): Promise<string[]> => {
     const domain = await registry
     return domain === undefined ? [] : [...domain.table('sessions').entries()].map(([id]) => id)
   }
   /** What a restart leaves: the durable goal, disarmed, and a Session controller that appears late. */
-  const restart = (target: Agent) => {
+  const restart = (target: Agent, failures: readonly string[] = []) => {
     ctx.goals.disarm(target)
-    const resolveAgent = vi.fn(() => Promise.resolve({ agent: target }))
+    const left = [...failures]
+    const resolveAgent = vi.fn(() => {
+      const code = left.shift()
+      return Promise.resolve(code === undefined ? { agent: target } : { error: { code, message: 'not now' } })
+    })
     ctx.provide('sessionController', { resolveAgent } as never)
     return resolveAgent
   }
-  return { ctx, agent, recorded, restart }
+  return { ctx, agent, plugin, recorded, restart, startAgain }
 }
 
 function notes(agent: Agent): string[] {
@@ -69,6 +83,81 @@ describe('goal boot resume', () => {
     expect(notes(agent)).toEqual([RECOVERY_NOTE])
     // It stays recorded while the goal runs, for the next restart.
     expect(await recorded()).toEqual([agent.session.id])
+  })
+
+  /** An on-boot goal that is recorded, before a restart whose timers run on a clock moved by the test. */
+  async function recordedGoal() {
+    const test = await setup()
+    test.ctx.goals.create(test.agent, { objective: 'Migrate the docs', autoResume: 'on-boot' })
+    await vi.waitFor(async () => { expect(await test.recorded()).toEqual([test.agent.session.id]) })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    return test
+  }
+
+  it('tries a Session again that another process still holds', async () => {
+    const { ctx, agent, recorded, restart } = await recordedGoal()
+    const resolveAgent = restart(agent, ['session/writer-held'])
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(resolveAgent).toHaveBeenCalledTimes(1)
+    expect(ctx.goals.get(agent)?.activation).toBe('disarmed')
+    expect(await recorded()).toEqual([agent.session.id])
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(ctx.goals.get(agent)?.activation).toBe('armed')
+    expect(resolveAgent).toHaveBeenCalledTimes(2)
+    expect(notes(agent)).toEqual([RECOVERY_NOTE])
+  })
+
+  it('leaves a Session that never opened to the next start', async () => {
+    const { ctx, agent, recorded, restart, startAgain } = await recordedGoal()
+    const resolveAgent = restart(agent, Array.from({ length: 4 }, () => 'gateway/internal'))
+    for (const wait of [5_000, 30_000, 120_000, 600_000]) await vi.advanceTimersByTimeAsync(wait + 100)
+    expect(resolveAgent).toHaveBeenCalledTimes(4)
+    expect(await recorded()).toEqual([agent.session.id])
+    vi.useRealTimers()
+    await startAgain()
+    await vi.waitFor(() => { expect(ctx.goals.get(agent)?.activation).toBe('armed') })
+    expect(notes(agent)).toEqual([RECOVERY_NOTE])
+  })
+
+  it('forgets a Session that no longer exists or that a subagent owns', async () => {
+    for (const code of ['session/not-found', 'session/agent-busy']) {
+      const { agent, recorded, restart } = await recordedGoal()
+      const resolveAgent = restart(agent, [code])
+      await vi.waitFor(async () => { expect(await recorded()).toEqual([]) })
+      await vi.advanceTimersByTimeAsync(200_000)
+      expect(resolveAgent).toHaveBeenCalledTimes(1)
+      vi.useRealTimers()
+    }
+  })
+
+  it('adds no note when a person resumed the goal before the retry', async () => {
+    const { ctx, agent, recorded, restart } = await recordedGoal()
+    const resolveAgent = restart(agent, ['session/writer-held'])
+    await vi.advanceTimersByTimeAsync(1_000)
+    const goal = ctx.goals.get(agent)!
+    ctx.goals.resume(agent, { id: goal.id, revision: goal.revision })
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(resolveAgent).toHaveBeenCalledTimes(2)
+    expect(notes(agent)).toEqual([])
+    expect(await recorded()).toEqual([agent.session.id])
+  })
+
+  it('does not open a Session again whose goal was paused meanwhile, or after it is unloaded', async () => {
+    const paused = await recordedGoal()
+    const goal = paused.ctx.goals.get(paused.agent)!
+    const first = paused.restart(paused.agent, ['session/writer-held'])
+    await vi.advanceTimersByTimeAsync(1_000)
+    paused.ctx.goals.pause(paused.agent, { id: goal.id, revision: goal.revision })
+    await vi.advanceTimersByTimeAsync(200_000)
+    expect(first).toHaveBeenCalledTimes(1)
+    vi.useRealTimers()
+
+    const unloaded = await recordedGoal()
+    const second = unloaded.restart(unloaded.agent, ['session/writer-held'])
+    await vi.advanceTimersByTimeAsync(1_000)
+    await unloaded.plugin.dispose()
+    await vi.advanceTimersByTimeAsync(200_000)
+    expect(second).toHaveBeenCalledTimes(1)
   })
 
   it('leaves a manual goal for a person, and forgets an on-boot goal once it is paused', async () => {

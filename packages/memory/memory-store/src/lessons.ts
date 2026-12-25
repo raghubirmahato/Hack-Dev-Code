@@ -9,7 +9,7 @@
  * @module @hackdevcode/dsh-memory-store/lessons
  */
 
-import type {} from '@hackdevcode/dsh-llm'
+import type { UserMessage } from '@hackdevcode/dsh-llm'
 import { extractTextContent } from '@hackdevcode/dsh-llm/message'
 import type { SessionEvent } from '@hackdevcode/dsh-session'
 import type { UpsertPlaybookInput } from './types.ts'
@@ -127,6 +127,43 @@ export function recordedOutcomes(events: readonly SessionEvent[]): ReadonlyMap<s
   return outcomes
 }
 
+/** The value a line of a framed message holds as JSON, or undefined when there is no such line or it cannot be read. */
+function framedValue(text: string, label: string): unknown {
+  const line = text.split('\n').find(one => one.startsWith(label))
+  if (line === undefined) return undefined
+  try {
+    return JSON.parse(line.slice(label.length))
+  } catch (_notJson) {
+    // Without a readable value the message says nothing about the task.
+    return undefined
+  }
+}
+
+/**
+ * What a message asks for: a person's words, the objective of an automatic goal round, or the stored prompts of a
+ * scheduled run. The instructions around the last two are left out, and so is what an automation source reported,
+ * which is untrusted.
+ * @param message - a message of the conversation.
+ * @returns the request, empty for every other message and for one that cannot be read.
+ */
+export function requestedText({ content, source }: Pick<UserMessage, 'content' | 'source'>): string {
+  const text = extractTextContent(content, { separator: ' ' })
+  // Goals and schedules declare their kinds in packages that this one does not need otherwise.
+  const kind: string = source.kind
+  if (kind === 'user') return text
+  if (kind === 'goal') {
+    const objective = 'round' in source && typeof source.round === 'number' && source.round > 0 ? framedValue(text, 'Objective: ') : undefined
+    return typeof objective === 'string' ? objective : ''
+  }
+  if (kind !== 'schedule') return ''
+  const prompt = framedValue(text, 'reminder_prompt_json: ')
+  if (typeof prompt === 'string') return prompt
+  const batch = framedValue(text, 'reminders_json: ')
+  return (Array.isArray(batch) ? batch : []).flatMap((item: unknown) =>
+    typeof item === 'object' && item !== null && 'reminder_prompt' in item && typeof item.reminder_prompt === 'string'
+      ? [item.reminder_prompt] : []).join('\n')
+}
+
 /**
  * Put one finished turn into a record. Calls of the memory tools are no work of the task, so they are neither shown nor
  * counted; playbooks that one of them recorded as failed are named.
@@ -139,8 +176,8 @@ export function taskRecord(events: readonly SessionEvent[], minCalls: number): T
   const actions: string[] = []
   let request = '', answer = ''
   for (const event of events) {
-    if (event.type === 'user/message' && event.data.source.kind === 'user') {
-      request = `${request}\n${extractTextContent(event.data.content, { separator: ' ' })}`
+    if (event.type === 'user/message') {
+      request = `${request}\n${requestedText(event.data)}`
     } else if (event.type === 'tool/call') {
       if (event.data.name === 'memory_store' && readArguments(event.data.arguments)?.['kind'] === 'playbook') return undefined
       if (event.data.name.startsWith('memory_')) continue

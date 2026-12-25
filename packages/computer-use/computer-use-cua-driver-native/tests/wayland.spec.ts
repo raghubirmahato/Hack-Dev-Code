@@ -140,6 +140,18 @@ describe('Linux backend in a Wayland session', () => {
     expect(calls).toEqual([['sh', '-c', WAYLAND_PASTE, 'sh', 'long text']])
   })
 
+  it('pastes into a terminal with its own keys, and types where a terminal has none', async () => {
+    const pasteInto = async (app: string): Promise<string[][]> => {
+      const tree = JSON.stringify({ type: 'root', nodes: [{ type: 'con', id: 4, pid: 40, name: 'Front', app_id: app, focused: true }] })
+      const { calls, run } = recorder({ 'has swaymsg': 'yes\n', swaymsg: tree, sh: 'PASTED\n' })
+      await linuxBackend(run, { ...WAYLAND, SWAYSOCK: '/run/sway.sock' }).type('long text', true)
+      return calls.filter(call => call[2] === WAYLAND_PASTE || call[0] === 'ydotool')
+    }
+    expect(await pasteInto('foot')).toEqual([['sh', '-c', WAYLAND_PASTE, 'sh', 'long text', '29:1 42:1 47:1 47:0 42:0 29:0']])
+    expect(await pasteInto('org.xfce.mousepad')).toEqual([['sh', '-c', WAYLAND_PASTE, 'sh', 'long text']])
+    expect(await pasteInto('XTerm')).toEqual([['ydotool', 'type', '--key-delay', '12', '--', 'long text']])
+  })
+
   it('lists and manages Sway windows through swaymsg', async () => {
     const tree = JSON.stringify({ type: 'root', nodes: [{ type: 'con', id: 4, pid: 40, name: 'Terminal', app_id: 'foot', focused: true }] })
     const { calls, run } = recorder({ 'has swaymsg': 'yes\n', swaymsg: tree })

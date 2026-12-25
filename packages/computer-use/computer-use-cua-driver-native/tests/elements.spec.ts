@@ -379,6 +379,16 @@ describe('desktop_element', () => {
     expect(field.actions).toEqual(['act 10 [2] set_value Ada', 'act 10 [2] focus', 'keys ctrl+a', 'type Ada'])
   })
 
+  it('empties a box that takes only typed input with a key, since typing nothing sends none', async () => {
+    const { backend, actions } = fakeDesktop({ act: 'TYPE 10 10' })
+    await mount(backend)
+    const result = await call('desktop_element', { action: 'set_value', index: 2, value: '' })
+    expect(result.text).toContain('and its text was deleted')
+    // Backspace: the delete key would delete the files of a list that got the focus instead.
+    expect(actions.slice(-2)).toEqual(['keys ctrl+a', 'keys backspace'])
+    expect(actions.filter(action => action.startsWith('type'))).toEqual([])
+  })
+
   it('clicks text recognized on screen when a window exposes no matching control', async () => {
     const { backend, actions } = fakeDesktop()
     await mount(backend)
@@ -721,6 +731,47 @@ describe('desktop_fill', () => {
     const missing = await call('desktop_sequence', { steps: [{ action: 'scroll', x: 300, y: 250, direction: 'down', until: 'Zone 99' }] })
     expect(missing.isError).toBe(true)
     expect(missing.text).toContain('at its end now')
+  }, 30_000)
+
+  it('finds an entry the controls leave out of a long list on the screen while scrolling past it', async () => {
+    const { backend } = fakeDesktop()
+    let top = 0
+    const scrolled: number[] = []
+    backend.findElements = async () => ''
+    backend.readText = async () => ['[1] Window "Save As"', '[2] List "Zones" @(300,250)', '[3] Button "OK" @(300,300)',
+      '... entries of a long list that are out of view were not read'].join('\n')
+    backend.ocr = async () => Array.from({ length: 8 }, (_, i) => ({ text: `Zone ${String(top + i)}`, x: 280, y: 215 + i * 10, width: 40, height: 10 }))
+    backend.capture = async (path) => {
+      await writeFile(path, `list at ${String(top)}`)
+      return { width: 10, height: 10, scale: 1 }
+    }
+    backend.scroll = async (_x, _y, notches) => { scrolled.push(notches); top = Math.min(592, Math.max(0, top - notches * 2)) }
+    await mount(backend)
+    const result = await call('desktop_scroll', { x: 300, y: 250, direction: 'down', until: 'Zone 41' })
+    expect(result.text).toContain('until it showed: \\"Zone 41\\" @(300,')
+    expect(result.text).toContain('read from the screen')
+    expect(new Set(scrolled)).toEqual(new Set([-3]))
+  }, 30_000)
+
+  it('does not take the numbers of a shortened list for its rows', async () => {
+    const { backend } = fakeDesktop()
+    let top = 0
+    const scrolled: number[] = []
+    // The list knows the entry but gives it a number that says nothing about its row.
+    backend.findElements = async () => `=[900] ListItem "Zone 41"${top <= 41 && top + 8 > 41 ? ' @(300,250)' : ''}`
+    backend.elementPoint = async () => { throw new Error('off screen') }
+    backend.readText = async () => ['[1] Window "Save As"', '[2] List "Zones" @(300,250)',
+      ...Array.from({ length: 8 }, (_, i) => `[${String(3 + i)}] ListItem "Zone ${String(top + i)}" @(300,${String(220 + i * 10)})`),
+      '... entries of a long list that are out of view were not read'].join('\n')
+    backend.ocr = async () => []
+    backend.capture = async (path) => {
+      await writeFile(path, `list at ${String(top)}`)
+      return { width: 10, height: 10, scale: 1 }
+    }
+    backend.scroll = async (_x, _y, notches) => { scrolled.push(notches); top = Math.min(592, Math.max(0, top - notches * 2)) }
+    await mount(backend)
+    expect((await call('desktop_scroll', { x: 300, y: 250, direction: 'down', until: 'Zone 41' })).text).toContain('[900] ListItem \\"Zone 41\\"')
+    expect(new Set(scrolled)).toEqual(new Set([-3]))
   }, 30_000)
 
   it('brings a slider that ignores its new value there with the arrow keys', async () => {

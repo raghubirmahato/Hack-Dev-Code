@@ -15,6 +15,7 @@ import { execFile } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { TERMINALS } from './wayland.ts'
 
 /** Extension id, which is also its folder name. */
 export const GNOME_EXTENSION_UUID = 'desktop-control@hackdevcode.github.io'
@@ -274,7 +275,7 @@ export default class HackDevDesktop extends Extension {
     await sleep(80);
     const cls = (global.display.focus_window?.get_wm_class() ?? '').toLowerCase();
     // Terminals take ctrl+shift+v; ctrl+v there inserts a control character.
-    const terminal = /terminal|console|ptyxis|konsole|kitty|alacritty|foot|xterm|tilix|terminator/.test(cls);
+    const terminal = /${TERMINALS}|xterm/.test(cls);
     await this.do_keys({chords: [terminal ? ['ctrl', 'shift', 'v'] : ['ctrl', 'v']]});
     await sleep(500);
     if (content !== null) clipboard.set_content(St.ClipboardType.CLIPBOARD, kept, content);

@@ -60,11 +60,14 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true })
 })
 
-/** Run the script with the stand-in bus; resolves with stdout, rejects with stderr like the backend's runner. */
-function python(args: readonly string[]): Promise<string> {
+/**
+ * Run the script with the stand-in bus; resolves with stdout, rejects with stderr like the backend's runner. With
+ * `direct` it reads the tree over the bus itself, many elements at once, as it does on a real desktop.
+ */
+function python(args: readonly string[], direct = false): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile(PYTHON as string, [...args], {
-      env: { ...process.env, PYTHONPATH: [FAKE_GI, process.env['PYTHONPATH'] ?? ''].join(delimiter), FAKE_ATSPI_TREE: treeFile, FAKE_ATSPI_LOG: log, PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1' },
+      env: { ...process.env, PYTHONPATH: [FAKE_GI, process.env['PYTHONPATH'] ?? ''].join(delimiter), FAKE_ATSPI_TREE: treeFile, FAKE_ATSPI_LOG: log, PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1', FAKE_ATSPI_BUS: direct ? '1' : '' },
       timeout: 20_000,
     }, (error, stdout, stderr) => { if (error) reject(new Error(stderr.trim() || error.message)); else resolve(stdout.replace(/\r\n/gu, '\n')) })
   })
@@ -182,6 +185,50 @@ describe.skipIf(PYTHON === undefined)('AT-SPI controls script', () => {
     expect(line).toMatch(/^\[1\] Edit = "a{1000} \.\.\. .*b{900,}THE END" @\(200,150\)$/u)
   })
 
+  it.each([['through Atspi', false], ['over the bus', true]])('reads any part of a long text by its characters, %s', async (_how, direct) => {
+    const shown = ['sensitive', 'showing']
+    const text = `${'a'.repeat(3000)}\nMIDDLE \u{1F600}\n${'b'.repeat(3000)}THE END`
+    writeFileSync(treeFile, JSON.stringify([{ pid: 61, children: [{ name: 'Notes', role: 'frame', states: shown, box: [0, 0, 400, 300], children: [
+      { name: 'Body', role: 'text', text, states: [...shown, 'editable'], box: [0, 0, 400, 300], editable: true },
+      { name: 'Password', role: 'password text', text: 'xxxx', states: [...shown, 'editable'], box: [0, 0, 400, 300], editable: true },
+      { name: 'OK', role: 'push button', states: shown, box: [0, 0, 40, 30] },
+    ] }] }]))
+    const part = async (...rest: string[]): Promise<unknown> => JSON.parse(await python(atspiArgs('text', 61, 'Notes', ...rest), direct))
+    // Line ends stay, and an emoji counts as one character.
+    expect(await part('1', '2999', '3011')).toEqual([expect.stringMatching(/^Edit "Body" = "a{1000} \.\.\. /u), 6017, 'a\nMIDDLE \u{1F600}\nb'])
+    expect(await part('1', '6010', '9999')).toEqual([expect.any(String), 6017, 'THE END'])
+    await expect(part('2', '0', '10')).rejects.toThrow('element [2] holds a password')
+    await expect(part('3', '0', '10')).rejects.toThrow('element [3] has no text to read in parts')
+    expect(calls()).toEqual([])
+  })
+
+  it.each([['through Atspi', false], ['over the bus', true]])('reads the rows in view of a long list wherever it is scrolled, %s', async (_how, direct) => {
+    const shown = ['sensitive', 'showing']
+    // GTK 3 calls every cell showing and places those scrolled away at the lowest number there is.
+    const cells = Array.from({ length: 600 }, (_, i) => ({
+      name: `Cell ${String(i)}`, role: 'table cell', states: shown, box: i >= 480 && i <= 520 ? [0, 100 + (i - 480) * 10, 200, 10] : [-2147483648, -2147483648, 200, 10],
+    }))
+    writeFileSync(treeFile, JSON.stringify([{ pid: 62, children: [{ name: 'Table', role: 'frame', states: shown, box: [0, 0, 800, 600], children: [
+      { name: 'Rows', role: 'table', states: shown, box: [0, 0, 800, 600], selectable: true, children: cells },
+      { name: 'Close', role: 'push button', states: shown, box: [700, 560, 80, 30] },
+    ] }] }]))
+    const out = (await python(atspiArgs('read', 62, 'Table'), direct)).trimEnd().split('\n')
+    expect(out[0]).toBe('  [1] Table "Rows" @(400,300)')
+    // The first 300 cells keep their numbers although they are out of view; those in view get theirs after all others.
+    expect(out[1]).toBe('    [303] ListItem "Cell 480" @(100,105)')
+    expect(out[41]).toBe('    [343] ListItem "Cell 520" @(100,505)')
+    expect(out[42]).toBe('  [302] Button "Close" @(740,575)')
+    expect(out.at(-2)).toMatch(/^\.\.\. entries of a long list that are out of view were not read/u)
+    expect((await python(atspiArgs('find', 62, 'Table', 'cell 500', '', '', '15'), direct)).trim()).toBe('=[323] ListItem "Cell 500" @(100,305)')
+    // The element is reached by its real place in the list, not by its number.
+    await python(atspiArgs('act', 62, 'Table', '323', 'select', ''), direct)
+    expect(calls()).toEqual(['select_child Rows 500'])
+  })
+
+  it('stays short enough for a command line of Windows, where these tests run too', () => {
+    expect(atspiArgs('read', 1, '')[3]?.length).toBeLessThan(32_000)
+  })
+
   it('falls back to a real click at the control when it has no matching action', async () => {
     expect((await python(atspiArgs('act', 42, 'Display Settings', '8', 'invoke', ''))).trim()).toBe('CLICK 640 565')
     expect((await python(atspiArgs('point', 42, 'Display Settings', '8'))).trim()).toBe('640 565')
@@ -237,6 +284,35 @@ describe.skipIf(PYTHON === undefined)('desktop_element on Linux', () => {
     expect(result.isError).toBe(false)
     expect(JSON.stringify(result.content)).toContain('click on [8] at (640, 565) in \\"Display Settings\\"')
     expect(sent).toContain('xdotool mousemove --sync 640 565 click --repeat 1 1')
+  })
+
+  it('says how to read the middle of a long text, reads it in parts, and keeps a key across their border hidden', async () => {
+    const shown = ['sensitive', 'showing']
+    const key = `ghp_${'a1B2'.repeat(9)}`
+    const write = (name: string): void => {
+      writeFileSync(treeFile, JSON.stringify([{ pid: 42, children: [{ name: 'Display Settings', role: 'frame', states: shown, box: [0, 0, 800, 600], children: [
+        { name, role: 'text', text: `${'a '.repeat(3490)}${key} ${'b '.repeat(3000)}`, states: [...shown, 'editable'], box: [0, 0, 400, 300], editable: true },
+        { name: 'Apply', role: 'push button', states: shown, box: [600, 550, 80, 30] },
+      ] }] }]))
+    }
+    write('Notes')
+    const read = JSON.stringify((await call('desktop_window', { action: 'read', title: 'Display Settings' })).content)
+    expect(read).toContain('the text of [1] is shown: desktop_window read with its index and from 1000')
+    const first = await call('desktop_window', { action: 'read', title: 'Display Settings', index: 1, from: 1000 })
+    const text = JSON.stringify(first.content)
+    expect(text).toContain('Characters 1000 to 7000 of 13021 in [1] Edit \\"Notes\\"')
+    expect(text).toContain('a [key hidden]\\n(6021 characters remain: go on with from 7000.)')
+    const second = JSON.stringify((await call('desktop_window', { action: 'read', title: 'Display Settings', index: 1, from: 7000 })).content)
+    expect(second).toContain(':\\n[key hidden] b b')
+    expect(text + second).not.toContain('a1B2')
+    expect(JSON.stringify((await call('desktop_window', { action: 'read', title: 'Display Settings', index: 1, from: 20_000 })).content))
+      .toContain('has 13021 characters, none from 20000 on')
+    // The number went to another control since the read.
+    write('Comments')
+    const moved = await call('desktop_window', { action: 'read', title: 'Display Settings', index: 1 })
+    expect(moved.isError).toBe(true)
+    expect(JSON.stringify(moved.content)).toContain('[1] is another control now')
+    expect((await call('desktop_window', { action: 'read', title: 'Display Settings', from: 10 })).isError).toBe(true)
   })
 
   it('toggles a check box and reads the window as numbered controls', async () => {

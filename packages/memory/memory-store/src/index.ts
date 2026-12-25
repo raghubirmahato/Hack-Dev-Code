@@ -54,7 +54,7 @@ export { buildFts5Query, normalizeBm25Score, normalizedCosineSimilarity, normali
 export { registerMemoryTools } from './tools.ts'
 export { answeredObject, askModel } from './ask.ts'
 export type { ModelQuestion } from './ask.ts'
-export { holdsSecret } from './lessons.ts'
+export { holdsSecret, requestedText } from './lessons.ts'
 export type * from './types.ts'
 
 declare module '@hackdevcode/cordis' {
