@@ -14,7 +14,7 @@ SLIDES, 13.33 x 7.5 inches; x, y, w, h in inches from the top left.
     s.poly([(1, 1), (3, 1), (2, 3)], fill='sky')          # any outline; points in inches
     s.arc(6.6, 6.5, 3.0, 3.4, 180, 360, fill='E53935')    # a band around a centre: inner and outer radius, angles clockwise from the right
     s.rainbow(6.6, 6.8, 4.5)                              # seven bands around a centre, outer radius
-    s.image('photo.jpg', 7, 2, 5, 4)                      # fitted inside, never stretched
+    s.image('photo.jpg', 7, 2, 5, 4)                      # never stretched
     s.table([['City', 'Units'], ['Pokhara', 12]], 1, 2, 6)
     s.chart('bar', ['Jan', 'Feb'], {'Tea': [3, 5]}, 1, 2, 7, 4)            # bar, column, line, pie
     d.save()                                              # prints what is wrong: text that does not fit or is covered, things off the page, missing notes
@@ -44,7 +44,8 @@ CHANGE OR TRANSLATE A .docx OR .pptx AND KEEP ITS LOOK
 NEPALI CALENDAR, 2060 to 2086
     from office_kit import nepali, english
     nepali('2026-12-25'); english(2083, 9, 10)            # (2083, 9, 10, 'in words'), today without a date; datetime.date(2026, 12, 25)
-    b.calendar(2083)       # a sheet to look dates up: date, nepali, year, month, day, month_name, weekday
+    b.calendar(2083)       # a sheet to look dates up
+    b.ledger('Shop', income=['Sales'], costs=['Goods', 'Rent'], lang='ne')   # a daily account book, or 'en'
 
 HOW SURE IS IT (df is a pandas table; well under a second, so write no random tests of your own)
     from office_kit import sure
@@ -365,6 +366,11 @@ _YEARS = ("223321101011 232321110012 132322010102 223222101011 223321101011 2323
 _MONTHS = "\u092c\u0948\u0936\u093e\u0916 \u091c\u0947\u0920 \u0905\u0938\u093e\u0930 \u0938\u093e\u0909\u0928 \u092d\u0926\u094c \u0905\u0938\u094b\u091c \u0915\u093e\u0924\u094d\u0924\u093f\u0915 \u092e\u0902\u0938\u093f\u0930 \u092a\u0941\u0937 \u092e\u093e\u0918 \u092b\u093e\u0917\u0941\u0928 \u091a\u0948\u0924".split()
 _DAYS = "\u0938\u094b\u092e\u092c\u093e\u0930 \u092e\u0919\u094d\u0917\u0932\u092c\u093e\u0930 \u092c\u0941\u0927\u092c\u093e\u0930 \u092c\u093f\u0939\u0940\u092c\u093e\u0930 \u0936\u0941\u0915\u094d\u0930\u092c\u093e\u0930 \u0936\u0928\u093f\u092c\u093e\u0930 \u0906\u0907\u0924\u092c\u093e\u0930".split()
 
+_WORDS = {
+    'ne': dict(daily='\u0926\u0948\u0928\u093f\u0915 \u0939\u093f\u0938\u093e\u092c', months='\u092e\u0939\u093f\u0928\u093e\u0915\u094b \u0938\u093e\u0930\u093e\u0902\u0936', date='\u092e\u093f\u0924\u093f', weekday='\u092c\u093e\u0930', cost='\u091c\u092e\u094d\u092e\u093e \u0916\u0930\u094d\u091a', profit='\u0928\u093e\u092b\u093e', note='\u0915\u0948\u092b\u093f\u092f\u0924', month='\u092e\u0939\u093f\u0928\u093e', income='\u092c\u093f\u0915\u094d\u0930\u0940', total='\u091c\u092e\u094d\u092e\u093e', year='\u092f\u094b \u0935\u0930\u094d\u0937', hint='\u092a\u0939\u0947\u0901\u0932\u094b \u0915\u094b\u0920\u093e\u092e\u093e \u092e\u093e\u0924\u094d\u0930 \u0932\u0947\u0916\u094d\u0928\u0941\u0939\u094b\u0938\u094d\u0964 \u092c\u093e\u0901\u0915\u0940 \u0906\u092b\u0948\u0901 \u0939\u093f\u0938\u093e\u092c \u0939\u0941\u0928\u094d\u091b\u0964 \u0918\u093e\u091f\u093e \u0930\u093e\u0924\u094b\u092e\u093e \u0926\u0947\u0916\u093f\u0928\u094d\u091b\u0964', today='\u0906\u091c'),
+    'en': dict(daily='Daily accounts', months='Months', date='Date', weekday='Day', cost='Costs', profit='Profit', note='Note', month='Month', income='Income', total='Total', year='This year', hint='Write in the yellow cells only. The rest adds itself up. A loss is shown in red.', today='Today'),
+}
+
 
 def nepali(day=None):
     """An English date in the Nepali calendar: (year, month, day, words)."""
@@ -638,7 +644,7 @@ class Book:
 
     def __init__(self, path):
         from openpyxl import Workbook
-        self.path, self.wb, self.spots, self.faults, self.checked = path, Workbook(), {}, [], []
+        self.path, self.wb, self.spots, self.faults, self.checked, self.wide = path, Workbook(), {}, [], [], []
         self.wb.remove(self.wb.active)
 
     def sheet(self, name):
@@ -706,6 +712,109 @@ class Book:
             rows.append([first, words, y, m, d, _MONTHS[m - 1], _DAYS[first.weekday()]])
             first += datetime.timedelta(1)
         return self.data(name, ['date', 'nepali', 'year', 'month', 'day', 'month_name', 'weekday'], rows)
+
+    def ledger(self, title, income, costs, year=None, lang='ne', rows=()):
+        """An account book for every day of a year, with a summary of the months and a chart. income and costs: names of the columns to write in.
+        year: 2083 is a Nepali year, 2027 an English one; without it, the present year of the language. rows: {date: [amounts]} already known."""
+        from openpyxl.chart import BarChart, Reference
+        from openpyxl.formatting.rule import FormulaRule
+        from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+        from openpyxl.utils import get_column_letter as L
+        from openpyxl.worksheet.datavalidation import DataValidation
+        w = _WORDS.get(lang, _WORDS['en'])
+        year = year or (nepali()[0] if lang == 'ne' else datetime.date.today().year)
+        bs = year > 2050
+        first = english(year, 1, 1) if bs else datetime.date(year, 1, 1)
+        after = english(year + 1, 1, 1) if bs and year < 2086 else datetime.date(year + 1, 1, 1) if not bs else first + datetime.timedelta(365)
+        days = [first + datetime.timedelta(i) for i in range((after - first).days)]
+        months = _MONTHS if bs else [datetime.date(year, m, 1).strftime('%B') for m in range(1, 13)]
+        face = font_for(title + w['daily'], 'Segoe UI')
+        ink, soft = '1B1F24', '5F6872'
+        line = Border(*[Side(style='thin', color='D5DAE1')] * 4)
+        paint = lambda c: PatternFill('solid', fgColor=c)
+        put = {}
+
+        def cell(ws, at, value=None, size=11, bold=False, color=ink, fill=None, fmt=None, align=None, box=True):
+            c = ws[at]
+            c.value = value
+            c.font = Font(name=face, size=size, bold=bold, color=color)
+            c.alignment = Alignment(horizontal=align, vertical='center', wrap_text=False)
+            if fill:
+                c.fill = paint(fill)
+            if fmt:
+                c.number_format = fmt
+            if box:
+                c.border = line
+            return c
+
+        names, a, z = [*income, *costs], 4, 4 + len(income) + len(costs) - 1
+        cost, gain, note = L(z + 1), L(z + 2), L(z + 3)
+        inc, out = (L(a), L(a + len(income) - 1)), (L(a + len(income)), L(z))
+        money, top, end = '#,##0;[Red]-#,##0;;@', 5, 4 + len(days)
+        d = self.sheet(w['daily'])
+        cell(d, 'A1', f'{title} \u2013 {w["daily"]} {"".join(chr(0x966 + int(c)) for c in str(year)) if lang == "ne" else year}', 18, True, box=False)
+        cell(d, 'A2', w['hint'], 11, color=soft, box=False)
+        heads = [w['date'], w['weekday'], 'AD' if bs else 'Date', *names, w['cost'], w['profit'], w['note']]
+        for j, h in enumerate(heads, 1):
+            sum_ = f'=SUM({L(j)}{top}:{L(j)}{end})' if a <= j <= z + 2 else w['total'] if j == 1 else None
+            cell(d, f'{L(j)}3', sum_, 12, True, fill='E8EEF9', fmt='#,##0;[Red]-#,##0' if a <= j <= z + 2 else None)
+            cell(d, f'{L(j)}4', h, 11, True, 'FFFFFF', '2E7D4F' if a <= j < a + len(income) else 'B5532A' if a <= j <= z + 1 else '2459C4', align='center')
+        known = {nepali(k)[:3] if bs else str(k)[:10]: v for k, v in dict(rows).items()}
+        for i, day in enumerate(days, top):
+            y, m, n, words = nepali(day) if bs else (day.year, day.month, day.day, f'{day.day} {months[day.month - 1]}')
+            cell(d, f'A{i}', words, bold=n == 1)
+            cell(d, f'B{i}', _DAYS[day.weekday()] if lang == 'ne' else day.strftime('%A'), color=soft)
+            cell(d, f'C{i}', day, color=soft, fmt='yyyy-mm-dd')
+            have = known.get((y, m, n) if bs else str(day)) or []
+            for j in range(a, z + 1):
+                cell(d, f'{L(j)}{i}', have[j - a] if j - a < len(have) else None, fill='FFFBE6', fmt='#,##0')
+            cell(d, f'{cost}{i}', f'=SUM({out[0]}{i}:{out[1]}{i})', fmt=money)
+            cell(d, f'{gain}{i}', f'=SUM({inc[0]}{i}:{inc[1]}{i})-{cost}{i}', bold=True, fmt=money)
+            cell(d, f'{note}{i}', fill='FFFBE6')
+            put.setdefault(m, [i, i])[1] = i
+        d.conditional_formatting.add(f'A{top}:C{end}', FormulaRule(formula=[f'$C{top}=TODAY()'], fill=paint('BFE3CB'), font=Font(bold=True)))
+        only = DataValidation(type='decimal', operator='greaterThanOrEqual', formula1='0', allow_blank=True)
+        only.error, only.errorTitle = '0 1 2 3 ...', w['total']
+        only.add(f'{L(a)}{top}:{L(z)}{end}')
+        d.add_data_validation(only)
+        for j, h in enumerate(heads, 1):
+            d.column_dimensions[L(j)].width = 18 if j == 1 else 13 if j <= 3 else 30 if j == len(heads) else max(12, len(h) + 4)
+        d.row_dimensions[1].height, d.row_dimensions[4].height, d.freeze_panes = 32, 24, f'D{top}'
+        d.print_title_rows = '4:4'
+        if first <= datetime.date.today() < after:   # It opens on the row of today.
+            row = top + (datetime.date.today() - first).days
+            d.sheet_view.pane.topLeftCell = f'D{max(top, row - 4)}'
+            for part in d.sheet_view.selection:
+                part.activeCell = part.sqref = f'{L(a)}{row}'
+        s = self.sheet(w['months'])
+        cell(s, 'A1', f'{title} \u2013 {w["months"]}', 18, True, box=False)
+        for j, h in enumerate([w['month'], w['income'], w['cost'], w['profit']], 1):
+            cell(s, f'{L(j)}3', h, 11, True, 'FFFFFF', ('2459C4', '2E7D4F', 'B5532A', '2459C4')[j - 1], align='center')
+            s.column_dimensions[L(j)].width = 18
+        q = "'" + d.title.replace("'", "''") + "'!"
+        for m in range(1, 13):
+            lo, hi = put[m]
+            cell(s, f'A{m + 3}', months[m - 1])
+            cell(s, f'B{m + 3}', f'=SUM({q}{inc[0]}{lo}:{inc[1]}{hi})', fmt='#,##0')
+            cell(s, f'C{m + 3}', f'=SUM({q}{cost}{lo}:{cost}{hi})', fmt='#,##0')
+            cell(s, f'D{m + 3}', f'=B{m + 3}-C{m + 3}', bold=True, fmt='#,##0;[Red]-#,##0')
+        cell(s, 'A16', w['year'], bold=True, fill='E8EEF9')
+        for k in 'BCD':
+            cell(s, f'{k}16', f'=SUM({k}4:{k}15)', bold=True, fill='E8EEF9', fmt='#,##0;[Red]-#,##0')
+        c = BarChart()
+        c.type, c.gapWidth, c.height, c.width, c.legend.position = 'col', 60, 9, 24, 'b'
+        c.add_data(Reference(s, min_col=2, max_col=3, min_row=3, max_row=15), titles_from_data=True)
+        c.set_categories(Reference(s, min_col=1, min_row=4, max_row=15))
+        for series, color in zip(c.series, ('2E7D4F', 'B5532A')):
+            series.graphicalProperties.solidFill = color
+        c.x_axis.delete = c.y_axis.delete = False
+        c.title = f'{w["income"]}, {w["cost"]}'
+        c.y_axis.number_format = '#,##0'
+        s.add_chart(c, 'F3')
+        self.wide += [d.title, s.title]
+        self.spots[d.title] = end
+        self.checked.append(f'{d.title}: {len(days)} days, write in {L(a)}{top}:{L(z)}{end}; its months add up to row 16 of {s.title}')
+        return dict(sheet=d.title, top=top, end=end)
 
     def _title(self, ws, title):
         from openpyxl.styles import Font
@@ -851,7 +960,7 @@ class Book:
         self.wb._sheets = order
         self.wb.active = self.wb.sheetnames.index(first) if first else 0
         for ws in self.wb.worksheets:
-            ws.page_setup.orientation, ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = ('landscape' if ws.tables else 'portrait'), 1, 0 if ws.tables or self.spots.get(ws.title, 0) > 75 else 1
+            ws.page_setup.orientation, ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = ('landscape' if ws.tables or ws.title in self.wide else 'portrait'), 1, 0 if ws.tables or self.spots.get(ws.title, 0) > 75 else 1
             ws.sheet_properties.pageSetUpPr.fitToPage = True
         self.wb.save(self.path)
         n = sum(str(c.value).startswith('=') for ws in self.wb.worksheets for row in ws.iter_rows() for c in row if c.value is not None)
