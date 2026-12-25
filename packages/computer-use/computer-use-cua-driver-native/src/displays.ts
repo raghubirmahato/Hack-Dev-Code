@@ -3361,9 +3361,9 @@ const SEQUENCE_STEP_SPEC = {
     action: {
       type: 'string',
       required: true,
-      description: 'What to do. Fields in brackets must be in the same step: launch [app] (target opens a file in it), open [target], '
+      description: 'What to do. Fields in brackets must be in the same step: launch [app] (target opens a file in it), open [target, or app], '
         + 'keys [keys], type [text], wait [title or text], read, screenshot, ocr, element [element_action and name or index], fill [fields, submit], '
-        + 'focus, minimize, maximize, restore or close [handle or title], move [x and y], click [x and y], drag [x, y, to_x and to_y], '
+        + 'focus, minimize, maximize, restore or close [handle or title], move [x and y], click [x and y, or name], drag [x, y, to_x and to_y], '
         + 'scroll [x, y and direction], sleep [ms], reserve [handle or title], release.',
     },
     seconds: { type: 'number', description: 'reserve: lease in seconds (default 120).' },
@@ -3381,7 +3381,7 @@ const SEQUENCE_STEP_SPEC = {
     quiet_ms: { type: 'number', description: 'wait with stable: how long it must stay the same.' },
     timeout_ms: { type: 'number', description: 'wait: limit in milliseconds (default 15000); element: how long to wait for the control to appear (default 1500).' },
     element_action: { type: 'string', description: 'element: click, double_click, right_click, invoke, toggle, expand, collapse, select, set_value or focus.' },
-    name: { type: 'string', description: 'element: visible name of the control.' },
+    name: { type: 'string', description: 'element, click: visible name of the control.' },
     role: { type: 'string', description: 'element: control type, such as Button or Edit.' },
     index: { type: 'number', description: 'element: number [n] from an earlier read of the window.' },
     value: { type: 'string', description: 'element set_value: the new value.' },
@@ -4937,6 +4937,16 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     )
   }
 
+  /** When these tools last clicked a control. */
+  let controlClickedAt = 0
+  /** Click a control. GTK drops a click on a menu item that comes within half a second of the click that opened the menu. */
+  async function clickControl(x: number, y: number, pressed: PointerButton, count: number, signal: AbortSignal): Promise<void> {
+    const wait = process.platform === 'linux' ? controlClickedAt + MENU_READY_MS - Date.now() : 0
+    if (wait > 0) await pause(wait, signal)
+    await backend.pointer(x, y, pressed, count, undefined, signal)
+    controlClickedAt = Date.now()
+  }
+
   /**
    * Open the menus that lead to an item of a closed menu.
    * @returns where the item is once it shows, or undefined when it is no such item or does not show.
@@ -4971,7 +4981,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     for (const parent of parents) {
       const point = await shown(parent)
       if (point === undefined) return undefined
-      await backend.pointer(point.x, point.y, 'left', 1, undefined, signal)
+      await clickControl(point.x, point.y, 'left', 1, signal)
       await pause(MENU_SETTLE_MS, signal)
     }
     return shown(name)
@@ -5118,7 +5128,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       await front()
       const point = await intoView(window, index, at, signal)
       await onDisplay(point.x, point.y)
-      const clicked = backend.pointer(point.x, point.y, clicks.button, clicks.count, undefined, signal)
+      const clicked = clickControl(point.x, point.y, clicks.button, clicks.count, signal)
       const covered = await clicked.then(() => false, (error: unknown) => {
         // A window these tools cannot see covers the control (GNOME keeps a native window above it): a plain click is
         // pressed through the control's accessible action instead; anything else fails as it is.
@@ -5152,7 +5162,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     await front()
     const { x, y } = await intoView(window, index, { x: Number(fallback[2]), y: Number(fallback[3]) }, signal)
     if (fallback[1] === 'CLICK') {
-      await backend.pointer(x, y, 'left', 1, undefined, signal)
+      await clickControl(x, y, 'left', 1, signal)
       onAttempt?.({ route: 'click', windowHandle: window.handle })
       return withNote(`[${String(index)}] does not support ${action}, so it was clicked at (${String(x)}, ${String(y)}) instead; check the result.`)
     }
@@ -5308,7 +5318,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     for (const [index, given] of steps.entries()) {
       execution.signal.throwIfAborted()
       // Steps take the single-action tools' names too: `window` is the handle.
-      const step: SequenceStep = given.handle === undefined && given.window !== undefined ? { ...given, handle: given.window } : given
+      const step = plainStep(given.handle === undefined && given.window !== undefined ? { ...given, handle: given.window } : given)
       try {
         let result: string
         if (step.action === 'element') {
@@ -5457,8 +5467,31 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     },
   }), options)
 
+  /** Open a target and wait a moment for the window that shows it, which the next step works on. */
+  async function openStep(target: string, signal: AbortSignal): Promise<string> {
+    const front = async (): Promise<WindowInfo | undefined> => (await backend.windows()).find(window => window.foreground)
+    const before = await front()
+    await backend.open(target)
+    const deadline = Date.now() + STEP_WINDOW_MS
+    while (Date.now() < deadline) {
+      await pause(OPTION_SETTLE_MS, signal)
+      const now = await front()
+      if (now !== undefined && (now.handle !== before?.handle || now.title !== before.title)) return `opened ${target}; now in front: ${describeWindow(now)}`
+    }
+    return `opened ${target}`
+  }
+
+  /** The step without its title when that names no window but a dialog that the window in front draws inside itself. */
+  async function dialogInside(step: SequenceStep, title: string): Promise<SequenceStep> {
+    const front = (await backend.windows()).find(window => window.foreground)
+    if (front === undefined || !(await backend.readText(front.handle).catch(() => '')).toLowerCase().includes(`"${title.toLowerCase()}"`)) return step
+    const { title: _dialog, ...rest } = step
+    return { ...rest, handle: front.handle }
+  }
+
   /** One `desktop_sequence` step, validated like the matching single-action tool. */
-  async function runStep(step: SequenceStep, signal: AbortSignal, owner: string): Promise<string> {
+  async function runStep(given: SequenceStep, signal: AbortSignal, owner: string): Promise<string> {
+    let step = given
     // The step before may just have opened the window that this one names.
     if (step.title !== undefined && step.handle === undefined && step.action !== 'wait' && step.action !== 'release') {
       const wanted = step.title
@@ -5471,7 +5504,16 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
           return !(error instanceof CuaDriverError) || error.code !== 'CUA_DRIVER_NOT_FOUND'
         }
       }
-      while (!await there() && Date.now() < deadline) await pause(OPTION_SETTLE_MS, signal)
+      let found = await there()
+      while (!found && Date.now() < deadline) {
+        await pause(OPTION_SETTLE_MS, signal)
+        found = await there()
+      }
+      if (!found && FRONT_STEPS.has(step.action)) step = await dialogInside(step, wanted)
+    } else if (step.handle === undefined && FRONT_STEPS.has(step.action)) {
+      // A window that is just opening, or one that just closed, leaves none with the focus for a moment.
+      const deadline = Date.now() + STEP_WINDOW_MS
+      while (!(await backend.windows()).some(window => window.foreground) && Date.now() < deadline) await pause(OPTION_SETTLE_MS, signal)
     }
     switch (step.action) {
       case 'reserve': case 'release':
@@ -5504,9 +5546,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       case 'open': {
         const raw = (step.target ?? '').trim()
         if (raw.length === 0) throw new CuaDriverError('open needs target', 'CUA_DRIVER_INVALID_ARGUMENT')
-        const opened = assertSafeOpenTarget(raw)
-        await backend.open(opened)
-        return `opened ${opened}`
+        return openStep(assertSafeOpenTarget(raw), signal)
       }
       case 'keys': {
         const chords = parseKeys(step.keys ?? '')
@@ -5776,6 +5816,11 @@ const STEP_WINDOW_MS = 2500
 
 /** How long a menu gets to open. */
 const MENU_SETTLE_MS = 350
+/** How long after the click that opened it a GTK menu takes a click on one of its items (its own limit is 500 ms). */
+const MENU_READY_MS = 650
+
+/** Steps that work on the window in front when they name none. */
+const FRONT_STEPS: ReadonlySet<string> = new Set(['read', 'screenshot', 'ocr', 'element', 'fill', 'keys', 'type'])
 
 /** How long a list gets to open or close. */
 const OPTION_SETTLE_MS = 250
@@ -5930,6 +5975,21 @@ export interface SequenceStep {
   fields?: { field: string; value: string }[]
   /** fill: the button to press once the fields are right. */
   submit?: string
+}
+
+/**
+ * A step in the words of the action that does it: `open` with an app starts that app, as `desktop_open` does, and a
+ * click on something named rather than placed is a click on that control.
+ * @param step - the step as given.
+ * @returns the step to run.
+ */
+function plainStep(step: SequenceStep): SequenceStep {
+  if (step.action === 'open' && (step.app ?? '').trim() !== '') return { ...step, action: 'launch' }
+  if (step.action === 'click' && step.x === undefined && step.y === undefined && (step.name !== undefined || step.index !== undefined)
+    && (step.modifiers ?? '') === '') {
+    return { ...step, action: 'element', element_action: step.button === 'right' ? 'right_click' : step.count === 2 ? 'double_click' : 'click' }
+  }
+  return step
 }
 
 /** Sequence steps that send input, and so release what they may leave pressed when they fail. */

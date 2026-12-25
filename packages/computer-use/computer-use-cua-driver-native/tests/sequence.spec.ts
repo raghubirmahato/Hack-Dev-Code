@@ -133,6 +133,14 @@ describe('desktop_sequence', () => {
     expect(actions).toEqual(['open ms-settings:display'])
   })
 
+  it('opens an app that an open step names', async () => {
+    const { backend, actions } = fakeDesktop()
+    await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+    const result = await run([{ action: 'open', app: 'Calculator' }])
+    expect(result.isError).toBe(false)
+    expect(actions).toEqual(['launch Calculator'])
+  })
+
   it('launches an app by name, moves its window and waits for text in one call', async () => {
     const { backend, actions } = fakeDesktop()
     backend.readText = async handle => handle === 4 ? 'Text: Display is 12\n' : ''

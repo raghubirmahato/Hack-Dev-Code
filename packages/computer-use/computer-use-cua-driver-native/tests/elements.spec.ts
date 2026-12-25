@@ -614,6 +614,25 @@ describe('desktop_fill', () => {
     expect(result.text).toContain('Filled 3 of 3 fields')
   })
 
+  it('fills a dialog that the window in front draws inside itself', async () => {
+    const { backend, state } = form()
+    const read = backend.readText.bind(backend)
+    backend.readText = async handle => `${await read(handle)}\n[9] Text "Add Custom Shortcut" @(300,80)`
+    await mount(backend)
+    const result = await call('desktop_sequence', { steps: [{ action: 'fill', title: 'Add Custom Shortcut', fields }] })
+    expect(result.isError).toBe(false)
+    expect(state['Item']).toBe('Glue sticks')
+  })
+
+  it('takes a click on a name as a click on that control', async () => {
+    const { backend, actions } = fakeDesktop({ find: '[8] Button "Save" @(700,560)' })
+    await mount(backend)
+    const result = await call('desktop_sequence', { steps: [{ action: 'click', name: 'Save' }] })
+    expect(result.isError).toBe(false)
+    expect(result.text).toContain('click on [8]')
+    expect(actions.some(action => action.startsWith('pointer'))).toBe(true)
+  })
+
   it('stops a sequence at a form that is not filled', async () => {
     const { backend, actions } = form({ deaf: '[3]' })
     await mount(backend)
