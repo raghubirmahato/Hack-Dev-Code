@@ -255,11 +255,8 @@ describe('same-session goal driving', () => {
     expect(test.ctx.goals.get(test.agent)).toMatchObject({ phase: 'active', activation: 'armed' })
   })
 
-  it.each([
-    ['request error', new Error('provider broke')],
-    ['max tokens', maxTokensResponse('unfinished')],
-  ] as const)('disarms automatic continuation after a %s', async (_label, response) => {
-    const test = await harness([response])
+  it('disarms automatic continuation after a request error', async () => {
+    const test = await harness([new Error('provider broke')])
     test.ctx.goals.create(test.agent, { objective: 'stop safely', maxGoalRounds: 8 })
 
     const goal = await waitForGoal(test.ctx, test.agent, current =>
@@ -267,6 +264,43 @@ describe('same-session goal driving', () => {
 
     expect(goal).toMatchObject({ roundsStarted: 1, activation: 'disarmed' })
     expect(test.adapter.requests).toHaveLength(1)
+  })
+
+  it('continues after a round cut off at the output limit and asks for smaller pieces once', async () => {
+    const test = await harness([maxTokensResponse('unfinished'), textResponse('part one'), textResponse('part two')])
+    test.ctx.goals.create(test.agent, { objective: 'write a large file', maxGoalRounds: 3 })
+
+    const goal = await waitForGoal(test.ctx, test.agent, current => current?.phase === 'blocked')
+
+    expect(goal).toMatchObject({ roundsStarted: 3, blockedReason: { code: 'round-limit' } })
+    const advice = test.adapter.requests.map(request => requestText(request).split('cut off at the output limit').length - 1)
+    expect(advice).toEqual([0, 1, 1])
+  })
+
+  it('blocks after three output-limit rounds in a row and starts afresh on resume', async () => {
+    const cutOff = maxTokensResponse('unfinished')
+    const test = await harness([cutOff, cutOff, cutOff, cutOff, textResponse('done')])
+    test.ctx.goals.create(test.agent, { objective: 'write a large file', maxGoalRounds: 5 })
+
+    const blocked = await waitForGoal(test.ctx, test.agent, goal => goal?.phase === 'blocked')
+
+    expect(blocked).toMatchObject({ roundsStarted: 3, activation: 'disarmed', blockedReason: { code: 'output-limit' } })
+    expect(test.adapter.requests).toHaveLength(3)
+
+    test.ctx.goals.resume(test.agent, { id: blocked!.id, revision: blocked!.revision })
+    const ended = await waitForGoal(test.ctx, test.agent, goal => goal?.phase === 'blocked' && goal.roundsStarted === 5)
+    expect(ended?.blockedReason?.code).toBe('round-limit')
+    expect(test.adapter.requests).toHaveLength(5)
+  })
+
+  it('does not block when a completed round separates the output-limit rounds', async () => {
+    const cutOff = maxTokensResponse('unfinished')
+    const test = await harness([cutOff, textResponse('progress'), cutOff, cutOff])
+    test.ctx.goals.create(test.agent, { objective: 'write a large file', maxGoalRounds: 4 })
+
+    const goal = await waitForGoal(test.ctx, test.agent, current => current?.phase === 'blocked')
+
+    expect(goal).toMatchObject({ roundsStarted: 4, blockedReason: { code: 'round-limit' } })
   })
 
   it('maps a downstream step rejection to blocked without entering the round', async () => {

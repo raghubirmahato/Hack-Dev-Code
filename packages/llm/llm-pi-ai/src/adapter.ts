@@ -618,12 +618,16 @@ export class PiAiAdapter extends LlmAdapter {
         const routeSessionId = routingSessionId(options.provider, options.sessionId)
         const sent = adoptForeignGeminiHistory(context, model)
         const key = apiKey
+        // A summary asks for a fixed output size, and a provider can refuse more than its model may produce.
+        const maxTokens = options.maxTokens !== undefined && (options.purpose as string | undefined) === 'compaction'
+          ? Math.min(options.maxTokens, model.maxTokens)
+          : options.maxTokens
         const send = (body: typeof sent, act: boolean, signal: AbortSignal) => snapshot.models.streamSimple(wire, body, {
           ...profileOptions(profile, act ? 'off' : reasoning, key),
           ...act ? { onPayload: withoutThinking } : {},
           onResponse: (response) => { lastResponse = response },
           ...options.temperature === undefined ? {} : { temperature: options.temperature },
-          ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },
+          ...maxTokens === undefined ? {} : { maxTokens },
           ...routeSessionId === undefined ? {} : { sessionId: routeSessionId },
           signal,
           // Profile headers are deployment-owned; attribution names are

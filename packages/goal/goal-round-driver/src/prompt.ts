@@ -7,9 +7,10 @@ import type { GoalView } from '@hackdevcode/dsh-goal'
  * Render the complete goal-round instruction retained in session history.
  * @param goal - exact active goal revision being admitted.
  * @param round - next positive round number.
+ * @param cutOff - whether the previous turn ended at the output limit, which adds one line of advice.
  * @returns a fresh one-block prompt for `Agent.followup()`.
  */
-export function renderGoalRoundPrompt(goal: GoalView, round: number): ContentBlock[] {
+export function renderGoalRoundPrompt(goal: GoalView, round: number, cutOff = false): ContentBlock[] {
   return [{
     type: 'text',
     text: '<goal_round>\n'
@@ -21,6 +22,7 @@ export function renderGoalRoundPrompt(goal: GoalView, round: number): ContentBlo
       + 'claiming completion, gather evidence that the whole objective is achieved, read the current '
       + 'goal, and mark it complete. If work remains, leave the goal active for the next round. Follow '
       + 'the configured goal-tool policy before reporting a blocker.\n'
+      + (cutOff ? 'Your last reply was cut off at the output limit: write in smaller pieces, such as one part of a file at a time.\n' : '')
       + '</goal_round>',
   }]
 }

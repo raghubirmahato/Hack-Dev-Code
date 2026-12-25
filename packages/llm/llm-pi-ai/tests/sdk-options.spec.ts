@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { StreamChunk } from '@hackdevcode/dsh-llm'
+import type { GenerateOptions, StreamChunk } from '@hackdevcode/dsh-llm'
 
 const streamSimple = vi.hoisted(() => vi.fn())
 
@@ -24,7 +24,11 @@ function gatewayAdapter(): PiAiAdapter {
       'local-gateway': {
         api: 'openai-completions',
         baseURL: 'http://127.0.0.1:9/v1',
-        models: [{ id: 'local-model', contextWindow: 8192, maxTokens: 1024 }],
+        models: [
+          { id: 'local-model', contextWindow: 8192, maxTokens: 1024 },
+          { id: 'small-output', contextWindow: 200_000, maxTokens: 8192 },
+          { id: 'large-output', contextWindow: 400_000, maxTokens: 128_000 },
+        ],
       },
     }),
     resolveApiKey: () => Promise.resolve('test-key'),
@@ -32,15 +36,32 @@ function gatewayAdapter(): PiAiAdapter {
   })
 }
 
-async function drain(adapter: PiAiAdapter): Promise<StreamChunk[]> {
+async function drain(adapter: PiAiAdapter, options: Partial<GenerateOptions> = {}): Promise<StreamChunk[]> {
   const chunks: StreamChunk[] = []
   for await (const chunk of adapter.stream({
     provider: 'local-gateway',
     model: 'local-model',
     messages: [],
+    ...options,
   })) chunks.push(chunk)
   return chunks
 }
+
+describe('pi-ai output cap', () => {
+  it.each([
+    ['caps a summary at the output limit of a small model', 'small-output', 'compaction', 8192],
+    ['keeps a summary size the model can produce', 'large-output', 'compaction', 65_536],
+    ['leaves an ordinary request unchanged', 'small-output', undefined, 65_536],
+  ])('%s', async (_label, model, purpose, sent) => {
+    streamSimple.mockImplementation(() => { throw new Error('mock SDK boundary') })
+
+    await drain(gatewayAdapter(), {
+      model, maxTokens: 65_536, ...purpose === undefined ? {} : { purpose: purpose as never },
+    })
+
+    expect(streamSimple.mock.calls[0]?.[2]).toMatchObject({ maxTokens: sent })
+  })
+})
 
 describe('pi-ai SDK retry boundary', () => {
   it('pins one SDK attempt even when the installed provider currently defaults to zero retries', async () => {

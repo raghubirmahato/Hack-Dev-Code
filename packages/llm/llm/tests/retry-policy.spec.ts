@@ -18,6 +18,7 @@ describe('provider retry policy', () => {
       mode: 'normal',
       maxRetries: 5,
       networkRetries: 40,
+      outageRetries: 15,
       retryableCodes: ['EMPTY_RESPONSE', 'INVALID_TOOL_ARGUMENTS', 'MALFORMED_RESPONSE', 'RATE_LIMIT', 'STREAM_CLOSED', 'SERVER', 'TIMEOUT', 'TRANSPORT'],
       initialDelayMs: 500,
       maxDelayMs: 60_000,
@@ -48,6 +49,7 @@ describe('provider retry policy', () => {
       mode: 'normal',
       maxRetries: 4,
       networkRetries: 40,
+      outageRetries: 4,
       retryableCodes: ['BUSY'],
       initialDelayMs: 25,
       maxDelayMs: 100,
@@ -153,5 +155,18 @@ describe('network retry budget', () => {
     if (short.mode !== 'normal') throw new Error('expected normal policy')
     expect(retryBudget(short, 'TRANSPORT')).toBe(6)
     expect(() => resolveRetryPolicy({ mode: 'normal', networkRetries: -1 }, 'p')).toThrow('networkRetries')
+  })
+
+  it('waits out a provider outage longer unless maxRetries is configured', () => {
+    const budgets = (config: RetryPolicyConfig | undefined): number[] => {
+      const policy = resolveRetryPolicy(config, 'provider.retryPolicy')
+      if (policy.mode !== 'normal') throw new Error('expected normal policy')
+      return ['SERVER', 'TIMEOUT', 'RATE_LIMIT'].map(code => retryBudget(policy, code))
+    }
+    expect(budgets(undefined)).toEqual([15, 5, 5])
+    // A policy that passed the config schema without a retry count still counts as unconfigured.
+    expect(budgets(RetryPolicySchema({ mode: 'normal' }))).toEqual([15, 5, 5])
+    expect(budgets(RetryPolicySchema({ mode: 'normal', maxRetries: 5 }))).toEqual([5, 5, 5])
+    expect(budgets({ mode: 'normal', maxRetries: 0 })).toEqual([0, 0, 0])
   })
 })

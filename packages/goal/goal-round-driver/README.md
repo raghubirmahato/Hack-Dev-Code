@@ -48,7 +48,7 @@ With an exact live agent idle, an active armed goal, and remaining capacity, the
 
 ### When continuation stops
 
-A round starts only at whole-agent idle and, when the subagent service is loaded, only after the agent's progressing descendants settle; completion, pause, and blocking suppress continuation; a host-initiated pause also aborts the turn already running, while a model-initiated pause inside its own turn finishes normally. An edit only invalidates an in-flight round through the revision fence, and the driver continues the new revision. A passing error does not stop the goal: a provider outage or a rate limit without a reset time, or a busy or unreachable disk or network (`EBUSY`, `ETIMEDOUT`, `ECONNRESET` and similar), keeps it armed and resumes it after 30 seconds, doubling up to 10 minutes, for up to 6 errors in a row; a turn that ends without an error resets the count, and a rate limit or quota failure with a reset time sleeps until that time. The driver also stops on its own when a turn ends on max tokens, a durability write fails, the agent is cancelled, the plugin unloads, or the round cap is exhausted — at the cap it records a blocker with the stable code `round-limit`. Cancellation never auto-restarts a round: a goal whose round was under way is paused at the next idle point, and a cancellation unrelated to a goal attempt only disarms continuation. Agent disposal, such as a graceful process shutdown or a reload of the plugin that owns the Agent, aborts the round with the `disposed` cause and only disarms continuation, so the goal stays active, as on plugin unload; user, parent, and hook cancellations still pause it. A round prompt still queued when the agent reaches idle is removed from the inbox, so later human input does not wait behind it; when the cancelled turn belonged to other work, continuation is disarmed rather than paused.
+A round starts only at whole-agent idle and, when the subagent service is loaded, only after the agent's progressing descendants settle; completion, pause, and blocking suppress continuation; a host-initiated pause also aborts the turn already running, while a model-initiated pause inside its own turn finishes normally. An edit only invalidates an in-flight round through the revision fence, and the driver continues the new revision. A passing error does not stop the goal: a provider outage or a rate limit without a reset time, or a busy or unreachable disk or network (`EBUSY`, `ETIMEDOUT`, `ECONNRESET` and similar), keeps it armed and resumes it after 30 seconds, doubling up to 10 minutes, for up to 6 errors in a row; a turn that ends without an error resets the count, and a rate limit or quota failure with a reset time sleeps until that time. A turn cut off at the output limit does not stop the goal either: the next round's prompt adds a line asking for smaller pieces, and only three such turns in a row block the goal with the code `output-limit`; a completed turn resets the count. The driver also stops on its own when a durability write fails, the agent is cancelled, the plugin unloads, or the round cap is exhausted — at the cap it records a blocker with the stable code `round-limit`. Cancellation never auto-restarts a round: a goal whose round was under way is paused at the next idle point, and a cancellation unrelated to a goal attempt only disarms continuation. Agent disposal, such as a graceful process shutdown or a reload of the plugin that owns the Agent, aborts the round with the `disposed` cause and only disarms continuation, so the goal stays active, as on plugin unload; user, parent, and hook cancellations still pause it. A round prompt still queued when the agent reaches idle is removed from the inbox, so later human input does not wait behind it; when the cancelled turn belonged to other work, continuation is disarmed rather than paused.
 
 ### Budgets
 
@@ -85,7 +85,7 @@ This section explains how the driver schedules rounds without races; the observa
 
 ### The round prompt
 
-The retained prompt is one text block: the JSON-quoted objective and `round/maxGoalRounds` on the first lines, then the working instructions.
+The retained prompt is one text block: the JSON-quoted objective and `round/maxGoalRounds` on the first lines, then the working instructions, and after a turn cut off at the output limit one line asking for smaller pieces.
 
 </details>
 
@@ -112,7 +112,7 @@ Each admitted round is one retained user-role `<goal_round>` block naming the fu
 
 #### Token effect
 
-One fixed instruction block plus the objective is added per admitted round. Later requests resend retained rounds until compaction shadows them; no fresh agent or copied conversation prefix is created.
+One fixed instruction block plus the objective is added per admitted round, and about 25 tokens more after a turn cut off at the output limit. Later requests resend retained rounds until compaction shadows them; no fresh agent or copied conversation prefix is created.
 
 #### KV Cache effect
 

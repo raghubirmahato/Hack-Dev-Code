@@ -53,7 +53,12 @@ interface DriverState {
   transientFailures: number
   /** Whether the current turn ended in an error, so its idle does not reset {@link transientFailures}. */
   erroredTurn: boolean
+  /** Turns in a row that ended at the output limit; a completed turn or a goal that cannot be driven resets it. */
+  outputLimitTurns: number
 }
+
+/** Turns in a row cut off at the output limit after which the goal is blocked. */
+const OUTPUT_LIMIT_TURNS = 3
 
 /** First wait after a passing error, doubled after each further one. */
 const TRANSIENT_RETRY_INITIAL_MS = 30_000
@@ -147,6 +152,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       quotaSleepUntil: undefined,
       transientFailures: 0,
       erroredTurn: false,
+      outputLimitTurns: 0,
     }
     states.set(agent, state)
     return state
@@ -260,7 +266,10 @@ export function apply(ctx: Context, config: Config = {}): void {
     }
 
     const goal = currentGoal(state)
-    if (!drivable(goal)) return
+    if (!drivable(goal)) {
+      state.outputLimitTurns = 0
+      return
+    }
     // A round started while descendants progress would only wait for them.
     // Every goal mutation requests a checkpoint, so passing the recheck
     // proves this goal view is still current.
@@ -276,6 +285,16 @@ export function apply(ctx: Context, config: Config = {}): void {
       })
       return
     }
+    if (state.outputLimitTurns >= OUTPUT_LIMIT_TURNS) {
+      // A manual resume starts with a fresh count.
+      state.outputLimitTurns = 0
+      ctx.goals.block(agent, goalRef(goal), {
+        code: 'output-limit',
+        message: `${OUTPUT_LIMIT_TURNS} turns in a row were cut off at the model's output limit. `
+          + 'Raise the output limit, choose another model, or split the goal, then resume it.',
+      })
+      return
+    }
     // The usage read awaits, so the checkpoint is rechecked before acting on this goal view.
     const overrun = await budgetOverrun(ctx, goal, Date.now())
     if (!readyAfterCheckpoint(state)) return
@@ -285,7 +304,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     }
 
     const round = goal.roundsStarted + 1
-    const content = renderGoalRoundPrompt(goal, round)
+    const content = renderGoalRoundPrompt(goal, round, state.outputLimitTurns > 0)
     const message = createUserMessage({
       content,
       source: { kind: 'goal', goalId: goal.id, revision: goal.revision, round },
@@ -397,6 +416,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       state.attempt = undefined
       state.competingQueued = false
       state.needsCheckpoint = false
+      state.outputLimitTurns = 0
     })
     ctx.on('agent/status', ({ agent, status }) => {
       const state = stateFor(agent)
@@ -477,9 +497,11 @@ export function apply(ctx: Context, config: Config = {}): void {
           return
         case 'turn/end':
           if (event.data.reason.kind === 'max-tokens') {
-            disarm(state)
+            // The next drive acts on the count: blocking appends an event, which must not happen inside this listener.
+            state.outputLimitTurns += 1
             return
           }
+          if (event.data.reason.kind === 'completed') state.outputLimitTurns = 0
           if (event.data.reason.kind !== 'aborted') return
           const abortReason = event.data.reason.reason
           // Agent disposal aborts the round without a pause decision, so continuation

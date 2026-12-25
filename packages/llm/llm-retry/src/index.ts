@@ -11,7 +11,7 @@ import z from '@hackdevcode/schemastery'
 import { z as zod } from 'zod'
 import type { Agent, RequestErrorAction } from '@hackdevcode/dsh-agent'
 import type { LlmFailure, ResolvedRetryPolicy } from '@hackdevcode/dsh-llm'
-import { retryBudget } from '@hackdevcode/dsh-llm'
+import { retryBudget, retryFailureClass } from '@hackdevcode/dsh-llm'
 import type {} from '@hackdevcode/dsh-session-projection'
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { RetryId } from './brand.ts'
@@ -71,17 +71,21 @@ function localDelay(config: ResolvedRetryPolicy, retry: number, random: () => nu
   return Math.min(exponential * jitter, config.maxDelayMs)
 }
 
-function retryPolicyKey(policy: ResolvedRetryPolicy): string {
+/** Identify a policy, and in normal mode the failure class, whose retries are counted together. */
+function retryPolicyKey(policy: ResolvedRetryPolicy, code: string): string {
   return policy.mode === 'always'
     ? JSON.stringify([policy.mode, policy.initialDelayMs, policy.maxDelayMs, policy.jitterRatio])
     : JSON.stringify([
       policy.mode,
       policy.maxRetries,
       policy.networkRetries,
+      policy.outageRetries,
       [...policy.retryableCodes].sort(),
       policy.initialDelayMs,
       policy.maxDelayMs,
       policy.jitterRatio,
+      // Each budget counts its own failures, so a dropped connection does not use up the retries of a later outage.
+      retryFailureClass(code),
     ])
 }
 
@@ -225,7 +229,7 @@ export async function apply(ctx: Context, config: Config = {}, internals: RetryI
       return next()
     }
 
-    const policyKey = retryPolicyKey(policy)
+    const policyKey = retryPolicyKey(policy, failure.code)
     const retryState = llmRetryProjectionHandle.stateOf(agent.session)
     const previous = retryState[retryStateKey(provider, policyKey)]
     const previousRetry = previous?.retry ?? 0

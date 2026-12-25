@@ -18,6 +18,8 @@ const DEFAULT_MAX_RETRIES = 5
 const DEFAULT_NETWORK_RETRIES = 40
 /** Failure codes that mean the connection itself failed, which {@link retryBudget} gives the longer network budget. */
 export const NETWORK_FAILURE_CODES: readonly string[] = Object.freeze(['TRANSPORT', 'STREAM_CLOSED'])
+// A provider outage often lasts minutes: with the same delay cap, 15 retries cover about nine of them.
+const DEFAULT_OUTAGE_RETRIES = 15
 const DEFAULT_INITIAL_DELAY_MS = 500
 // Free tiers (Gemini, OpenRouter, Groq) often ask for 20 to 60 s after a rate limit; a shorter cap gave up at once.
 const DEFAULT_MAX_DELAY_MS = 60_000
@@ -49,7 +51,10 @@ export interface BackoffConfig {
 export interface NormalRetryPolicyConfig {
   /** Retry only configured transient failure codes. */
   mode: 'normal'
-  /** Maximum eligible retries after the first request (default 5). */
+  /**
+   * Maximum eligible retries after the first request (default 5). A configured value also bounds the retries of a
+   * provider outage (`SERVER`), which otherwise get 15.
+   */
   maxRetries?: number
   /**
    * Retries for a failed connection (`TRANSPORT`, `STREAM_CLOSED`), so a task waits out a network outage and
@@ -85,6 +90,8 @@ export interface ResolvedNormalRetryPolicy extends ResolvedRetryBackoff {
   readonly mode: 'normal'
   readonly maxRetries: number
   readonly networkRetries: number
+  /** Retries for a provider outage (`SERVER`): the configured `maxRetries`, or a longer default without one. */
+  readonly outageRetries: number
   readonly retryableCodes: readonly string[]
 }
 
@@ -106,7 +113,8 @@ const backoffSchema: z<BackoffConfig> = z.object({
 
 const normalPolicySchema: z<NormalRetryPolicyConfig> = z.object({
   mode: z.const('normal').required(),
-  maxRetries: z.number().step(1).min(0).max(Number.MAX_SAFE_INTEGER).default(DEFAULT_MAX_RETRIES),
+  // No schema default: the resolver has to tell a configured count, which also bounds outage retries, from none.
+  maxRetries: z.number().step(1).min(0).max(Number.MAX_SAFE_INTEGER),
   networkRetries: z.number().step(1).min(0).max(Number.MAX_SAFE_INTEGER).default(DEFAULT_NETWORK_RETRIES),
   // The constant branches publish the built-in choices to settings forms; the
   // string branch admits codes that other providers raise.
@@ -179,6 +187,7 @@ export function resolveRetryPolicy(
       mode: 'normal',
       maxRetries: DEFAULT_MAX_RETRIES,
       networkRetries: DEFAULT_NETWORK_RETRIES,
+      outageRetries: DEFAULT_OUTAGE_RETRIES,
       retryableCodes: DEFAULT_RETRYABLE_CODES,
       ...resolveBackoff(undefined, `${path}.backoff`),
     })
@@ -211,6 +220,7 @@ export function resolveRetryPolicy(
         mode: 'normal',
         maxRetries,
         networkRetries,
+        outageRetries: config.maxRetries ?? DEFAULT_OUTAGE_RETRIES,
         retryableCodes: Object.freeze([...retryableCodes]),
         ...resolveBackoff(config.backoff, `${path}.backoff`),
       })
@@ -226,13 +236,30 @@ export function resolveRetryPolicy(
   }
 }
 
+/** The retry budget a failure draws on, counted separately from the others. */
+export type RetryFailureClass = 'network' | 'outage' | 'other'
+
 /**
- * How many retries a normal policy allows for one failure: the network budget for a failed connection, the general
- * one otherwise.
+ * Classify a failure by the retry budget it draws on.
+ * @param code - the failure code.
+ * @returns `network` for a failed connection, `outage` for a provider server error, `other` for the rest.
+ */
+export function retryFailureClass(code: string): RetryFailureClass {
+  if (NETWORK_FAILURE_CODES.includes(code)) return 'network'
+  return code === 'SERVER' ? 'outage' : 'other'
+}
+
+/**
+ * How many retries a normal policy allows for one failure: the network budget for a failed connection, the outage
+ * budget for a provider server error, the general one otherwise.
  * @param policy - the resolved normal policy.
  * @param code - the failure code.
  * @returns the retry budget.
  */
 export function retryBudget(policy: ResolvedNormalRetryPolicy, code: string): number {
-  return NETWORK_FAILURE_CODES.includes(code) ? Math.max(policy.maxRetries, policy.networkRetries) : policy.maxRetries
+  switch (retryFailureClass(code)) {
+    case 'network': return Math.max(policy.maxRetries, policy.networkRetries)
+    case 'outage': return policy.outageRetries
+    case 'other': return policy.maxRetries
+  }
 }

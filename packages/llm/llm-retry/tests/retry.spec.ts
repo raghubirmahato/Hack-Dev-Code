@@ -7,6 +7,7 @@ import LlmRuntime, { createUserMessage, type ToolCallId, EMPTY_RESPONSE_CODE, Ll
 import type {
   AlwaysRetryPolicyConfig,
   BackoffConfig,
+  BuiltinLlmFailureCode,
   GenerateOptions,
   NormalRetryPolicyConfig,
   ResolvedRetryPolicy,
@@ -232,7 +233,7 @@ describe('provider-routed retry policy', () => {
       step: 1,
       provider: 'mock',
       mode: 'normal',
-      policyKey: '["normal",2,40,["RATE_LIMIT","SERVER"],500,60000,0]',
+      policyKey: '["normal",2,40,2,["RATE_LIMIT","SERVER"],500,60000,0,"other"]',
       retry: 1,
       maxRetries: 2,
       delayMs: 500,
@@ -374,6 +375,63 @@ describe('provider-routed retry policy', () => {
       type: 'turn/end',
       data: { reason: { kind: 'error', error: { message: 'busy three', code: 'SERVER' } } },
     })
+  })
+
+  it.each<[string, readonly BuiltinLlmFailureCode[], NormalRetryPolicyConfig]>([
+    ['eight server errors under the default budget', new Array<BuiltinLlmFailureCode>(8).fill('SERVER'), { mode: 'normal' }],
+    ['a server error after six lost connections', [...new Array<BuiltinLlmFailureCode>(6).fill('TRANSPORT'), 'SERVER'], { mode: 'normal' }],
+    ['each failure class within its own budget', ['SERVER', 'RATE_LIMIT', 'SERVER', 'RATE_LIMIT'], normalConfig()],
+  ])('finishes the turn after %s', async (_label, codes, policy) => {
+    vi.useFakeTimers()
+    const adapter = new ScriptedAdapter([
+      ...codes.map(code => new LlmError('unavailable', code)),
+      textResponse('recovered'),
+    ])
+    ;({ ctx: context } = await harness(adapter, { mock: policy }, undefined, { random: () => 0.5 }))
+    const agent = await context.agentLoop.create(brandString<SessionId>('retry-outage'), { provider: 'mock', model: 'mock' })
+    const idle = waitForIdle(context, agent)
+
+    agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
+    await vi.runAllTimersAsync()
+    await idle
+
+    expect(adapter.requests).toHaveLength(codes.length + 1)
+    expect(agent.session.snapshotEvents().at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'completed' } } })
+    // One retry chain per failure class, each numbered from one.
+    const retries = agent.session.snapshotEvents().filter(event => event.type === 'llm/retry')
+    const keys = new Set(retries.map(event => event.data.policyKey))
+    expect(keys.size).toBe(new Set(codes).size)
+    for (const key of keys) {
+      const chain = retries.filter(event => event.data.policyKey === key)
+      expect(chain.map(event => event.data.retry)).toEqual(chain.map((_event, index) => index + 1))
+      expect(new Set(chain.map(event => event.data.retryId)).size).toBe(1)
+    }
+  })
+
+  it('ends promptly when the turn is cancelled while waiting out an outage', async () => {
+    vi.useFakeTimers()
+    const adapter = new ScriptedAdapter([new LlmError('unavailable', 'SERVER'), textResponse('must not run')])
+    ;({ ctx: context } = await harness(adapter, { mock: { mode: 'normal' } }))
+    const agent = await context.agentLoop.create(brandString<SessionId>('retry-outage-cancel'), { provider: 'mock', model: 'mock' })
+    const scheduled = waitForRetry(context, agent, 1)
+    agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
+    expect((await scheduled).data).toMatchObject({ maxRetries: 15 })
+    const idle = waitForIdle(context, agent)
+    agent.cancel({ kind: 'user' })
+    await idle
+
+    expect(adapter.requests).toHaveLength(1)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('does not retry a refused key under the default policy', async () => {
+    const adapter = new ScriptedAdapter([new LlmError('invalid api key', 'INVALID_CREDENTIAL', { status: 401 })])
+    ;({ ctx: context } = await harness(adapter, { mock: { mode: 'normal' } }))
+    const agent = await context.agentLoop.create(brandString<SessionId>('retry-refused-key'), { provider: 'mock', model: 'mock' })
+    const idle = waitForIdle(context, agent)
+    agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
+    await idle
+    expect(adapter.requests).toHaveLength(1)
   })
 
   it('accepts the zero-delay lower jitter bound', async () => {

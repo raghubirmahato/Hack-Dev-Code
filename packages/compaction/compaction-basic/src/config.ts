@@ -225,9 +225,7 @@ export function resolveCompactSpec(
     retainTokens,
     summarizationProvider: policy.summarizationProvider,
     summarizationModel: policy.summarizationModel,
-    // A summary never needs more output than the routed request may produce, and asking a model with a small
-    // output limit (8K) for 64K tokens is refused by its provider.
-    maxTokens: reservedCompletionTokens > 0 ? Math.min(policy.maxTokens, Math.max(reservedCompletionTokens, 4096)) : policy.maxTokens,
+    maxTokens: policy.maxTokens,
     compactionRetries: policy.compactionRetries,
     maxOverflowRetries: policy.maxOverflowRetries,
   })
