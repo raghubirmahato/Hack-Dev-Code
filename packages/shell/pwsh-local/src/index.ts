@@ -22,11 +22,14 @@ import { resolvePwshPath } from './resolve.ts'
  * Model-friendly environment overrides for PowerShell: disable colors and
  * pagers that would garble tool output. `TERM=dumb` is a POSIX concept and is
  * deliberately absent; `NO_COLOR` is honored by modern pwsh renderers.
+ * Python writes to a pipe in the Windows code page and fails on Nepali, Hindi
+ * or even a tick mark; the collector reads UTF-8, so that is what it gets.
  */
 export const ENV_OVERRIDES = {
   NO_COLOR: '1',
   PAGER: 'cat',
   GIT_PAGER: 'cat',
+  PYTHONIOENCODING: 'utf-8',
 } as const
 
 /**
