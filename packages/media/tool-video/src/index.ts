@@ -257,6 +257,7 @@ export function apply(ctx: Context, config: Config, internals: ToolVideoInternal
               sounds = describeSounds(audio.sounds, formatTimestamp)
             } catch (error: unknown) {
               if (exec.signal.aborted) throw error
+              sounds = `The film has sound, but it could not be read: ${error instanceof Error ? error.message : String(error)}`
               scope.logger.warn(`tool-video: audio transcription skipped for "${target.displayPath}": %o`, error)
             }
           }

@@ -1,5 +1,9 @@
 /** What is heard besides words, and words that nobody said. */
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { ensureVadModel } from '../src/assets.ts'
 import { describeSounds, nameSounds, onlyVoices, type SoundTagger } from '../src/index.ts'
 
 const RATE = 100
@@ -51,4 +55,28 @@ it('says what was heard, or nothing', () => {
     .toBe('Sounds heard besides words (how sure, 0 to 1):\n[0s - 4s] Rain (0.4)')
   expect(describeSounds([], String)).toBe('')
   expect(describeSounds(undefined, String)).toBe('')
+})
+
+describe('a model that is downloaded', () => {
+  it('gets another chance when the line breaks, but not when the server says no', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-sound-model-'))
+    try {
+      let calls = 0
+      const broken = (async () => {
+        calls += 1
+        throw new TypeError('fetch failed')
+      }) as unknown as typeof fetch
+      const refused = (async () => {
+        calls += 1
+        return new Response(null, { status: 404 })
+      }) as unknown as typeof fetch
+      await expect(ensureVadModel(directory, { fetchFn: refused })).rejects.toThrow('HTTP 404')
+      expect(calls).toBe(1)
+      calls = 0
+      await expect(ensureVadModel(directory, { fetchFn: broken })).rejects.toThrow('fetch failed')
+      expect(calls).toBe(3)
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  }, 20_000)
 })

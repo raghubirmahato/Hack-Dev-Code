@@ -4,6 +4,7 @@
  * @module @hackdevcode/dsh-tool-audio/assets
  */
 
+import { setTimeout as delay } from 'node:timers/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
 import { mkdir, rename, rm, stat } from 'node:fs/promises'
@@ -121,6 +122,25 @@ export async function sha256File(filePath: string): Promise<string> {
 
 const inFlightAssets = new Map<string, Promise<string>>()
 
+/** Waits before another try when the line, not the server, was at fault. */
+const LINE_WAITS_MS = [1_500, 5_000] as const
+
+/** Download an asset; a line that breaks or is busy gets two more chances. */
+async function downloadPatiently(
+  target: string, asset: PinnedModelAsset, fetchFn: typeof fetch, signal?: AbortSignal,
+): Promise<string> {
+  for (const wait of LINE_WAITS_MS) {
+    try {
+      return await downloadSingleAsset(target, asset, fetchFn, signal)
+    } catch (error) {
+      // An answer of the server or a wrong file has no cause; asking again would not change it.
+      if (!(error instanceof AudioError) || error.cause === undefined) throw error
+    }
+    await delay(wait, undefined, signal === undefined ? {} : { signal })
+  }
+  return await downloadSingleAsset(target, asset, fetchFn, signal)
+}
+
 async function downloadSingleAsset(
   target: string,
   asset: PinnedModelAsset,
@@ -230,7 +250,7 @@ async function ensureSingleAsset(
         throw error
       }
     }
-    const task = downloadSingleAsset(target, asset, fetchFn, signal).finally(() => {
+    const task = downloadPatiently(target, asset, fetchFn, signal).finally(() => {
       if (inFlightAssets.get(key) === task) inFlightAssets.delete(key)
     })
     inFlightAssets.set(key, task)
