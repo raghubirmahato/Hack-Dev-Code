@@ -61,8 +61,8 @@ const SAID_CHARS = 700
 /** Lessons and preferences shown as already known. */
 const KNOWN_LESSONS = 8
 const KNOWN_PREFERENCES = 30
-const CALL_TIMEOUT_MS = 60_000
-const MAX_OUTPUT_TOKENS = 3_000
+const CALL_TIMEOUT_MS = 90_000
+const MAX_OUTPUT_TOKENS = 5_000
 
 const SYSTEM = `You keep the memory of an agent that works on a computer for one person. Look back on a piece of conversation and keep only what makes LATER, other work go better. Most conversations hold nothing: then all lists stay empty.
 
@@ -96,6 +96,8 @@ export class Reflector {
   /** Lessons noted while a task still ran; the look back at its end replaces them. */
   private readonly provisional = new WeakMap<Session, Set<string>>()
   private readonly latest = new WeakMap<Session, Promise<void>>()
+  /** The latest note of a running task by Session; one that a later look has overtaken before it started is left out. */
+  private readonly notes = new WeakMap<Session, object>()
 
   /**
    * @param ctx - context with the `llm` service.
@@ -128,6 +130,7 @@ export class Reflector {
       }
       return
     }
+    this.notes.delete(session)
     if (this.options.lessons && event.data.reason.kind === 'completed') this.measure(session, state.events)
     const task = this.options.lessons ? taskRecord(state.events, this.options.minCalls) : undefined
     if (task !== undefined) state.tasks.push(event.data.reason.kind === 'completed' ? task : { ...task, unfinished: true })
@@ -167,7 +170,10 @@ export class Reflector {
   private noteDown(session: Session, state: Pending): void {
     const task = taskRecord(state.events, this.options.minCalls)
     if (task === undefined) return
-    this.start(session, { ...state, tasks: [{ ...task, unfinished: true }], said: [], lasting: false })
+    const note = {}
+    this.notes.set(session, note)
+    const soFar: Pending = { ...state, tasks: [{ ...task, unfinished: true }], said: [], lasting: false }
+    this.queue(session, async () => { if (this.notes.get(session) === note) await this.reflect(session, soFar) })
   }
 
   private lookBack(session: Session): void {
@@ -232,6 +238,7 @@ export class Reflector {
       message: createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'memory-reflection' } }),
     })
     const answer = reply === undefined ? undefined : answeredObject(reply)
+    if (answer === undefined) this.ctx.logger.warn('memory-store: the look back on session %s gave no usable answer', session.id)
     const found: unknown = answer?.['lessons']
     const kept = new Set<string>(), fresh = new Set<string>()
     for (const item of tasks.length > 0 && Array.isArray(found) ? found.slice(0, MAX_TASKS) : []) {

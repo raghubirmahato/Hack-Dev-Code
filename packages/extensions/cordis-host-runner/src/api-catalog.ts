@@ -4131,7 +4131,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the staged candidate offer, or `undefined` when ignored or deduplicated.',
       },
       {
-        signature: 'async finishLessons(timeoutMs: number = 20_000): Promise<void>',
+        signature: 'async finishLessons(timeoutMs: number = 60_000): Promise<void>',
         description: 'Wait for lessons that are being written, for a run that ends right after its answer: closing the Host drops them.',
         parameters: [{ name: 'timeoutMs', description: 'longest wait.' }],
       },

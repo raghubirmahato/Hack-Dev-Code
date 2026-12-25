@@ -624,6 +624,18 @@ describe('desktop_fill', () => {
     expect(state['Item']).toBe('Glue sticks')
   })
 
+  it('holds keys while it clicks a control by name', async () => {
+    const { backend, actions } = fakeDesktop({ find: '[8] ListItem "b.txt" @(700,560)' })
+    const pointer = backend.pointer.bind(backend)
+    backend.pointer = async (x, y, button, count, held, signal) => {
+      actions.push(`held ${held?.names.join('+') ?? 'nothing'}`)
+      await pointer(x, y, button, count, held, signal)
+    }
+    await mount(backend)
+    await call('desktop_sequence', { steps: [{ action: 'click', name: 'b.txt', modifiers: 'ctrl' }] })
+    expect(actions).toContain('held ctrl')
+  })
+
   it('takes a click on a name as a click on that control', async () => {
     const { backend, actions } = fakeDesktop({ find: '[8] Button "Save" @(700,560)' })
     await mount(backend)

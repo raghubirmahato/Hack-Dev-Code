@@ -46,3 +46,18 @@ it('remembers a lesson by the program both name, however the request is worded',
   expect(await ctx.brain.bringToMind(session('/here'), 'Look at package.json')).toBe('')
   await ctx.fiber.dispose()
 })
+
+it('shows a lesson that holds a long call whole', async () => {
+  const ctx = new Context()
+  provideWorkingDirectoryFixture(ctx, tmpdir())
+  await ctx.plugin(LocalFileSystem, { cwd: tmpdir() })
+  await ctx.plugin(MemoryStoreService, { dbPath: ':memory:' })
+  await ctx.plugin(BrainService, { dbPath: ':memory:' })
+  const call = `desktop_sequence ${JSON.stringify({ steps: Array.from({ length: 24 }, (_, i) => ({ action: 'element', element_action: 'click', name: `Control ${String(i)}` })) })}`
+  await ctx.memoryStore.upsertPlaybook({ name: 'shop-ledger', domain: 'general', trigger: 'When adding an entry to the Shop ledger window', steps: [call, call] })
+  const session = { header: { cwd: '/here' } } as unknown as Session
+  const text = await ctx.brain.bringToMind(session, 'Add an entry to the Shop ledger window')
+  expect(call.length).toBeGreaterThan(1_500)
+  expect(text).toContain(`${call}; ${call}`)
+  await ctx.fiber.dispose()
+})

@@ -3394,7 +3394,7 @@ const SEQUENCE_STEP_SPEC = {
     onto: { type: 'string', description: 'drag: title or process of the window that must be under the drop point.' },
     button: { type: 'string', description: 'click, drag: left (default), right or middle.' },
     count: { type: 'number', description: 'click: 1 to 3 clicks.' },
-    modifiers: { type: 'string', description: 'click: keys held while clicking, such as ctrl or shift.' },
+    modifiers: { type: 'string', description: 'click, element: keys held while clicking, such as ctrl or shift.' },
     paste: { type: 'boolean', description: 'type: paste through the clipboard (default on Windows from 8 characters, elsewhere above 500); false types key by key.' },
     direction: { type: 'string', description: 'scroll: up, down, left or right.' },
     amount: { type: 'number', description: 'scroll: notches (default 3).' },
@@ -4672,6 +4672,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       role: { type: 'string', description: 'Control type to narrow the search: Button, Edit, CheckBox, RadioButton, ComboBox, ListItem, MenuItem, TabItem, TreeItem, Hyperlink, Text.' },
       automation_id: { type: 'string', description: 'Automation id of the control, when known.' },
       value: { type: 'string', description: 'For set_value: the new text or number.' },
+      modifiers: { type: 'string', description: 'For clicks: keys held meanwhile, such as ctrl to add one more file to the selection.' },
       timeout_ms: { type: 'number', description: 'How long to wait for a control found by name, role or automation_id to appear, 0 to 30000 milliseconds (default 1500).' },
       ...focusParameters,
       ...observeParameter,
@@ -4940,10 +4941,12 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
   /** When these tools last clicked a control. */
   let controlClickedAt = 0
   /** Click a control. GTK drops a click on a menu item that comes within half a second of the click that opened the menu. */
-  async function clickControl(x: number, y: number, pressed: PointerButton, count: number, signal: AbortSignal): Promise<void> {
+  async function clickControl(
+    x: number, y: number, pressed: PointerButton, count: number, signal: AbortSignal, held?: Chord,
+  ): Promise<void> {
     const wait = process.platform === 'linux' ? controlClickedAt + MENU_READY_MS - Date.now() : 0
     if (wait > 0) await pause(wait, signal)
-    await backend.pointer(x, y, pressed, count, undefined, signal)
+    await backend.pointer(x, y, pressed, count, held, signal)
     controlClickedAt = Date.now()
   }
 
@@ -5001,6 +5004,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     if (action !== 'find') await admit(owner, { handle: window.handle })
     if (window.minimized) await backend.window(window.handle, 'restore', signal)
     const clicks = CLICK_ACTIONS[action]
+    const held = clicks === undefined ? undefined : heldKeys(args.modifiers)
     let index = args.index
     let matchNote: string | undefined
     if (index === undefined) {
@@ -5042,7 +5046,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
             const x = Math.round(seen.x + seen.width / 2)
             const y = Math.round(seen.y + seen.height / 2)
             onAttempt?.({ route: 'ocr', windowHandle: window.handle })
-            await backend.pointer(x, y, clicks.button, clicks.count, undefined, signal)
+            await backend.pointer(x, y, clicks.button, clicks.count, held, signal)
             return `No control is named "${args.name}", so the text "${seen.text}" recognized on screen was clicked at (${String(x)}, ${String(y)}) in ${describeWindow(window)}. Check the result.`
           }
         }
@@ -5128,7 +5132,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       await front()
       const point = await intoView(window, index, at, signal)
       await onDisplay(point.x, point.y)
-      const clicked = clickControl(point.x, point.y, clicks.button, clicks.count, signal)
+      const clicked = clickControl(point.x, point.y, clicks.button, clicks.count, signal, held)
       const covered = await clicked.then(() => false, (error: unknown) => {
         // A window these tools cannot see covers the control (GNOME keeps a native window above it): a plain click is
         // pressed through the control's accessible action instead; anything else fails as it is.
@@ -5328,6 +5332,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
             name: step.name,
             role: step.role,
             value: step.value,
+            modifiers: step.modifiers,
             window: step.handle,
             title: step.title,
             timeout_ms: step.timeout_ms,
@@ -5522,7 +5527,8 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         return launchApp(step.app ?? '', signal, undefined, step.target === undefined ? undefined : assertSafeOpenTarget(step.target))
       case 'element':
         return elementStep({
-          action: step.element_action ?? '', index: step.index, name: step.name, role: step.role, value: step.value, window: step.handle, title: step.title,
+          action: step.element_action ?? '', index: step.index, name: step.name, role: step.role, value: step.value, modifiers: step.modifiers,
+          window: step.handle, title: step.title,
           timeout_ms: step.timeout_ms,
         }, signal, owner)
       case 'ocr': {
@@ -5724,6 +5730,8 @@ export interface ElementArgs {
   role?: string | undefined
   automation_id?: string | undefined
   value?: string | undefined
+  /** Keys held while clicking. */
+  modifiers?: string | undefined
   /** How long to wait for a control found by name to appear. */
   timeout_ms?: number | undefined
   window?: number | undefined
@@ -5985,8 +5993,7 @@ export interface SequenceStep {
  */
 function plainStep(step: SequenceStep): SequenceStep {
   if (step.action === 'open' && (step.app ?? '').trim() !== '') return { ...step, action: 'launch' }
-  if (step.action === 'click' && step.x === undefined && step.y === undefined && (step.name !== undefined || step.index !== undefined)
-    && (step.modifiers ?? '') === '') {
+  if (step.action === 'click' && step.x === undefined && step.y === undefined && (step.name !== undefined || step.index !== undefined)) {
     return { ...step, action: 'element', element_action: step.button === 'right' ? 'right_click' : step.count === 2 ? 'double_click' : 'click' }
   }
   return step

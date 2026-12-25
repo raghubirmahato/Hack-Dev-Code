@@ -263,7 +263,7 @@ async offerPlaybookCandidate(raw: unknown): Promise<PlaybookCandidateOffer | und
  * Wait for lessons that are being written, for a run that ends right after its answer: closing the Host drops them.
  * @param timeoutMs - longest wait.
  */
-async finishLessons(timeoutMs: number = 20_000): Promise<void>
+async finishLessons(timeoutMs: number = 60_000): Promise<void>
 
 /**
  * Configure or clear the optional runtime embedder used when vector recall is enabled.

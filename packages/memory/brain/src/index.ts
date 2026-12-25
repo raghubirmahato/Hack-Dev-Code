@@ -93,6 +93,8 @@ export const DIGEST_SECTION = 'brain:studied'
 const DIGEST_SOURCES = 24
 const DIGEST_CONCEPTS = 8
 const MAX_DIGESTS = 512
+/** Room for lessons beside what else is remembered, as a multiple of it. */
+const LESSON_ROOM = 2.5
 const FIRST_SLEEP_MS = 15 * 60_000
 
 /** Host service behind `ctx.brain`. */
@@ -255,10 +257,20 @@ export class BrainService extends Service {
   async bringToMind(session: Session, cue: string): Promise<string> {
     const shown = this.shown.get(session) ?? new Set<string>()
     this.shown.set(session, shown)
-    let left = this.config.recallChars ?? 2_400
+    const most = this.config.recallChars ?? 2_400
+    let left = most, room = most * LESSON_ROOM
     const lines: string[] = []
     const take = (key: string, line: string): boolean => {
-      if (shown.has(key) || line.length > left) return false
+      if (shown.has(key)) return false
+      // Lessons hold whole calls to make again and save the steps they cost, so they have room of their own.
+      if (key.startsWith('b')) {
+        if (line.length > room) return false
+        shown.add(key)
+        room -= line.length
+        lines.push(line)
+        return true
+      }
+      if (line.length > left) return false
       shown.add(key)
       left -= line.length
       lines.push(line)
