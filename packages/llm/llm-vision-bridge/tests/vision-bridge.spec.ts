@@ -139,6 +139,28 @@ describe('VisionDescriber', () => {
     expect(calls).toEqual(['slow/vl', 'fast/vl', 'fast/vl'])
   })
 
+  it('asks nobody else while a route is writing', async () => {
+    vi.useFakeTimers()
+    const { llm, calls } = slowLlm({ 'one/vl': [9_000, 'and a hat.', 'A cat '], 'two/vl': [100, 'Other.'] })
+    const seen = new VisionDescriber(llm, config()).describe(image('a'), textOnly)
+    await vi.advanceTimersByTimeAsync(9_500)
+    expect(await seen).toBe('A cat and a hat.')
+    expect(calls).toEqual(['one/vl'])
+  })
+
+  it('waits less for an answer once every route has been slow', async () => {
+    vi.useFakeTimers()
+    const { llm } = slowLlm({ 'slow/vl': [90_000, 'Late.'] })
+    const describer = new VisionDescriber(llm, config())
+    const seen = describer.describe(image('a'), textOnly)
+    await vi.advanceTimersByTimeAsync(20_500)
+    await seen
+    const answer = describer.ask({ images: [image('b')], prompt: 'What is it?', caller: textOnly })
+    await vi.advanceTimersByTimeAsync(20_500)
+    expect(await answer).toBeUndefined()
+    describer.close()
+  })
+
   it('stops waiting after a while, and puts the whole description in place when it arrives', async () => {
     vi.useFakeTimers()
     const kept: string[] = []

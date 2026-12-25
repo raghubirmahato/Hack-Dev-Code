@@ -99,14 +99,15 @@ export interface DescriberSettings {
 /** Longest wait for the meaning of a screen whose texts are already known. */
 const MEANING_WAIT_MS = 15_000
 
-/** How long one route may take before another one is asked beside it. */
-const PATIENCE_MS = 5_000
+/** How long one route may take to begin before another one is asked beside it. */
+const PATIENCE_MS = 4_000
 
 /** Longest wait for the description of a picture; what has arrived by then is used. */
 const DESCRIPTION_WAIT_MS = 20_000
 
-/** Longest wait for the answer to a question about images. */
+/** Longest wait for the answer to a question about images, and when every route is known to be slow. */
 const ANSWER_WAIT_MS = 60_000
+const SLOW_ANSWER_WAIT_MS = 20_000
 
 /** How long a description that came too late may still take in the background, for the next time it is needed. */
 const FINISH_MS = 180_000
@@ -503,9 +504,11 @@ export class VisionDescriber implements ImageDescriber {
     }
     // Like a description, the question must not wait on a description of its own images.
     const nested = new Set([...this.describing.getStore() ?? [], ...keys])
+    const slow = this.bySpeed(routes).every(route => (this.speeds.get(routeKey(route)) ?? 0) >= MEANING_WAIT_MS)
     return this.race(routes, (route, signal, heard) => this.describing.run(nested, () =>
       this.streamText(route, content, question.maxTokens ?? this.config.maxTokens, signal, heard)), {
-      signal: question.caller.signal, patienceMs: question.patienceMs ?? PATIENCE_MS, limitMs: question.limitMs ?? ANSWER_WAIT_MS,
+      signal: question.caller.signal, patienceMs: question.patienceMs ?? PATIENCE_MS,
+      limitMs: question.limitMs ?? (slow ? SLOW_ANSWER_WAIT_MS : ANSWER_WAIT_MS),
     })
   }
 
@@ -563,7 +566,12 @@ export class VisionDescriber implements ImageDescriber {
       next += 1
       const one = { stop: new AbortController(), text: '' }, began = Date.now()
       live.set(route, one)
-      if (next < routes.length) company = setTimeout(start, limits.patienceMs)
+      // A route that is writing already is no slow one; a second answer would only cost.
+      if (next < routes.length) {
+        company = setTimeout(() => {
+          if (![...live.values()].some(({ text }) => text !== '')) start()
+        }, limits.patienceMs)
+      }
       run(route, one.stop.signal, (text) => { one.text = text }).then((text) => {
         live.delete(route)
         if (over) return
