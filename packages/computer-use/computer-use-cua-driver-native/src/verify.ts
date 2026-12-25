@@ -47,7 +47,9 @@ export function checkedExpectation(raw: Expectation | undefined, repeatable: tru
   if (raw === undefined) return undefined
   const text = raw.text?.trim() ?? ''
   const title = raw.window_title?.trim() ?? ''
-  const kinds = [text.length > 0, title.length > 0, raw.changed === true].filter(Boolean).length
+  // `gone` alone means that the window the action works in goes away, which is a change of what is in front.
+  const bareGone = raw.gone === true && text.length === 0 && title.length === 0 && raw.changed !== true
+  const kinds = [text.length > 0, title.length > 0, raw.changed === true || bareGone].filter(Boolean).length
   if (kinds !== 1) {
     throw new CuaDriverError('expect needs exactly one of text, window_title or changed: true', 'CUA_DRIVER_INVALID_ARGUMENT')
   }
@@ -78,7 +80,7 @@ export function checkedExpectation(raw: Expectation | undefined, repeatable: tru
     return { kind: 'window', title, gone, timeoutMs, retries }
   }
   if (text.length > 0) return { kind: 'text', text, gone, in: scope, timeoutMs, retries }
-  if (gone) {
+  if (gone && !bareGone) {
     throw new CuaDriverError('expect.gone applies to text and window_title, not to changed', 'CUA_DRIVER_INVALID_ARGUMENT')
   }
   return { kind: 'changed', in: scope, timeoutMs, retries }

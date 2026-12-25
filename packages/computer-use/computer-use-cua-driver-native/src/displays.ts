@@ -3349,12 +3349,18 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
    * call. A dialog takes longer to open than a letter to appear, so while the window in front still shows what it did
    * at the last look, this looks again for a moment. A window that cannot be read does not fail the action that
    * already happened.
+   * @param opens - the action often opens a dialog, so one is waited for even when the window in front changed too.
    */
-  const observe = async (wanted: boolean | undefined, signal: AbortSignal): Promise<string> => {
+  const observe = async (wanted: boolean | undefined, signal: AbortSignal, opens = false): Promise<string> => {
     if (wanted !== true) return ''
-    await pause(OBSERVE_SETTLE_MS, signal)
+    const first = opens ? await chosenWindow().then(window => window.handle, () => undefined) : undefined
     const deadline = Date.now() + OBSERVE_CHANGE_MS
+    await pause(OBSERVE_SETTLE_MS, signal)
     try {
+      while (first !== undefined && Date.now() < deadline) {
+        if ((await chosenWindow()).handle !== first) break
+        await pause(OBSERVE_SETTLE_MS / 2, signal)
+      }
       for (;;) {
         const window = await chosenWindow()
         const before = lastShown.get(window.handle)
@@ -4251,7 +4257,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         await backend.keys(Array.from({ length: repeat }, () => chords).flat(), execution.signal)
         return `Pressed ${args.keys}${repeat > 1 ? ` x${String(repeat)}` : ''} into ${receiver}`
       })
-      return { done: `${done}${await observe(args.then_read, execution.signal)}` }
+      return { done: `${done}${await observe(args.then_read, execution.signal, OPENING_KEYS.test(args.keys))}` }
     },
   }), options)
 
@@ -5252,6 +5258,9 @@ const ELEMENT_POLL_MS = 250
 
 /** How long an action is given to take effect before `then_read` reads the window. */
 const OBSERVE_SETTLE_MS = 300
+
+/** Key chords that menus use for commands with a dialog, such as ctrl+s, alt+f or f2; copy, paste and undo open none. */
+const OPENING_KEYS = /(?:^|\s)(?:(?:ctrl|alt|cmd|shift)\+)*(?:(?:ctrl|alt|cmd)\+(?![acvxyz](?:\s|$))\S+|f\d+)(?:\s|$)/iu
 
 /** How long a result waits for an action to show an effect before it says that nothing changed. */
 const OBSERVE_CHANGE_MS = 1200

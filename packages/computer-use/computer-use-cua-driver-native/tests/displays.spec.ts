@@ -93,7 +93,9 @@ describe('Windows displays', () => {
       const first = displays[0]!
       const windows = await backend.windows()
       // An administrator window in front blocks unelevated pointer moves; that path is covered by elevated.spec.ts.
-      if (!windows.some(window => window.foreground && window.elevated === true)) await backend.pointer(first.x + 5, first.y + 5, 'none', 1)
+      // On a computer somebody is working at, the pointer stays theirs unless a live run was asked for.
+      const free = process.env['CI'] !== undefined || process.env['HACKDEV_LIVE_DESKTOP'] === '1'
+      if (free && !windows.some(window => window.foreground && window.elevated === true)) await backend.pointer(first.x + 5, first.y + 5, 'none', 1)
       expect(windows.length).toBeGreaterThan(0)
       expect(windows.every(window => typeof window.handle === 'number' && window.title.length > 0)).toBe(true)
     } finally {

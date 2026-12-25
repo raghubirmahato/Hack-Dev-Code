@@ -157,16 +157,19 @@ describe('acting and checking in one call', () => {
       handle: 30, pid: 1, process: 'notepad', title: 'Replace', x: 0, y: 0, width: 300, height: 200, minimized: false, foreground: true,
     }
     let opensAt = Infinity
-    backend.windows = async () => Date.now() < opensAt ? await plain()
+    let title = 'Save As'
+    backend.windows = async () => Date.now() < opensAt ? (await plain()).map(window => window.handle === 10 ? { ...window, title } : window)
       : [...(await plain()).map(window => ({ ...window, foreground: false })), dialog]
     const readText = backend.readText.bind(backend)
+    // The editor marks its title at once, well before the dialog is there.
+    backend.keys = async () => { opensAt = Date.now() + 700; title = '*Save As' }
     backend.readText = async handle => handle === 30
       ? '[1] Edit "Search for"\n[2] Edit "Replace with"\n[3] Button "Replace All"'
       : await readText(handle)
     await mount(backend)
     await call('desktop_window', { action: 'read' })
-    expect((await call('desktop_keys', { keys: 'f9', then_read: true })).text).toContain('Nothing in it has changed since the last look.')
-    opensAt = Date.now() + 700
+    const nothing = await call('desktop_element', { action: 'click', name: 'Save', then_read: true })
+    expect(nothing.text).toContain('Nothing in it has changed since the last look.')
     const opened = await call('desktop_keys', { keys: 'ctrl+h', then_read: true })
     expect(opened.text).toContain('Now in front: handle 30')
     expect(opened.text).toContain('Replace All')
