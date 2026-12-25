@@ -4,6 +4,7 @@
  * @module @hackdevcode/dsh-memory-store/digest
  */
 
+import { isStanding } from './preferences.ts'
 import type { EpisodicMemory, ProceduralPlaybook } from './types.ts'
 
 /** System prompt section name used for the cached once-per-Session memory digest. */
@@ -41,9 +42,14 @@ export function formatMemoryDigest(
     'Snapshot fixed at session start; use `memory_recall` for deeper lookups and `memory_store` to save new facts or playbook outcomes.',
   ]
 
-  if (episodes.length > 0) {
-    lines.push('', '### Key Facts (what they say about the person always applies)')
-    for (const episode of episodes) {
+  const standing = episodes.filter(isStanding), others = episodes.filter(episode => !standing.includes(episode))
+  for (const [heading, facts] of [
+    ['### The person\nCheck every answer and action against these, also when the request does not mention them:', standing],
+    ['### Key Facts', others],
+  ] as const) {
+    if (facts.length === 0) continue
+    lines.push('', heading)
+    for (const episode of facts) {
       const tagPrefix = episode.tags.length > 0 ? `[${episode.tags.join(', ')}] ` : ''
       const scopeSuffix = episode.scope !== 'global' ? ` (scope: ${episode.scope})` : ''
       lines.push(`- ${tagPrefix}${condenseLine(episode.content, 220)}${scopeSuffix}`)

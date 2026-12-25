@@ -86,6 +86,10 @@ When memories or playbooks exist, a `## Memory Digest` system prompt section bui
 ## Memory Digest
 Snapshot fixed at session start; use `memory_recall` for deeper lookups and `memory_store` to save new facts or playbook outcomes.
 
+### The person
+Check every answer and action against these, also when the request does not mention them:
+- [<tags>] <what always holds: how they want things, what they cannot have, who they are>
+
 ### Key Facts
 - [<tags>] <fact, up to 220 characters> (scope: <scope>)
 
@@ -95,7 +99,7 @@ Snapshot fixed at session start; use `memory_recall` for deeper lookups and `mem
 
 #### Token effect
 
-Up to about 600 tokens per request at the default cap; nothing when the store is empty.
+Up to about 900 tokens per request at the default cap; nothing when the store is empty.
 
 #### KV Cache effect
 
