@@ -16,7 +16,7 @@ import type {} from '@hackdevcode/dsh-tools'
 import { formatMemoryDigest, MEMORY_DIGEST_SECTION } from './digest.ts'
 import { folderDomain } from './lessons.ts'
 import { MemoryStoreError } from './errors.ts'
-import { PREFERENCE_TAG } from './preferences.ts'
+import { isStanding, PREFERENCE_TAG } from './preferences.ts'
 import { Reflector } from './reflection.ts'
 import type { MemoryStoreErrorCode } from './errors.ts'
 import {
@@ -86,6 +86,9 @@ function sqlNullableNumber(row: SqlRow, key: string): number | undefined {
 
 /** Most Session digests kept in memory; the oldest is dropped first. */
 const MAX_CACHED_DIGESTS = 512
+
+/** Facts in a digest that hold only for some requests; the rest of its room is for those that always hold. */
+const MAX_OTHER_FACTS = 10
 
 /** Newest memories judged by meaning in one recall. */
 const MOST_JUDGED = 4000
@@ -312,9 +315,9 @@ export class MemoryStoreService extends Service {
     home: s.string().description('Test seam: overrides the Hack Dev Code home directory when dbPath is unset.'),
     vectors: s.boolean().default(false).description('Enable optional vector cosine similarity scoring blended with FTS5 (off by default).'),
     vectorWeight: s.number().min(0).max(1).default(0.5).description('Weight applied to vector cosine similarity when vectors are enabled.'),
-    digestMaxEpisodes: s.natural().min(0).max(100).default(10).description('Maximum episodic facts included in each Session fixed prompt digest.'),
+    digestMaxEpisodes: s.natural().min(0).max(100).default(24).description('Maximum episodic facts included in each Session fixed prompt digest.'),
     digestMaxPlaybooks: s.natural().min(0).max(100).default(8).description('Maximum procedural playbooks included in each Session fixed prompt digest.'),
-    digestMaxChars: s.natural().min(100).max(20_000).default(2_400).description('Maximum character length of each Session fixed prompt digest.'),
+    digestMaxChars: s.natural().min(100).max(20_000).default(3_600).description('Maximum character length of each Session fixed prompt digest.'),
     tidyIntervalHours: s.natural().max(24 * 30).default(24).description('Hours between automatic memory tidies (merge duplicates, drop stale entries); 0 turns them off.'),
     staleDays: s.natural().min(1).default(180).description('Days without recall after which a low-importance memory is dropped by the tidy.'),
     learnFromTasks: s.boolean().default(true).description('After a finished task that took some work, store what a later task should know as a playbook.'),
@@ -361,9 +364,9 @@ export class MemoryStoreService extends Service {
     this.vectorsEnabled = config.vectors ?? false
     const rawWeight = config.vectorWeight ?? 0.5
     this.vectorWeight = Number.isFinite(rawWeight) ? Math.max(0, Math.min(1, rawWeight)) : 0.5
-    this.digestMaxEpisodes = config.digestMaxEpisodes ?? 10
+    this.digestMaxEpisodes = config.digestMaxEpisodes ?? 24
     this.digestMaxPlaybooks = config.digestMaxPlaybooks ?? 8
-    this.digestMaxChars = config.digestMaxChars ?? 2_400
+    this.digestMaxChars = config.digestMaxChars ?? 3_600
     this.tidyIntervalHours = config.tidyIntervalHours ?? 24
     this.staleDays = config.staleDays ?? 180
     this.maxEpisodes = config.maxEpisodes ?? 5_000
@@ -1165,13 +1168,13 @@ export class MemoryStoreService extends Service {
       const cachedAfterOpen = this.sessionDigests.get(key)
       if (cachedAfterOpen !== undefined) return cachedAfterOpen
 
-      const episodeRows = this.digestMaxEpisodes > 0
-        ? db.prepare(
-          `SELECT * FROM episodic_memories
-           ORDER BY importance DESC, updated_at DESC, id ASC
-           LIMIT ?`,
-        ).all(this.digestMaxEpisodes)
-        : []
+      // What holds for every request comes first; what is left of the room goes to the most important of the others.
+      const episodes = this.digestMaxEpisodes === 0
+        ? []
+        : db.prepare('SELECT * FROM episodic_memories ORDER BY importance DESC, updated_at DESC, id ASC').all().map(rowToEpisode)
+      const standing = episodes.filter(isStanding).slice(0, this.digestMaxEpisodes)
+      const room = Math.min(MAX_OTHER_FACTS, this.digestMaxEpisodes - standing.length)
+      const others = episodes.filter(episode => !standing.includes(episode)).slice(0, room)
 
       const playbookRows = this.digestMaxPlaybooks > 0
         ? db.prepare(
@@ -1186,7 +1189,7 @@ export class MemoryStoreService extends Service {
         : []
 
       const digest = formatMemoryDigest(
-        episodeRows.map(rowToEpisode),
+        [...standing, ...others],
         playbookRows.map(rowToPlaybook),
         this.digestMaxChars,
       )

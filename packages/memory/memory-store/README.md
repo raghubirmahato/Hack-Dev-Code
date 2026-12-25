@@ -78,7 +78,7 @@ None on the conversation, which this request is not part of.
 
 #### What the model sees
 
-When memories or playbooks exist, a `## Memory Digest` system prompt section built once when the Session starts, capped at `digestMaxChars` (default 2400 characters):
+When memories or playbooks exist, a `## Memory Digest` system prompt section built once when the Session starts, capped at `digestMaxChars` (default 3600 characters):
 
 ##### Memory digest
 

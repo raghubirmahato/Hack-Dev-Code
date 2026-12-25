@@ -87,6 +87,19 @@ afterEach(async () => {
 })
 
 describe('MemoryStoreService', () => {
+  it('keeps what always holds for the person in the digest, however many notes rank higher', async () => {
+    const ctx = await createRuntimeHost(await makeTempDbPath())
+    try {
+      await ctx.memoryStore.storeEpisode({ content: 'The user cannot eat gluten.', importance: 0.6 })
+      for (let index = 0; index < 60; index++) await ctx.memoryStore.storeEpisode({ content: `Colleague ${String(index)} sits on floor ${String(index % 5)}.`, importance: 0.95 })
+      const digest = await ctx.memoryStore.getSessionDigest('digest-of-many')
+      expect(digest).toContain('cannot eat gluten')
+      expect(digest.match(/Colleague/gu)).toHaveLength(10)
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('forgets a fact for good and lets a new fact take the place of the one it corrects', async () => {
     const dbPath = await makeTempDbPath()
     const ctx = await createRuntimeHost(dbPath)
@@ -540,7 +553,7 @@ describe('MemoryStoreService', () => {
 
   it('keeps Session digest stable across concurrent calls, mid-session tool writes, and enforces tight char budgets', async () => {
     const dbPath = await makeTempDbPath()
-    const ctx = await createRuntimeHost(dbPath, { digestMaxChars: 240 })
+    const ctx = await createRuntimeHost(dbPath, { digestMaxChars: 300 })
     try {
       await ctx.memoryStore.storeEpisode({ content: 'Initial stable fact for cache test', importance: 0.9 })
       const session = await nextTestSession(ctx)

@@ -37,6 +37,23 @@ export function mayHoldPreference(text: string): boolean {
   return text.trim().length >= 6 && SOUNDS_LIKE.test(text)
 }
 
+/** The person as the one who does, wants or cannot do something, not somebody or something of theirs. */
+const ABOUT_THE_PERSON = new RegExp(String.raw`\b(?:the )?user (?:(?:always|never|usually|only|also|really|strongly|generally) )?`
+  + String.raw`(?:prefers?|wants?|likes?|dislikes?|hates?|loves?|needs?|avoids?|expects?|asked|asks|cannot|can't|does(?: not|n't)|must|rounds?|writes?|reads?|`
+  + String.raw`speaks?|uses?|lives?|works?|studies|eats?|drinks?|is (?!called)\w+|has (?:an?|no) \w+)\b`, 'iu')
+/** A fact worded as a rule: "Always save reports as text". */
+const RULE = /^(?:always|never|do not|don't|prefer|use|avoid|when|whenever|for (?:every|all|any))\b/iu
+
+/**
+ * Whether a fact holds for whatever the person asks for next: how they want things, what they cannot have, who they
+ * are. Such a fact is needed exactly when nobody mentions it, so it cannot wait until somebody asks.
+ * @param fact - its text and tags.
+ * @returns whether it is a standing one.
+ */
+export function isStanding(fact: { readonly content: string; readonly tags: readonly string[] }): boolean {
+  return fact.tags.includes(PREFERENCE_TAG) || ABOUT_THE_PERSON.test(fact.content) || RULE.test(fact.content)
+}
+
 /**
  * Read the model's answer.
  * @param answer - its answer.

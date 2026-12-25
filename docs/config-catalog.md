@@ -4408,11 +4408,11 @@ export interface Config {
   vectors?: boolean
   /** Blending weight for vector cosine similarity when `vectors` is enabled (0 to 1, default 0.5). */
   vectorWeight?: number
-  /** Maximum number of episodic facts included in a Session's fixed prompt digest (default 10). */
+  /** Maximum number of episodic facts included in a Session's fixed prompt digest (default 24). */
   digestMaxEpisodes?: number
   /** Maximum number of procedural playbooks included in a Session's fixed prompt digest (default 8). */
   digestMaxPlaybooks?: number
-  /** Maximum character budget for a Session's fixed prompt digest (default 2400). */
+  /** Maximum character budget for a Session's fixed prompt digest (default 3600). */
   digestMaxChars?: number
   /** Hours between automatic memory tidies (merge duplicates, drop stale entries); 0 turns them off. Default 24. */
   tidyIntervalHours?: number

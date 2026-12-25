@@ -42,7 +42,7 @@ export function formatMemoryDigest(
   ]
 
   if (episodes.length > 0) {
-    lines.push('', '### Key Facts')
+    lines.push('', '### Key Facts (what they say about the person always applies)')
     for (const episode of episodes) {
       const tagPrefix = episode.tags.length > 0 ? `[${episode.tags.join(', ')}] ` : ''
       const scopeSuffix = episode.scope !== 'global' ? ` (scope: ${episode.scope})` : ''

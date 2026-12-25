@@ -9,7 +9,7 @@ import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { createLiveSession, MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import MemoryStoreService from '../src/index.ts'
 import type { Config } from '../src/types.ts'
-import { mayHoldPreference, parsePreferences } from '../src/preferences.ts'
+import { isStanding, mayHoldPreference, parsePreferences } from '../src/preferences.ts'
 
 class ScriptedAdapter extends LlmAdapter {
   readonly requests: GenerateOptions[] = []
@@ -100,5 +100,16 @@ describe('preferences from what a person says', () => {
     const sent = JSON.stringify(adapter.requests[0]?.messages)
     expect(sent).toContain('I use Firefox')
     expect(sent).toContain('dark themes')
+  })
+})
+
+describe('isStanding', () => {
+  it('tells what always holds for the person from notes on others', () => {
+    const fact = (content: string, tags: string[] = []): boolean => isStanding({ content, tags })
+    for (const content of ['The user cannot eat gluten.', 'User wants dates written as day.month.year.', 'For invoices the user rounds amounts to 5 rupees.',
+      'The user is allergic to peanuts.', 'The user usually speaks Nepali.', 'Always save reports as plain text.']) expect(fact(content), content).toBe(true)
+    for (const content of ['The user\'s sister is called Sunita.', 'Kiran prefers tea without sugar.', 'Backups run on Karnali at 02:30.',
+      'The user is called Raj.']) expect(fact(content), content).toBe(false)
+    expect(fact('Two spaces of indentation', ['preference'])).toBe(true)
   })
 })
