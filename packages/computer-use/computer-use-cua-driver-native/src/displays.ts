@@ -5399,6 +5399,20 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
 
   /** One `desktop_sequence` step, validated like the matching single-action tool. */
   async function runStep(step: SequenceStep, signal: AbortSignal, owner: string): Promise<string> {
+    // The step before may just have opened the window that this one names.
+    if (step.title !== undefined && step.handle === undefined && step.action !== 'wait' && step.action !== 'release') {
+      const wanted = step.title
+      const deadline = Date.now() + STEP_WINDOW_MS
+      const there = async (): Promise<boolean> => {
+        try {
+          selectWindow(await backend.windows(), undefined, wanted)
+          return true
+        } catch (error) {
+          return !(error instanceof CuaDriverError) || error.code !== 'CUA_DRIVER_NOT_FOUND'
+        }
+      }
+      while (!await there() && Date.now() < deadline) await pause(OPTION_SETTLE_MS, signal)
+    }
     switch (step.action) {
       case 'reserve': case 'release':
         return reserveStep(step.action, await backend.windows(), step.handle, step.title, step.seconds, owner)
@@ -5687,6 +5701,9 @@ interface FillArgs {
 
 /** Entries of a drop-down list. */
 const OPTION_ROLES: ReadonlySet<string> = new Set(['ListItem', 'MenuItem', 'TableCell', 'RadioMenuItem', 'CheckMenuItem'])
+
+/** How long a step of a sequence waits for the window it names. */
+const STEP_WINDOW_MS = 2500
 
 /** How long a menu gets to open. */
 const MENU_SETTLE_MS = 350

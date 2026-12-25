@@ -211,6 +211,20 @@ describe('acting and checking in one call', () => {
     expect(closed.text).toContain('[3] Button')
   })
 
+  it('waits in a sequence for a window that the step before is still opening', async () => {
+    const { backend } = fakeDesktop()
+    const plain = backend.windows.bind(backend)
+    let opensAt = Infinity
+    backend.keys = async () => { opensAt = Date.now() + 600 }
+    backend.windows = async () => Date.now() < opensAt ? await plain() : [...await plain(), {
+      handle: 60, pid: 1, process: 'notepad', title: 'Print', x: 0, y: 0, width: 300, height: 100, minimized: false, foreground: true,
+    }]
+    await mount(backend)
+    const result = await call('desktop_sequence', { steps: [{ action: 'keys', keys: 'ctrl+p' }, { action: 'read', title: 'Print' }] })
+    expect(result.text).toContain('text of \\"Print\\"')
+    expect((await call('desktop_sequence', { steps: [{ action: 'read', title: 'Never' }] })).text).toContain('no window title contains')
+  })
+
   it('takes a picture as a step of a sequence', async () => {
     const { backend, actions } = fakeDesktop()
     await mount(backend)
