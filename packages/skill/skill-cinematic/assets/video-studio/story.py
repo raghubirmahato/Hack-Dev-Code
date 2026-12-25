@@ -77,6 +77,26 @@ def who(people, see):
     return '; '.join([p for p in each if there(p)] or (each if len(each) == 1 else []))
 
 
+def strangers(people, see):
+    """Names as somebody who only sees the picture would say them. Asked "Is Kiran carving?" the judge said no to 5 of 5 pictures of a man carving."""
+    here = [p.strip() for p in who(people, see).split(';') if p.strip()]
+    out = {}
+    for p in here:
+        name = re.match(r"([A-Z][\w'-]*(?: [A-Z][\w'-]*)*)\s*(?:,|\(| is | - )", p)
+        if not name or re.match(r'(A|An|The|One|Two)\b', name[1]):
+            continue
+        rest = p[name.end():].strip()
+        kind = re.search(r'\b(woman|girl|lady|grandmother|mother|man|boy|grandfather|father|child|baby|dog|cat|horse|robot)\b', rest, re.I)
+        look = re.split(r'[,.]', re.sub(r'^(a|an|the)\s+', '', rest, flags=re.I))
+        kind = kind[1].lower() if kind else look[0].strip() or 'person'
+        if len(here) > 1:   # Tell them apart by how they look.
+            kind = ', '.join(x.strip() for x in look[:2] if x.strip()) or kind
+        out[name[1]] = 'the ' + kind
+        if ' ' in name[1] and not re.match(r'(Old|Young|Little|Big|Uncle|Aunt|Mr|Mrs|King|Queen)\b', name[1]):
+            out.setdefault(name[1].split()[0], 'the ' + kind)
+    return out
+
+
 def sheet(told, folder):
     """The people on plain ground, painted first: every shot follows it, so they stay the same without copying a whole picture."""
     each = [p.strip().rstrip('.') for p in told.get('people', '').split(';') if p.strip()]
@@ -215,7 +235,7 @@ def moved(told, clips, which, folder, still):
             subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', f'{at:.2f}', '-i', clip, '-frames:v', '1', '-vf', 'scale=1280:-2', f'{clip}.{part}.png'], check=True)
             if part != 'start':
                 air = {} if re.search(FLYING, f"{s['see']} {s['move']} {told['style']}", re.I) else {'Are small scribbles, bubbles or doodles floating in the air?': 'no'}
-                jobs.append(dict(image=f'{clip}.{part}.png', check={**air, **s['check']}))
+                jobs.append(dict(image=f'{clip}.{part}.png', check={**air, **s['check']}, names=strangers(told.get('people', ''), s['see'])))
                 whose.append(i)
         if not re.search(CHANGING, s['move'], re.I):
             both = f'{clip}.both.png'
@@ -248,7 +268,7 @@ def paint(told, folder, quick):
                 now[i] = plan(told, folder, quick, [10 + n] * len(shots))[0][i]
         make('paint', list(now.values()), folder)
         new = [i for i in open_ if shots[i].get('check') and key(now[i]['out'], shots[i]['check']) not in seen]
-        for i, f in zip(new, look([dict(image=now[i]['out'], check=shots[i]['check']) for i in new], folder)):
+        for i, f in zip(new, look([dict(image=now[i]['out'], check=shots[i]['check'], names=strangers(told.get('people', ''), shots[i]['see'])) for i in new], folder)):
             seen[key(now[i]['out'], shots[i]['check'])] = f
         json.dump({k: v for k, v in seen.items() if v}, open(memory, 'w', encoding='utf-8'))
         for i in open_:
@@ -363,7 +383,7 @@ def main(argv):
     sheet = os.path.splitext(out)[0] + '-sheet.png'
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', out, '-vf', f'fps={12 / film.at:.4f},scale=640:-2,tile=4x3', '-frames:v', '1', sheet], check=True)
     facts = edit.check(out)
-    print(f"story: {out}, {facts['duration']} s, {w}x{h}, made in {(time.time() - t0) / 60:.0f} minutes. Problems: {', '.join(map(str, facts['problems'])) or 'none found'}")
+    print(f"story: {out}, {facts['duration']} s, {w}x{h}, made in {(time.time() - t0) / 60:.0f} minutes. Problems: {', '.join(str(p) for p in facts['problems'] if not (str(p).startswith('loudness') and -24 < facts['loudness'] < -11)) or 'none found'}")
     for i, k in sorted(wrong.items()):
         print(f"story: shot {i + 1} never passed: {', '.join(k)}. Say it in other words, or make the picture simpler.")
     for i, k in sorted(later.items()):

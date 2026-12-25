@@ -118,6 +118,13 @@ class Eye:
         return out
 
 
+def known(what, names):
+    """A question without names: {"Kiran": "the man"}."""
+    for name in sorted(names or {}, key=len, reverse=True):
+        what = re.sub(rf'\b{re.escape(name)}\b', names[name], what)
+    return what
+
+
 def question(what, right):
     """'oars', 2 -> a question it answers reliably, and the answers to weigh. Counting works; "find the mistake" does not: it praises everything."""
     if what.rstrip().endswith('?'):
@@ -158,7 +165,7 @@ def main(argv):
         return 0
     told = []
     for j in jobs:   # {"image": path, "check": {"oars": 2, "Is somebody standing in the water?": "no"}}
-        told.append({what: round(v, 3) for what, v in zip(j['check'], e.facts(j['image'], [question(*c) for c in j['check'].items()]))})
+        told.append({what: round(v, 3) for what, v in zip(j['check'], e.facts(j['image'], [question(known(what, j.get('names')), right) for what, right in j['check'].items()]))})
         print('judge:', os.path.basename(j['image']), ', '.join(f'{k} {j["check"][k]}: {v:.0%}' for k, v in told[-1].items()), flush=True)
     json.dump(told, open(argv[argv.index('--out') + 1], 'w', encoding='utf-8'))
     return 0
