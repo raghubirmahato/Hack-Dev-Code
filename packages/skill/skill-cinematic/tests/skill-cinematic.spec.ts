@@ -138,7 +138,7 @@ describe('video studio skill', () => {
 
   it.skipIf(python === undefined)('names only building blocks that exist', async () => {
     const modules = 'cine|world|library|people|places|hair|motion|drawn|collage|letters|sound|edit|model|post|desk|edits'
-    const listed = spawnSync(python ?? '', ['-B', join(assets, 'kit.py'), 'help'], { encoding: 'utf8', env: { ...process.env, PYTHONUTF8: '1' } })
+    const listed = spawnSync(python ?? '', ['-B', join(assets, 'kit.py'), 'help', 'all'], { encoding: 'utf8', env: { ...process.env, PYTHONUTF8: '1' } })
     expect(listed.status).toBe(0)
     const named = listed.stdout.matchAll(new RegExp(`^(?:${modules})\\.([\\w.]+)`, 'gm'))
     const blocks = new Set([...named].map(match => match[1]))

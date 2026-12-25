@@ -164,7 +164,9 @@ def painted():
 
 def helps(words_):
     """Signatures and descriptions, read from the files, so nothing has to be imported. A word that is the name of a block shows that block
-    alone, with example lines from a tested model or scene; any other word searches names and descriptions."""
+    alone, with example lines from a tested model or scene; any other word searches names and descriptions. No word gives the names alone,
+    `all` everything."""
+    short, words_ = not words_, [] if words_ == ['all'] else words_
     blocks, wanted = [], [w.lower().split('.')[-1] for w in words_]
     for name in ('story', 'painter', 'recordist', 'judge', 'model', 'cine', 'world', 'places', 'people', 'hair', 'motion', 'drawn', 'collage', 'letters', 'paint', 'library', 'sound', 'edit', 'review', 'post', 'desk', 'edits'):
         if not os.path.exists(os.path.join(HERE, name + '.py')):
@@ -177,6 +179,11 @@ def helps(words_):
         blocks += [(name, owner, n, ast.get_docstring(n) or '') for n, owner in items if not (owner or n.name).startswith('_')]
     names = {n.name.lower() for _, _, n, _ in blocks}
     exact, loose = {w for w in wanted if w in names}, [w for w in wanted if w not in names]
+    if short:
+        for part in dict.fromkeys(b[0] for b in blocks):
+            print(f"{part}: " + ', '.join(n.name + ('()' if isinstance(n, ast.FunctionDef) else '') for name, owner, n, _ in blocks if name == part and not owner))
+        print('\nhelp <name> [<name> ...] explains blocks, help <part> a whole part, and any other word searches; a film from words needs none of this, only kit.py story.')
+        return 0
     shown = 0
     for name, owner, n, doc in blocks:
         named = n.name.lower() in exact or owner[:-1].lower() in exact
@@ -191,7 +198,7 @@ def helps(words_):
             print('    all kinds: ' + ', '.join(k.value for k in kinds))
         shown += 1
     if not shown:
-        print('nothing matches; run help without a word to see everything')
+        print('nothing matches; run help without a word to see all names')
     return 0
 
 

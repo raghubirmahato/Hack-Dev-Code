@@ -94,7 +94,7 @@ def harbour(frames=96, mood=-0.2):    # mood: stops darker or brighter than a ne
     return dict(bloom=.4)
 ```
 
-Metres, z up, things face -y towards the camera; a person is 1.75. `help` lists everything. The main blocks:
+Metres, z up, things face -y towards the camera; a person is 1.75. `help` lists every name. The main blocks:
 
 | Need | Blocks |
 |---|---|
