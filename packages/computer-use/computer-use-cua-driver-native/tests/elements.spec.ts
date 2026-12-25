@@ -150,6 +150,50 @@ describe('acting and checking in one call', () => {
     expect(actions.filter(action => action.startsWith('pointer 700,560 left'))).toHaveLength(3)
   })
 
+  it('waits for a dialog that takes a moment to open, and says when an action changed nothing', async () => {
+    const { backend } = fakeDesktop()
+    const plain = backend.windows.bind(backend)
+    const dialog: WindowInfo = {
+      handle: 30, pid: 1, process: 'notepad', title: 'Replace', x: 0, y: 0, width: 300, height: 200, minimized: false, foreground: true,
+    }
+    let opensAt = Infinity
+    backend.windows = async () => Date.now() < opensAt ? await plain()
+      : [...(await plain()).map(window => ({ ...window, foreground: false })), dialog]
+    const readText = backend.readText.bind(backend)
+    backend.readText = async handle => handle === 30
+      ? '[1] Edit "Search for"\n[2] Edit "Replace with"\n[3] Button "Replace All"'
+      : await readText(handle)
+    await mount(backend)
+    await call('desktop_window', { action: 'read' })
+    expect((await call('desktop_keys', { keys: 'f9', then_read: true })).text).toContain('Nothing in it has changed since the last look.')
+    opensAt = Date.now() + 700
+    const opened = await call('desktop_keys', { keys: 'ctrl+h', then_read: true })
+    expect(opened.text).toContain('Now in front: handle 30')
+    expect(opened.text).toContain('Replace All')
+    expect(opened.text).not.toContain('Nothing in it has changed')
+  })
+
+  it('shows the controls of the window that opening an app or a file brings up', async () => {
+    const { backend } = fakeDesktop()
+    const plain = backend.windows.bind(backend)
+    const editor: WindowInfo = {
+      handle: 40, pid: 4, process: 'editor', title: 'notes.txt - Editor', x: 0, y: 0, width: 300, height: 200, minimized: false, foreground: true,
+    }
+    let open = false
+    backend.windows = async () => open ? [...(await plain()).map(window => ({ ...window, foreground: false })), editor] : await plain()
+    backend.launch = async (app) => { open = true; return `Started ${app}` }
+    backend.open = async () => { open = true }
+    backend.readText = async () => '[1] Menu "File"\n[2] Menu "Edit"\n[3] Document "notes"'
+    await mount(backend)
+    const file = await call('desktop_open', { target: 'C:/notes.txt' })
+    expect(file.text).toContain('in handle 40')
+    expect(file.text).toContain('[3] Document')
+    open = false
+    const app = await call('desktop_open', { app: 'Editor' })
+    expect(app.text).toContain('New window: handle 40')
+    expect(app.text).toContain('It shows:')
+  })
+
   it('does not fail an action that happened because the window could not be read afterwards', async () => {
     const { backend } = fakeDesktop()
     backend.readText = async () => { throw new Error('access denied') }

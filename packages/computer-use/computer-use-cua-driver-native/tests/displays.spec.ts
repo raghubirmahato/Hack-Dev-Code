@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { LINUX_PASTE, fitScale, linuxBackend, linuxDragArgs, parseWmctrl, parseXrandr, selectWindow, waitForWindow, windowOutcome, windowsBackend } from '../src/displays.ts'
+import { LINUX_PASTE, OPEN_SCRIPT, fitScale, linuxBackend, linuxDragArgs, parseWmctrl, parseXrandr, selectWindow, waitForWindow, windowOutcome, windowsBackend } from '../src/displays.ts'
 import type { CommandRunner, WindowInfo } from '../src/displays.ts'
 import { parseKeys } from '../src/keys.ts'
 
@@ -230,7 +230,7 @@ describe('real keyboard input', () => {
       ['xdotool', 'mousemove', '--sync', '1', '2', 'click', '--repeat', '2', '6'],
       ['xdotool', ...linuxDragArgs(0, 0, 50, 60, '3')],
       ['wmctrl', '-ir', '0x1400007', '-b', 'add,maximized_vert,maximized_horz'],
-      ['xdg-open', 'https://example.com'],
+      ['sh', '-c', OPEN_SCRIPT, 'sh', 'https://example.com'],
     ])
   })
 })

@@ -1689,12 +1689,25 @@ export function linuxDragArgs(fromX: number, fromY: number, toX: number, toY: nu
 }
 
 /**
+ * Shell lines that run "$@", a program that starts an app and ends. The app inherits its output, so with ours the call
+ * would last until the app closes: it gets a file, which is printed when starting fails. One that is still running
+ * after 8 s is the app itself.
+ */
+const STARTER = 'out=$(mktemp); setsid "$@" >"$out" 2>&1 </dev/null & pid=$!; n=0; '
+  + 'while kill -0 $pid 2>/dev/null; do n=$((n+1)); [ $n -gt 80 ] && { rm -f "$out"; exit 0; }; sleep 0.1; done; '
+  + 'wait $pid; code=$?; [ $code = 0 ] || cat "$out" >&2; rm -f "$out"; [ $code = 0 ] || exit $code'
+
+/**
  * Shell script that starts $1 detached from this process: a command on PATH with its arguments (split on spaces with
  * globbing off, never run through a shell), else a desktop entry id through gtk-launch. Later arguments are
  * NAME=value settings for the app's environment.
  */
 export const LAUNCH_SCRIPT = 'app="$1"; shift; vars="$*"; set -f; set -- $app; '
-  + 'if command -v "$1" >/dev/null 2>&1; then env $vars setsid -f "$@" >/dev/null 2>&1; else env $vars gtk-launch "$app"; fi'
+  + 'if command -v "$1" >/dev/null 2>&1; then env $vars setsid -f "$@" >/dev/null 2>&1; else set -- env $vars gtk-launch "$app"; '
+  + `${STARTER}; fi`
+
+/** Shell script that opens $1 with its default app. */
+export const OPEN_SCRIPT = `set -- xdg-open "$1"; ${STARTER}`
 
 /**
  * Settings that make apps open as X11 apps under XWayland: GTK, Qt, SDL and Firefox through their own switches, and
@@ -2615,7 +2628,7 @@ export function linuxBackend(
     },
     async open(target) {
       const safe = assertSafeOpenTarget(target)
-      await helper('xdg-open', [safe])
+      await helper('sh', ['-c', OPEN_SCRIPT, 'sh', safe])
     },
     async readText(handle) {
       // An app needs a moment to show what was typed or pressed; reading at once would return the state before it.
@@ -3324,19 +3337,37 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       description: 'After the action, also return what the window in front now shows (its numbered controls and text), so the result is checked in this call instead of a second one.',
     },
   } as const
+  /** What each window showed when a task last read it, so a later look can tell whether an action did anything. */
+  const lastShown = new Map<number, string>()
+  /** The numbered controls and text of a window, cut to a size that fits a result. */
+  const showWindow = async (window: WindowInfo, signal: AbortSignal): Promise<string> => {
+    const text = await windowText(window, signal)
+    return `${describeWindow(window)}\n${text.length > 0 ? cutShown(text) : '(no readable text; capture it with desktop_screenshot)'}`
+  }
   /**
    * What the window in front shows once an action has had a moment to take effect: the action and its check in one
-   * call. A window that cannot be read does not fail the action that already happened.
+   * call. A dialog takes longer to open than a letter to appear, so while the window in front still shows what it did
+   * at the last look, this looks again for a moment. A window that cannot be read does not fail the action that
+   * already happened.
    */
   const observe = async (wanted: boolean | undefined, signal: AbortSignal): Promise<string> => {
     if (wanted !== true) return ''
     await pause(OBSERVE_SETTLE_MS, signal)
+    const deadline = Date.now() + OBSERVE_CHANGE_MS
     try {
-      const window = await chosenWindow()
-      const text = await windowText(window, signal)
-      const shown = text.length > OBSERVE_MAX_CHARS ? `${text.slice(0, OBSERVE_MAX_CHARS)}\n… (cut; read the window for the rest)` : text
-      return `\nNow in front: ${describeWindow(window)}\n${shown.length > 0 ? shown : '(no readable text; capture it with desktop_screenshot)'}`
+      for (;;) {
+        const window = await chosenWindow()
+        const before = lastShown.get(window.handle)
+        const shown = await showWindow(window, signal)
+        const same = before !== undefined && before === `${window.title}\n${shown.slice(shown.indexOf('\n') + 1)}`
+        if (same && Date.now() < deadline) {
+          await pause(OBSERVE_SETTLE_MS, signal)
+          continue
+        }
+        return `\nNow in front: ${shown}${same ? '\n(Nothing in it has changed since the last look.)' : ''}`
+      }
     } catch (error) {
+      signal.throwIfAborted()
       return `\nThe window in front could not be read: ${error instanceof Error ? error.message : String(error)}`
     }
   }
@@ -3698,7 +3729,10 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       if (backend.ocr === undefined) throw error
       return ''
     })).trimEnd()
-    if (text.split('\n').filter(line => line.trim().length > 0).length >= 3 || backend.ocr === undefined) return text
+    if (text.split('\n').filter(line => line.trim().length > 0).length >= 3 || backend.ocr === undefined) {
+      lastShown.set(window.handle, `${window.title}\n${cutShown(text)}`)
+      return text
+    }
     const lines = await windowOcr(window, signal).catch(() => [])
     if (lines.length === 0) return text
     return `${text.length > 0 ? `${text}\n` : ''}The window exposes few controls; text recognized on screen (centre points for desktop_pointer):\n${formatOcr(lines)}`
@@ -3786,8 +3820,19 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       : ''
     return `Moved; now ${describeWindow(now)}.${kept}${placed}`
   }
+  /** What a window that just opened shows, for the result of opening it; nothing when it cannot be read. */
+  const contents = async (window: WindowInfo, signal: AbortSignal): Promise<string> => {
+    try {
+      const shown = await showWindow(window, signal)
+      return `\nIt shows:${shown.slice(shown.indexOf('\n'))}`
+    } catch (error) {
+      signal.throwIfAborted()
+      return `\nIt could not be read yet: ${error instanceof Error ? error.message : String(error)}`
+    }
+  }
+
   /** Start an app by name and report the window it opened. */
-  const launchApp = async (app: string, signal?: AbortSignal): Promise<string> => {
+  const launchApp = async (app: string, signal?: AbortSignal, onWindow?: (window: WindowInfo) => void): Promise<string> => {
     const trimmed = app.trim()
     if (trimmed.length === 0) throw new CuaDriverError('app is empty', 'CUA_DRIVER_INVALID_ARGUMENT')
     const name = assertSafeOpenTarget(trimmed)
@@ -3810,6 +3855,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       const main = (matching.length > 0 ? matching : pool).toSorted((a, b) => b.width * b.height - a.width * a.height)[0] as WindowInfo
       // Only windows of the same process: another app started at the same moment is not this one's prompt.
       const others = pool.filter(window => window.handle !== main.handle && window.pid === main.pid)
+      onWindow?.(main)
       return `${started}. New window: ${describeWindow(main)}`
         + (others.length > 0 ? `. It also opened ${others.map(describeWindow).join('; ')}: a prompt there may need an answer first` : '')
     }
@@ -4315,7 +4361,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
 
   ctx.tools.register(defineTool({
     name: 'desktop_open',
-    description: 'Start an installed app by name (app: "Calculator", "Microsoft Word", "Visual Studio Code", "chrome") and report the window it opened; or open a file, folder, URL, or a system page (on Windows, settings pages such as ms-settings:display or ms-settings:network) with its default app, the way double-clicking it would.',
+    description: 'Start an installed app by name (app: "Calculator", "Microsoft Word", "Visual Studio Code", "chrome") and report the window it opened with its numbered controls; or open a file, folder, URL, or a system page (on Windows, settings pages such as ms-settings:display or ms-settings:network) with its default app, the way double-clicking it would.',
     parameters: {
       app: { type: 'string', description: 'Name of an installed app as shown in the Start menu or application menu, or its command (on Linux with arguments, such as "mousepad --disable-server").' },
       target: {
@@ -4326,16 +4372,32 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     },
     output: { schema: DONE_SCHEMA, render: (_args, value) => [{ type: 'text', text: value.done }] },
     async execute(args: { app?: string; target?: string }, execution) {
-      if (args.app !== undefined && args.app.trim().length > 0) return { done: await launchApp(args.app, execution.signal) }
+      if (args.app !== undefined && args.app.trim().length > 0) {
+        let main: WindowInfo | undefined
+        const started = await launchApp(args.app, execution.signal, (window) => { main = window })
+        return { done: `${started}${main === undefined ? '' : await contents(main, execution.signal)}` }
+      }
       const raw = (args.target ?? '').trim()
       if (raw.length === 0) {
         throw new CuaDriverError('pass app (an app name) or target (a path, URL or URI)', 'CUA_DRIVER_INVALID_ARGUMENT')
       }
       const opened = assertSafeOpenTarget(raw)
+      if (isWebAddress(opened)) {
+        await backend.open(opened)
+        return { done: `Opened ${opened} in the default browser. When opening it was the whole request, it is done: do not check the window.` }
+      }
+      const before = new Map((await backend.windows()).map(window => [window.handle, window.title]))
       await backend.open(opened)
-      return { done: isWebAddress(opened)
-        ? `Opened ${opened} in the default browser. When opening it was the whole request, it is done: do not check the window.`
-        : `Opened ${opened}. If you need its window, use desktop_window wait or list.` }
+      // A file opens in a new window, or in one that is open already, which then changes its title.
+      const deadline = Date.now() + 6_000
+      while (Date.now() < deadline) {
+        await pause(OBSERVE_SETTLE_MS, execution.signal)
+        const changed = (await backend.windows()).filter(window => window.foreground && before.get(window.handle) !== window.title)[0]
+        if (changed === undefined) continue
+        await pause(OBSERVE_SETTLE_MS, execution.signal)
+        return { done: `Opened ${opened} in ${describeWindow(changed)}${await contents(changed, execution.signal)}` }
+      }
+      return { done: `Opened ${opened}. No window has come to the front for it yet; find it with desktop_window list.` }
     },
   }), options)
 
@@ -5191,8 +5253,16 @@ const ELEMENT_POLL_MS = 250
 /** How long an action is given to take effect before `then_read` reads the window. */
 const OBSERVE_SETTLE_MS = 300
 
+/** How long a result waits for an action to show an effect before it says that nothing changed. */
+const OBSERVE_CHANGE_MS = 1200
+
 /** Longest window text `then_read` returns. */
 const OBSERVE_MAX_CHARS = 6000
+
+/** Window text cut to {@link OBSERVE_MAX_CHARS}. */
+function cutShown(text: string): string {
+  return text.length > OBSERVE_MAX_CHARS ? `${text.slice(0, OBSERVE_MAX_CHARS)}\n… (cut; read the window for the rest)` : text
+}
 
 /** Wait, ending early with the cancellation when the call is cancelled. */
 function pause(ms: number, signal: AbortSignal): Promise<void> {
