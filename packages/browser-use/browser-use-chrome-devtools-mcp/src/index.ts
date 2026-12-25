@@ -116,6 +116,9 @@ const channel = Schema.union(['stable', 'beta', 'dev', 'canary'] as const)
 export const CHROME_GROUP = {
   name: 'chrome',
   description: 'control Google Chrome, the person\'s own signed-in Chrome when it allows remote debugging: open, read and switch tabs, click, fill forms, run page scripts, take screenshots, read console and network. Prefer it to desktop control for anything on a website.',
+  hint: 'Fill in a whole form with one fill_form call, using the uids of one take_snapshot: text as it is, a drop-down by the text of its option, '
+    + 'a date on the Date element itself (not its month, day and year parts) as YYYY-MM-DD, a radio button or check box as true. '
+    + 'Pass includeSnapshot to see the outcome of an action in the same call.',
 }
 
 /** Accepted input: a launch may leave `headless` out, which means true. */

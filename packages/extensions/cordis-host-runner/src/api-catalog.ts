@@ -12551,7 +12551,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'McpToolGroup',
-    declaration: 'export interface McpToolGroup {\n    name: string;\n    description: string;\n}',
+    declaration: 'export interface McpToolGroup {\n    name: string;\n    description: string;\n    hint?: string;\n}',
   },
   {
     name: 'MeaningReader',
@@ -15807,11 +15807,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ToolGroup',
-    declaration: 'export interface ToolGroup {\n    readonly name: string;\n    readonly description: string;\n}',
+    declaration: 'export interface ToolGroup {\n    readonly name: string;\n    readonly description: string;\n    readonly hint?: string | undefined;\n}',
   },
   {
     name: 'ToolGroups',
-    declaration: 'export class ToolGroups {\n    constructor(private readonly restore: (agent: object) => Iterable<string> = () => []);\n    join(name: string, description: string, tool?: string): () => void;\n    has(name: string): boolean;\n    groupOf(tool: string): string | undefined;\n    get size(): number;\n    isLoaded(agent: object, name: string): boolean;\n    load(agent: object, name: string): boolean;\n    describe(agent?: object): string;\n}',
+    declaration: 'export class ToolGroups {\n    constructor(private readonly restore: (agent: object) => Iterable<string> = () => []);\n    join(name: string, description: string, tool?: string, hint?: string): () => void;\n    has(name: string): boolean;\n    groupOf(tool: string): string | undefined;\n    hintOf(name: string): string | undefined;\n    get size(): number;\n    isLoaded(agent: object, name: string): boolean;\n    load(agent: object, name: string): boolean;\n    describe(agent?: object): string;\n}',
   },
   {
     name: 'ToolGuard',

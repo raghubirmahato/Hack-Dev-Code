@@ -13,9 +13,9 @@ import { OAuthSchema } from './oauth-options.ts'
 import type { McpOAuthConfigInput } from './oauth-options.ts'
 import type { Config, McpToolGroup, StdioConfig, StreamableHttpConfig } from './index.ts'
 
-/** Optional group: absent, or both fields. */
+/** Optional group: absent, or name and description with an optional hint. */
 const McpToolGroupSchema: z<McpToolGroup | undefined> = z.union([
-  z.object({ name: z.string().required(), description: z.string().required() }),
+  z.object({ name: z.string().required(), description: z.string().required(), hint: z.string() }),
   z.const(undefined),
 ])
 

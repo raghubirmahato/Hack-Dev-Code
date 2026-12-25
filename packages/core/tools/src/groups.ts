@@ -10,6 +10,8 @@ export interface ToolGroup {
   readonly name: string
   /** What the group's tools do, shown to the model in the list of groups. */
   readonly description: string
+  /** How to use the tools well, told once in the result of `load_tools`, so it costs nothing before. */
+  readonly hint?: string | undefined
 }
 
 /** Options of one tool registration. */
@@ -97,6 +99,7 @@ export function groupsLoadedIn(
 /** One declared group. */
 interface GroupRecord {
   readonly description: string
+  readonly hint: string | undefined
   /** Registrations currently tagged with the group. */
   members: number
 }
@@ -129,11 +132,12 @@ export class ToolGroups {
    * @param name - group name, such as `desktop`.
    * @param description - what the group's tools do, shown to the model.
    * @param tool - the member's tool name, when it has one.
+   * @param hint - how to use the tools well, for the result of `load_tools`.
    * @returns the disposer that removes this member, and the group when it was the last.
    */
-  join(name: string, description: string, tool?: string): () => void {
+  join(name: string, description: string, tool?: string, hint?: string): () => void {
     const record = this.groups.get(name)
-    if (record === undefined) this.groups.set(name, { description, members: 1 })
+    if (record === undefined) this.groups.set(name, { description, hint, members: 1 })
     else record.members += 1
     if (tool !== undefined) {
       const entry = this.tools.get(tool)
@@ -169,6 +173,15 @@ export class ToolGroups {
    */
   groupOf(tool: string): string | undefined {
     return this.tools.get(tool)?.group
+  }
+
+  /**
+   * How to use a group's tools well.
+   * @param name - group name.
+   * @returns the hint, or undefined when the group has none.
+   */
+  hintOf(name: string): string | undefined {
+    return this.groups.get(name)?.hint
   }
 
   /** Whether any group is declared. */

@@ -38,7 +38,7 @@ export interface ToolBridgeOptions {
   /** On-demand loading: the generation is published to this loader instead of the tool registry. */
   loader?: McpToolLoader
   /** On-demand group for this server's tools; omitted tools are always available. */
-  toolGroup?: { name: string; description: string }
+  toolGroup?: { name: string; description: string; hint?: string }
   /** Registers the generation's tools and records them for the instance's status handle. */
   registrar: McpToolRegistrar
   /** Supervised connection: lets a call the server refused for its session be sent once more after the reconnect. */

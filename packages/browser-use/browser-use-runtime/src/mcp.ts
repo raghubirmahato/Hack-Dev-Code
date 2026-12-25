@@ -100,7 +100,7 @@ export interface SessionMcpOptions {
   /** Per-call timeout override; omission retains the MCP client default. */
   toolCallTimeoutMs?: number
   /** On-demand tool group the browser tools belong to; omission keeps them always available. */
-  toolGroup?: { name: string; description: string }
+  toolGroup?: { name: string; description: string; hint?: string }
 }
 
 interface ClientState {

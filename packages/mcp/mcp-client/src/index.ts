@@ -75,6 +75,8 @@ export interface McpToolGroup {
   name: string
   /** What the group's tools do, shown to the model in the list of groups. */
   description: string
+  /** How to use the tools well, told once when the group is loaded. */
+  hint?: string
 }
 
 /** Config for connecting to an MCP server over a child-process stdio transport. */

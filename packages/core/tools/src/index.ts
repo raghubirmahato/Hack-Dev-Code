@@ -274,7 +274,7 @@ export class ToolsService extends Service implements ToolRegistry {
         this.unloadLoader?.()
         this.unloadLoader = undefined
       }
-      yield this.groups.join(group.name, group.description, tool.name)
+      yield this.groups.join(group.name, group.description, tool.name, group.hint)
       // The tool lives in the calling scope, like any registration: each Agent's own grouped tools (a per-Session
       // browser, say) stay its own, and two Agents may register the same names without colliding.
       yield this.layers.effect(this.ctx, layer => this.insertGrouped(layer, tool), { label: 'tools.register() grouped' })
@@ -333,7 +333,8 @@ export class ToolsService extends Service implements ToolRegistry {
         }
         for (const name of names) this.groups.load(exec.agent, name)
         this.notifyChange()
-        return Promise.resolve({ result: `Loaded the ${names.join(', ')} tools; they are available from your next step.` })
+        const hints = names.flatMap(name => this.groups.hintOf(name) ?? []).map(hint => `\n${hint}`).join('')
+        return Promise.resolve({ result: `Loaded the ${names.join(', ')} tools; they are available from your next step.${hints}` })
       },
     })
     const removeTool = this.layers.effect(this.home, layer => layer.tools.insert(LOAD_TOOLS_NAME, loader), { label: 'tools.groups loader' })

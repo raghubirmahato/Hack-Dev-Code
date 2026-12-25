@@ -53,6 +53,13 @@ async function setup() {
   return { ctx, agent, execute, call, names }
 }
 
+it('tells how to use a group well when it is loaded, not before', async () => {
+  const h = await setup()
+  h.ctx.tools.register(plainTool('screen'), { group: { name: 'desktop', description: 'operate the desktop', hint: 'Look first.' } })
+  expect(h.ctx.tools.groups.describe(h.agent)).not.toContain('Look first.')
+  expect(JSON.stringify((await h.execute({ name: 'load_tools', arguments: { group: 'desktop' } })).content)).toContain('next step.\\nLook first.')
+})
+
 it('keeps a grouped tool out until the agent loads its group, and removes the group with its last tool', async () => {
   const h = await setup()
   const remove = h.ctx.tools.register(plainTool('screen'), { group: { name: 'desktop', description: 'operate the desktop' } })
