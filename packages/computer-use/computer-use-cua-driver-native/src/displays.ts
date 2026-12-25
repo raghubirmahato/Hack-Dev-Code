@@ -3979,6 +3979,33 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       'CUA_DRIVER_CONFLICT',
     )
   }
+  /** How many browser tabs each task opened and has not closed again. */
+  const ownTabs = new RecentMap<string, number>(REMEMBERED_WINDOWS)
+  /** Tasks that were told once that the keys they sent would hit the person's own tab. */
+  const toldOfTabs = new RecentMap<string, true>(REMEMBERED_WINDOWS)
+  /**
+   * Keep keys that replace or close the page in front away from a browser tab that the task did not open: the first
+   * time they are refused with the way to do it, and sent when the task insists.
+   */
+  const spareTab = async (chords: readonly Chord[], owner: string): Promise<void> => {
+    const front = (await backend.windows()).find(window => window.foreground)
+    if (front === undefined || !BROWSERS.test(front.process)) return
+    let own = ownTabs.get(owner) ?? 0
+    for (const chord of chords) {
+      const name = chord.names.join('+').toLowerCase()
+      if (NEW_TAB.has(name)) own += 1
+      else if (own === 0 && (TAB_REPLACING.has(name) || TAB_CLOSING.has(name)) && !toldOfTabs.has(owner)) {
+        toldOfTabs.set(owner, true)
+        throw new CuaDriverError(
+          `${name} would ${TAB_CLOSING.has(name) ? 'close' : 'replace'} the page the person has open in ${describeWindow(front)}. Nothing was sent. `
+          + 'Do work on a web page with the browser tools (load the chrome group), or press ctrl+t first for a tab of your own. '
+          + 'Only when the person asked for exactly this tab, send the same keys again.',
+          'CUA_DRIVER_CONFLICT',
+        )
+      } else if (TAB_CLOSING.has(name)) own = Math.max(0, own - 1)
+    }
+    ownTabs.set(owner, own)
+  }
   /**
    * What one window shows, for telling whether it is still changing: its text, or a fingerprint of a small capture
    * of it when it exposes no text (a canvas, a game, a video).
@@ -4530,6 +4557,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       const done = await verified(expectation, [], execution.signal, async () => {
         const receiver = await target(args.window, args.title, execution.signal)
         await admit(ownerOf(execution), undefined)
+        await spareTab(chords, ownerOf(execution))
         await backend.keys(Array.from({ length: repeat }, () => chords).flat(), execution.signal)
         return `Pressed ${args.keys}${repeat > 1 ? ` x${String(repeat)}` : ''} into ${receiver}`
       })
@@ -4670,6 +4698,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       const opened = assertSafeOpenTarget(raw)
       if (isWebAddress(opened)) {
         await backend.open(opened)
+        ownTabs.set(ownerOf(execution), (ownTabs.get(ownerOf(execution)) ?? 0) + 1)
         return {
           done: `Opened ${opened} in the default browser. When opening it was the whole request, it is done: do not check the window. `
             + 'To read the page or do something on it, open the address once more with the browser tools (the chrome group), if you have them: '
@@ -5587,12 +5616,15 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       case 'open': {
         const raw = (step.target ?? '').trim()
         if (raw.length === 0) throw new CuaDriverError('open needs target', 'CUA_DRIVER_INVALID_ARGUMENT')
-        return openStep(assertSafeOpenTarget(raw), signal)
+        const opened = assertSafeOpenTarget(raw)
+        if (isWebAddress(opened)) ownTabs.set(owner, (ownTabs.get(owner) ?? 0) + 1)
+        return openStep(opened, signal)
       }
       case 'keys': {
         const chords = parseKeys(step.keys ?? '')
         const receiver = await target(step.handle, step.title, signal)
         await admit(owner, undefined)
+        await spareTab(chords, owner)
         await backend.keys(chords, signal)
         return `pressed ${step.keys ?? ''} into ${receiver}`
       }
@@ -5856,6 +5888,13 @@ const OPTION_ROLES: ReadonlySet<string> = new Set(['ListItem', 'MenuItem', 'Tabl
 
 /** How long a step of a sequence waits for the window it names. */
 const STEP_WINDOW_MS = 2500
+
+/** Web browsers, by process name. */
+const BROWSERS = /^(?:google-)?(?:chrome|chromium|msedge|microsoft-edge|firefox|brave|opera|vivaldi|librewolf)/iu
+/** Browser keys that open a tab, that lead away from the page in front, and that close it. */
+const NEW_TAB: ReadonlySet<string> = new Set(['ctrl+t', 'ctrl+n', 'ctrl+shift+n', 'ctrl+shift+t'])
+const TAB_REPLACING: ReadonlySet<string> = new Set(['ctrl+l', 'alt+d', 'f6', 'alt+left', 'alt+home'])
+const TAB_CLOSING: ReadonlySet<string> = new Set(['ctrl+w', 'ctrl+f4', 'ctrl+shift+w'])
 
 /** How long a menu gets to open. */
 const MENU_SETTLE_MS = 350

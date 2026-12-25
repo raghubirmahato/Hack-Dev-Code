@@ -157,6 +157,21 @@ describe('desktop_sequence', () => {
     expect(text(result)).toContain('a.txt')
   })
 
+  it('does not type over or close a browser tab that the person has open', async () => {
+    const { backend, actions } = fakeDesktop()
+    backend.windows = async () => [{
+      handle: 9, pid: 9, process: 'chrome', title: 'My mail - Google Chrome', x: 0, y: 0, width: 800, height: 600, minimized: false, foreground: true,
+    }]
+    await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+    const refused = await run([{ action: 'keys', keys: 'ctrl+l' }, { action: 'type', text: 'example.com' }])
+    expect(refused.isError).toBe(true)
+    expect(text(refused)).toContain('ctrl+l would replace the page the person has open')
+    expect(actions).toEqual([])
+    // In a tab of its own it may go where it wants, and close that one.
+    expect((await run([{ action: 'keys', keys: 'ctrl+t' }, { action: 'keys', keys: 'ctrl+l' }, { action: 'keys', keys: 'ctrl+w' }])).isError).toBe(false)
+    expect(actions).toEqual(['keys ctrl+t', 'keys ctrl+l', 'keys ctrl+w'])
+  })
+
   it('launches an app by name, moves its window and waits for text in one call', async () => {
     const { backend, actions } = fakeDesktop()
     backend.readText = async handle => handle === 4 ? 'Text: Display is 12\n' : ''
