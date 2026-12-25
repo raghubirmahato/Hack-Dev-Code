@@ -3355,6 +3355,24 @@ const SEQUENCE_STEP_SPEC = {
 } as const
 
 /**
+ * A tool that takes the number of a window under either name. Windows are listed with a handle, the tools that act on
+ * one take a window, and a number passed under the other name was ignored: the tool then used the window in front.
+ */
+function sameWindow(definition: ToolDefinition): ToolDefinition {
+  const parameters = JSON.stringify(definition.parameters)
+  const own = parameters.includes('"window":{') ? 'window' : 'handle'
+  if (!parameters.includes(`"${own}":{`)) return definition
+  const other = own === 'window' ? 'handle' : 'window'
+  return {
+    ...definition,
+    execute(args, execution) {
+      const given = (typeof args === 'object' && args !== null ? args : {}) as Readonly<Record<string, unknown>>
+      return definition.execute(typeof given[other] === 'number' && given[own] === undefined ? { ...given, [own]: given[other] } : args, execution)
+    },
+  }
+}
+
+/**
  * Register the whole-desktop tools.
  * @param ctx - context with the tool registry.
  * @param source - platform backend.
@@ -3362,6 +3380,7 @@ const SEQUENCE_STEP_SPEC = {
  * @param toolOptions - optional overrides such as the playbook storage directory.
  */
 export function registerDisplayTools(ctx: Context, source: DisplayBackend, group?: Group, toolOptions?: DisplayToolOptions): void {
+  const register = (definition: ToolDefinition, how: typeof options): void => { ctx.tools.register(sameWindow(definition), how) }
   const options = group === undefined ? {} : { group }
   const resolvePlaybooksDir = (): string => toolOptions?.playbooksDir ?? defaultPlaybooksDir()
   /** Input calls sent so far: an action that fails before sending any has nothing to release. */
@@ -4030,7 +4049,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
 
   const setup = backend.setup?.bind(backend)
   if (setup !== undefined) {
-    ctx.tools.register(defineTool({
+    register(defineTool({
       name: 'desktop_setup',
       description: 'Check which desktop features work in this session (input, windows, screenshots, clipboard, text recognition, controls by name) and what is missing for the rest, with one command that installs it. Use it when a desktop tool reports a missing helper, or before long desktop work on a new machine.',
       parameters: {},
@@ -4041,7 +4060,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     }), options)
   }
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'desktop_list_displays',
     description: 'List every connected display with its index, name, whether it is primary, and its size and position in virtual-desktop pixels.',
     parameters: {},
@@ -4199,7 +4218,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       return { content: [{ type: 'text', text }, { type: 'image', data, mimeType: 'image/png' }] }
     },
   })
-  ctx.tools.register(screenshot, options)
+  register(screenshot, options)
 
   /**
    * An action tool whose result also shows the window, for a task that follows it by pictures. Somebody who watches a
@@ -4236,7 +4255,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     }
   }
 
-  ctx.tools.register(watched(defineTool({
+  register(watched(defineTool({
     name: 'desktop_pointer',
     description: 'Move the real mouse pointer to virtual-desktop coordinates on any display and optionally click. Coordinates of a display start at its x and y from desktop_list_displays.',
     parameters: {
@@ -4305,7 +4324,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     },
   })), options)
 
-  ctx.tools.register(watched(defineTool({
+  register(watched(defineTool({
     name: 'desktop_drag',
     description: 'Press a mouse button at one virtual-desktop point, move smoothly to another (also across displays) and release: drag files, windows, sliders, selections or drawings.',
     parameters: {
@@ -4336,7 +4355,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     },
   })), options)
 
-  ctx.tools.register(watched(defineTool({
+  register(watched(defineTool({
     name: 'desktop_scroll',
     description: 'Turn the real mouse wheel over a virtual-desktop point, scrolling whatever is under it.',
     parameters: {
@@ -4366,7 +4385,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     },
   })), options)
 
-  ctx.tools.register(watched(defineTool({
+  register(watched(defineTool({
     name: 'desktop_keys',
     description: 'Press key chords with the real keyboard into the foreground window or the shell: "ctrl+s", "win+r", "alt+f4", "ctrl+shift+esc", or several in order such as "alt+tab enter". Names: ctrl, shift, alt, win, enter, tab, esc, space, backspace, delete, home, end, pageup, pagedown, up, down, left, right, f1-f24, a-z, 0-9, punctuation, volumeup, volumedown, volumemute, playpause; write + as plus.',
     parameters: {
@@ -4422,7 +4441,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     },
   })), options)
 
-  ctx.tools.register(watched(defineTool({
+  register(watched(defineTool({
     name: 'desktop_type',
     description: 'Type text with the real keyboard into the focused control of the foreground window. Any characters and languages work; a newline presses Enter. Focus the right field first (click it or pass window or title).',
     parameters: {
@@ -4453,7 +4472,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     },
   })), options)
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'desktop_window',
     description: 'List visible top-level windows and dialogs (handle, process, title, position, foreground); read one window (every control numbered [n] with its type, name, value, centre point @(x,y) and state; far cheaper than a screenshot); '
       + 'focus, minimize, maximize, restore, close or move (position and size) one chosen by handle, title or process name; or wait until a window whose title contains title appears (or, with gone, closes), with text until a window shows that text, or with stable until it stops changing. '
@@ -4528,7 +4547,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     },
   }), options)
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'desktop_open',
     description: 'Start an installed app by name (app: "Calculator", "Microsoft Word", "Visual Studio Code", "chrome") and report the window it opened with its numbered controls; or open a file, folder, URL, or a system page (on Windows, settings pages such as ms-settings:display or ms-settings:network) with its default app, the way double-clicking it would.',
     parameters: {
@@ -4570,7 +4589,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     },
   }), options)
 
-  ctx.tools.register(watched(defineTool({
+  register(watched(defineTool({
     name: 'desktop_element',
     description: 'Act on one control of a window by its number [n] from desktop_window read, or by its visible name, type or automation id: find, click, double_click, right_click, invoke (press a button or menu item), toggle (a check box), expand or collapse (a tree item, combo box or menu), select (a list item, tab or radio button), set_value (fill a text box) or focus. '
       + 'Exact points come from the app, so no coordinates are guessed. When no control matches a name, click actions fall back to text recognized on screen.',
@@ -4606,7 +4625,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     },
   })), options)
 
-  ctx.tools.register(watched(defineTool({
+  register(watched(defineTool({
     name: 'desktop_fill',
     description: 'Fill in a form in one call: name each field by its label and give the value it should have. Text boxes, drop-down lists, check boxes, options, numbers, sliders and dates are each operated their own way, '
       + 'then the form is read back and the result says what every field shows. Use it whenever two or more fields are to be set, instead of a call per field. '
@@ -4636,7 +4655,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     },
   })), options)
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'desktop_ocr',
     description: 'Read the text shown on screen with text recognition: one window, one display, a region, or every display. Works for anything visible, including apps without accessible controls, games, remote desktops, images and video. '
       + 'Each line comes with its centre point in desktop pixels, ready for desktop_pointer.',
@@ -5256,7 +5275,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     return { done: `${done.join('\n')}\nForeground now: ${front === undefined ? 'the desktop or shell' : describeWindow(front)}` }
   }
 
-  ctx.tools.register(watched(defineTool({
+  register(watched(defineTool({
     name: 'desktop_sequence',
     description: 'Run several whole-desktop actions in order in one call, stopping at the first failure: launch, open, keys, type, wait, read, ocr, element, focus, minimize, maximize, restore, close, move, click, drag, scroll, sleep, reserve, release. '
       + 'Use it for steps whose outcome you can predict, such as launch an app, wait for its window, press a control by name, type, and end with read to check the result in the same call. '
@@ -5275,7 +5294,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     },
   })), options)
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'desktop_playbook',
     description: 'Save, list, run or delete named, parameterized desktop_sequence playbooks stored under the Hack Dev Code home. '
       + 'Steps may use {{name}} placeholders in string fields (target, text, keys, title, name, value, app, expect fields). '

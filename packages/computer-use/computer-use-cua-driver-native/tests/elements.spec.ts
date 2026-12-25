@@ -185,6 +185,16 @@ describe('acting and checking in one call', () => {
     expect(read.text).toContain('Start game')
   })
 
+  it('takes the number of a window as handle or window, whichever the tool calls it', async () => {
+    const { backend, actions } = fakeDesktop()
+    await mount(backend)
+    const picture = await call('desktop_screenshot', { handle: 20, ocr: false, controls: false })
+    expect(picture.text).toContain('window handle 20')
+    expect((await call('desktop_window', { action: 'read', window: 10 })).text).toContain('Text of handle 10')
+    await call('desktop_keys', { keys: 'enter', handle: 20 })
+    expect(actions).toContain('focus 20')
+  })
+
   it('takes no picture of a window that shows keys, and does not list a restored document when an app starts', async () => {
     const { backend, actions } = fakeDesktop()
     const document = `[1] Document "Text editor" = "my keys: xk-${'Zq7Lm2Rt9Wb4'.repeat(3)} ${'and more private text '.repeat(9)}"\n[2] Button "File"\n[3] Button "Edit"`
