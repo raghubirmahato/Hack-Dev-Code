@@ -3449,6 +3449,12 @@ function sameWindow(definition: ToolDefinition): ToolDefinition {
     ...definition,
     execute(args, execution) {
       const given = (typeof args === 'object' && args !== null ? args : {}) as Readonly<Record<string, unknown>>
+      const named = given[own] ?? given[other]
+      // Text in place of the number is the window's title.
+      if (typeof named === 'string' && !/^\s*\d*\s*$/u.test(named) && given['title'] === undefined && parameters.includes('"title":{')) {
+        const rest = Object.fromEntries(Object.entries(given).filter(([key]) => key !== own && key !== other))
+        return definition.execute({ ...rest, title: named }, execution)
+      }
       return definition.execute(typeof given[other] === 'number' && given[own] === undefined ? { ...given, [own]: given[other] } : args, execution)
     },
   }

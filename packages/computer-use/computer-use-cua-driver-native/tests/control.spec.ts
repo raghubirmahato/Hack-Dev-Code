@@ -113,6 +113,20 @@ describe('waiting for the screen to settle', () => {
   })
 })
 
+describe('naming a window', () => {
+  it('takes text given as the window for its title', async () => {
+    const { backend, windows } = fakeDesktop()
+    const landed: string[] = []
+    backend.window = async (handle, action) => {
+      if (action === 'focus') for (const window of windows) window.foreground = window.handle === handle
+    }
+    backend.type = async (text) => { landed.push(`${text} -> ${String(windows.find(window => window.foreground)?.handle)}`) }
+    await mount(backend)
+    expect((await call('desktop_type', { text: 'name', window: 'Downloads' })).isError).toBe(false)
+    expect(landed).toEqual(['name -> 2'])
+  }, 30_000)
+})
+
 describe('several tasks at once', () => {
   it('keeps each task\'s focus and typing together, so text never lands in another task\'s window', async () => {
     const { backend, windows } = fakeDesktop()
