@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { pnpmInvocation } from './pnpm-invocation.ts'
+import { pnpmInvocationFor } from './local-bundle-registry.ts'
 import { removeFixtureSafely } from './test-fixture-cleanup.ts'
 import {
   COMPILER_SELECTOR,
@@ -62,7 +62,7 @@ function runCommand(compilerArguments: readonly string[], overrides: Record<stri
 
 /** Run `tsc-compat` by name through pnpm in a repository directory, as a terminal there does. */
 function runCommandByName(directory: string, compilerArguments: readonly string[], overrides: Record<string, string> = {}) {
-  const pnpm = pnpmInvocation(['exec', 'tsc-compat', ...compilerArguments])
+  const pnpm = pnpmInvocationFor(['exec', 'tsc-compat', ...compilerArguments])
   return spawnSync(pnpm.command, pnpm.args, { cwd: resolve(root, directory), encoding: 'utf8', env: environment(overrides) })
 }
 
@@ -72,7 +72,7 @@ function runCommandByName(directory: string, compilerArguments: readonly string[
  */
 function runScriptLine(directory: string, line: string, overrides: Record<string, string> = {}) {
   // `-c` selects the shell mode of `pnpm exec` and is accepted only before `exec`.
-  const pnpm = pnpmInvocation(['-c', 'exec', line])
+  const pnpm = pnpmInvocationFor(['-c', 'exec', line])
   return spawnSync(pnpm.command, pnpm.args, { cwd: resolve(root, directory), encoding: 'utf8', env: environment(overrides) })
 }
 
