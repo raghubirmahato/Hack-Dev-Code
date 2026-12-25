@@ -87,6 +87,25 @@ afterEach(async () => {
 })
 
 describe('MemoryStoreService', () => {
+  it('adds other facts about the person to a recall, for a question that needs a leap', async () => {
+    const ctx = await createRuntimeHost(await makeTempDbPath())
+    try {
+      const agent = stubAgent(await nextTestSession(ctx))
+      await ctx.memoryStore.storeEpisode({ content: "The user's landlord is Mr. Thapa, phone 9800000017." })
+      await ctx.memoryStore.storeEpisode({ content: 'Superuser rights are needed on Karnali.' })
+      const recall = async (args: object): Promise<string> => (await executeToolCall(ctx, 'call-leap', 'memory_recall', args as never, agent))
+        .content.map(block => block.type === 'text' ? block.text : '').join('')
+      const leap = await recall({ query: 'leaking pipe plumber' })
+      expect(leap).toContain('Also known about the person')
+      expect(leap).toContain('Mr. Thapa')
+      expect(leap).not.toContain('Karnali')
+      // What was found is not listed twice.
+      expect((await recall({ query: 'landlord Thapa' })).match(/Mr\. Thapa/gu)).toHaveLength(1)
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('keeps what always holds for the person in the digest, however many notes rank higher', async () => {
     const ctx = await createRuntimeHost(await makeTempDbPath())
     try {

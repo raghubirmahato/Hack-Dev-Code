@@ -855,6 +855,19 @@ export class MemoryStoreService extends Service {
   }
 
   /**
+   * Facts about the person, their people and their things, the most important and latest first.
+   * @param limit - most facts.
+   * @param except - ids to leave out.
+   * @returns the facts.
+   */
+  async aboutPerson(limit: number, except: ReadonlySet<string>): Promise<EpisodicMemory[]> {
+    const rows = await this.runDb('aboutPerson', db => db.prepare(
+      "SELECT * FROM episodic_memories WHERE content LIKE '%user%' OR content LIKE '%person%' ORDER BY importance DESC, updated_at DESC, id ASC LIMIT 500",
+    ).all().map(rowToEpisode))
+    return rows.filter(({ id, content }) => !except.has(id) && /\b(?:user|person)(?:'s)?\b/iu.test(content)).slice(0, limit)
+  }
+
+  /**
    * Delete one episodic memory by identifier.
    * @param id - episodic memory identifier.
    * @returns `true` if a row was deleted, `false` if no matching row existed.

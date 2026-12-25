@@ -8,6 +8,9 @@ import { defineTool, ToolArgsError } from '@hackdevcode/dsh-tools'
 import type {} from '@hackdevcode/dsh-tools'
 import type { MemoryStoreService } from './index.ts'
 
+/** Facts about the person that a recall adds to what it found. */
+const RELATED_FACTS = 12
+
 /**
  * Register the `memory_store` and `memory_recall` tools on `ctx.tools`.
  * @param ctx - Cordis context with `tools` available.
@@ -217,6 +220,11 @@ export function registerMemoryTools(ctx: Context, service: MemoryStoreService): 
               },
             },
           },
+          related: {
+            type: 'array',
+            description: 'Other facts about the person, for a question that only makes sense with one of them.',
+            items: { type: 'object', additionalProperties: false, properties: { id: { type: 'string', required: true }, content: { type: 'string', required: true } } },
+          },
           playbooks: {
             type: 'array',
             required: true,
@@ -237,7 +245,8 @@ export function registerMemoryTools(ctx: Context, service: MemoryStoreService): 
         },
       },
       render: (_args, result) => {
-        if (result.episodes.length === 0 && result.playbooks.length === 0) {
+        const related = result.related ?? []
+        if (result.episodes.length === 0 && result.playbooks.length === 0 && related.length === 0) {
           return [{ type: 'text', text: 'No matching episodic memories or procedural playbooks found.' }]
         }
         const lines: string[] = []
@@ -247,6 +256,11 @@ export function registerMemoryTools(ctx: Context, service: MemoryStoreService): 
             const tags = item.tags.length > 0 ? ` [${item.tags.join(', ')}]` : ''
             lines.push(`- (${item.id}, score ${item.score.toFixed(2)})${tags} ${item.content}`)
           }
+        }
+        if (related.length > 0) {
+          if (lines.length > 0) lines.push('')
+          lines.push('### Also known about the person (one of these may answer it indirectly)')
+          for (const item of related) lines.push(`- (${item.id}) ${item.content}`)
         }
         if (result.playbooks.length > 0) {
           if (lines.length > 0) lines.push('')
@@ -283,6 +297,9 @@ export function registerMemoryTools(ctx: Context, service: MemoryStoreService): 
         importance: hit.memory.importance,
         score: Number(hit.score.toFixed(4)),
       }))
+      const related = kind === 'playbook' || args.scope !== undefined
+        ? []
+        : (await service.aboutPerson(RELATED_FACTS, new Set(episodes.map(({ id }) => id)))).map(({ id, content }) => ({ id, content }))
       const playbookOptions = {
         query: args.query,
         limit,
@@ -300,7 +317,7 @@ export function registerMemoryTools(ctx: Context, service: MemoryStoreService): 
         successCount: playbook.successCount,
         failureCount: playbook.failureCount,
       }))
-      return { episodes, playbooks }
+      return { episodes, playbooks, ...related.length === 0 ? {} : { related } }
     },
   }))
 
