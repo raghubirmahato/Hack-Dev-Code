@@ -195,6 +195,31 @@ describe('acting and checking in one call', () => {
     expect(actions).toContain('focus 20')
   })
 
+  it('answers a close with the question it brings up', async () => {
+    const { backend } = fakeDesktop()
+    const plain = backend.windows.bind(backend), readText = backend.readText.bind(backend)
+    const prompt: WindowInfo = {
+      handle: 50, pid: 1, process: 'notepad', title: 'Save changes', x: 0, y: 0, width: 300, height: 100, minimized: false, foreground: true,
+    }
+    let asked = false
+    backend.window = async () => { asked = true }
+    backend.windows = async () => asked ? [...await plain(), prompt] : await plain()
+    backend.readText = async handle => handle === 50 ? '[1] Button "Save"\n[2] Button "Don\'t save"\n[3] Button "Cancel"' : await readText(handle)
+    await mount(backend)
+    const closed = await call('desktop_window', { action: 'close', handle: 10 })
+    expect(closed.text).toContain('it asks back: handle 50')
+    expect(closed.text).toContain('[3] Button')
+  })
+
+  it('takes a picture as a step of a sequence', async () => {
+    const { backend, actions } = fakeDesktop()
+    await mount(backend)
+    const result = await call('desktop_sequence', { steps: [{ action: 'keys', keys: 'enter' }, { action: 'screenshot', window: 10 }] })
+    expect(result.isError).toBe(false)
+    expect(actions.filter(action => action.startsWith('capture'))).toHaveLength(1)
+    expect(result.text).toContain('To act on a point in this image')
+  })
+
   it('takes no picture of a window that shows keys, and does not list a restored document when an app starts', async () => {
     const { backend, actions } = fakeDesktop()
     const document = `[1] Document "Text editor" = "my keys: xk-${'Zq7Lm2Rt9Wb4'.repeat(3)} ${'and more private text '.repeat(9)}"\n[2] Button "File"\n[3] Button "Edit"`

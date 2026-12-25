@@ -335,7 +335,7 @@ describe('an ended Cua Driver session', () => {
 describe('a request for the screen', () => {
   it('is told from requests for code, which must not pay for the desktop tools', () => {
     for (const text of ['Open the Calculator app and work out 348 times 27.', 'The window "Shop ledger" is open on this desktop.', 'open notepad and write a poem',
-      'What is on my screen?', 'Use the Settings app to turn on dark mode', 'close Spotify']) expect(asksForDesktop(text), text).toBe(true)
+      'What is on my screen?', 'Use the Settings app to turn on dark mode', 'close Spotify', 'Open /tmp/draft.txt in Mousepad and add a line']) expect(asksForDesktop(text), text).toBe(true)
     for (const text of ['Add a click handler to the button in window.ts', 'Build a calculator app in React', 'Open the file src/app.ts and fix the window size bug',
       'Start the dev server', 'Use the sliding window algorithm', 'Write a desktop entry file for the package']) expect(asksForDesktop(text), text).toBe(false)
   })

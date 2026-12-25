@@ -31,7 +31,7 @@ export const PLAYBOOK_PARAM_PATTERN = /^[A-Za-z0-9_-]{1,64}$/u
 
 /** Every valid `desktop_sequence` step action. */
 const SEQUENCE_ACTIONS: ReadonlySet<string> = new Set([
-  'launch', 'open', 'keys', 'type', 'wait', 'read', 'ocr', 'element', 'focus', 'minimize',
+  'launch', 'open', 'keys', 'type', 'wait', 'read', 'screenshot', 'ocr', 'element', 'focus', 'minimize',
   'maximize', 'restore', 'close', 'move', 'click', 'drag', 'scroll', 'sleep', 'reserve', 'release',
 ])
 

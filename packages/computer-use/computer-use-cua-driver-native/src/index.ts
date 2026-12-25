@@ -99,6 +99,7 @@ const ON_SCREEN_WORK = [
   /\bon (?:this|my|the) (?:desktop|screen)\b/iu,
   /\b(?:the )?window (?:"|\u201c)|(?:"|\u201d) window\b/iu,
   new RegExp(String.raw`\b(?:open|start|launch|use|close|switch to)\s+(?:up\s+)?(?:the\s+|my\s+)?(?:${SCREEN_PROGRAMS})\b`, 'iu'),
+  new RegExp(String.raw`\b(?:in|with|using)\s+(?:the\s+)?(?:${SCREEN_PROGRAMS})\b`, 'iu'),
   /\b(?:[Oo]pen|[Uu]se|[Ss]tart|[Ll]aunch|[Cc]lose|[Ii]n) the [A-Z][\w-]*(?: [A-Z][\w-]*)? app\b/u,
 ]
 

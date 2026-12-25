@@ -3165,10 +3165,12 @@ async function isTextOnlyRoute(ctx: Context, execution: ToolExecution): Promise<
  * @param signal - cancels the follow-up.
  * @param settleMs - time for the window manager to apply the action.
  * @param closeMs - how long a close is followed.
+ * @param asked - the windows before the action and a way to read one, so that a question the close brings up is part of the answer.
  * @returns one line for the model.
  */
 export async function windowOutcome(
   backend: Pick<DisplayBackend, 'windows'>, window: WindowInfo, action: WindowAction, signal?: AbortSignal, settleMs = 300, closeMs = 3000,
+  asked?: { readonly before: readonly WindowInfo[]; readonly read: (prompt: WindowInfo) => Promise<string> },
 ): Promise<string> {
   const deadline = Date.now() + (action === 'close' ? closeMs : settleMs)
   for (;;) {
@@ -3177,6 +3179,12 @@ export async function windowOutcome(
     const windows = await backend.windows()
     const now = windows.find(candidate => candidate.handle === window.handle)
     if (action === 'close' && now === undefined) return `Closed "${window.title}" (handle ${String(window.handle)}); it is no longer open.`
+    const question = action !== 'close' || asked === undefined
+      ? undefined
+      : windows.find(candidate => candidate.pid === window.pid && !asked.before.some(known => known.handle === candidate.handle))
+    if (question !== undefined && asked !== undefined) {
+      return `Asked "${window.title}" to close, and it asks back: ${describeWindow(question)}${await asked.read(question)}`
+    }
     if (action !== 'close' || Date.now() >= deadline) {
       if (now === undefined) return `${action}: "${window.title}" (handle ${String(window.handle)}) is no longer open.`
       if (action !== 'close') return `${action} done; now ${describeWindow(now)}`
@@ -4543,7 +4551,8 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         await admit(ownerOf(execution), { handle: window.handle })
         await backend.window(window.handle, action, execution.signal)
       })
-      return { done: await windowOutcome(backend, window, action, execution.signal) }
+      const read = (prompt: WindowInfo): Promise<string> => contents(prompt, execution.signal, ownerOf(execution))
+      return { done: await windowOutcome(backend, window, action, execution.signal, undefined, undefined, { before: windows, read }) }
     },
   }), options)
 
@@ -5448,6 +5457,12 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         const window = await chosenWindow(step.handle, step.title)
         return waitForText(() => windowText(window, signal), step.text, step.gone === true, step.timeout_ms ?? 15_000, signal)
       }
+      case 'screenshot': {
+        // The picture comes with the result of the whole sequence, as after any action in a window followed by pictures.
+        const window = await chosenWindow(step.handle, step.title)
+        watchedBy.set(owner, window.pid)
+        return `the picture of "${window.title}" follows`
+      }
       case 'read': {
         const window = await chosenWindow(step.handle, step.title)
         const text = await windowText(window, signal)
@@ -5455,11 +5470,13 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
 ${text.length > 0 ? text : '(no readable text)'}`
       }
       case 'focus': case 'minimize': case 'maximize': case 'restore': case 'close': {
-        const window = selectWindow(await backend.windows(), step.handle, step.title)
+        const before = await backend.windows()
+        const window = selectWindow(before, step.handle, step.title)
         if (step.action === 'close') await refuseTabbedClose(window)
         await admit(owner, { handle: window.handle })
         await backend.window(window.handle, step.action, signal)
-        return windowOutcome(backend, window, step.action, signal)
+        const read = (prompt: WindowInfo): Promise<string> => contents(prompt, signal, owner)
+        return windowOutcome(backend, window, step.action, signal, undefined, undefined, { before, read })
       }
       case 'click': {
         const count = step.count ?? 1
@@ -5529,7 +5546,7 @@ ${text.length > 0 ? text : '(no readable text)'}`
       default:
         throw new CuaDriverError(
           `unknown action "${step.action}"; a sequence takes launch, open, element, click, drag, scroll, keys, type, move, focus, minimize, maximize, `
-          + 'restore, close, reserve, release, wait, sleep, read and ocr (call desktop_screenshot on its own to look)',
+          + 'restore, close, reserve, release, wait, sleep, read, screenshot and ocr',
           'CUA_DRIVER_INVALID_ARGUMENT',
         )
     }
