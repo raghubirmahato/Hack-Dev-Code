@@ -68,7 +68,7 @@ describe('bundled Office skills', () => {
       await ctx.plugin(SkillOffice)
       expect((await ctx.skills.list()).map(skill => skill.name)).toEqual(names)
       const route = (await ctx.skills.get('office'))!
-      expect(route.description).toBe('Create, read, edit, and validate Word, PowerPoint, and Excel files; render Office files and PDFs; convert or recalculate. Load first to enable document_convert and document_recalculate.')
+      expect(route.description).toBe('Create, read, edit, and validate Word, PowerPoint, and Excel files and PDF reports or letters; render, convert or recalculate. Load first to enable document_convert and document_recalculate.')
       expect(Math.ceil(route.description.length / 4)).toBeLessThanOrEqual(50)
     } finally { await ctx.fiber.dispose() }
     for (const pythonEnvironment of ['workspace-dependencies', 'user'] as const) {

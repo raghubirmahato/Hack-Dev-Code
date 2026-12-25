@@ -77,7 +77,7 @@ it.each(['native', 'ptc'] as const)('loads the office skill in %s; resume and fo
   await send(agent, 'Edit the Word document text.')
   expect(adapter.requests).toHaveLength(2)
   const requests = adapter.requests.map(request => JSON.stringify(request))
-  expect(requests[0]).toContain('Create, read, edit, and validate Word, PowerPoint, and Excel files;')
+  expect(requests[0]).toContain('Create, read, edit, and validate Word, PowerPoint, and Excel files')
   expect(requests[0]).not.toMatch(/office-(?:docx|pptx|xlsx)|# Office tasks|python-docx/u)
   expect(requests[1]).toContain('# Office tasks')
   expect(requests[1]).toContain(resourceBase)

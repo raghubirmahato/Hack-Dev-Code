@@ -33,6 +33,7 @@ LETTERS AND REPORTS (Latin, Devanagari and other scripts get a font that has the
     t.letter(sender=['Name', 'Street'], to=['Name', 'Street'], place_date='...', subject='...', greeting='...',
              body=['paragraph', 'paragraph'], closing='...', name='...')
     t.heading('Findings'); t.text('A paragraph with **bold** words.'); t.bullets(['a', 'b']); t.table([['A', 'B'], [1, 2]]); t.image('p.png', 14)
+    t.chart('column', ['Jan', 'Feb'], {'Tea': [3, 5]}, 15, 6.5)   # bar, column, line, pie; width and height in cm
     t.save()                                              # then document_convert for a PDF
 
 Every object is plain python-pptx, openpyxl or python-docx underneath: s.page, b.wb, t.doc. Then look at the result once with document_render.
@@ -321,8 +322,19 @@ class Page:
                 else:
                     s.format.fill.solid()
                     s.format.fill.fore_color.rgb = self._rgb(colors[i % 6])
-            c.value_axis.major_gridlines.format.line.color.rgb = self._rgb('soft')
+            from pptx.dml.color import RGBColor
+            ink, page = self._rgb('ink'), self._rgb('page')
+            c.value_axis.major_gridlines.format.line.color.rgb = RGBColor(*(round(p + (i - p) * .18) for i, p in zip(ink, page)))
             c.value_axis.major_gridlines.format.line.width = Pt(.5)
+            if kind == 'bar':   # The first name on top, the scale still below.
+                from pptx.oxml.ns import qn
+                c.category_axis.reverse_order = True
+                c.value_axis._element.find(qn('c:crosses')).set('val', 'max')
+        space = c._chartSpace   # No frame around it.
+        from lxml import etree
+        ns = {'a': 'http://schemas.openxmlformats.org/drawingml/2006/main', 'c': 'http://schemas.openxmlformats.org/drawingml/2006/chart'}
+        plain = etree.fromstring('<c:spPr xmlns:c="{c}" xmlns:a="{a}"><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>'.format(**ns))
+        space.find('c:chart', ns).addnext(plain)
         return c
 
     def notes(self, text):
@@ -721,6 +733,41 @@ class Doc:
         from docx.shared import Cm
         self.doc.add_picture(path, width=Cm(width_cm))
         self.doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+
+    def chart(self, kind, names, series, width_cm=15, height_cm=7, legend=None):
+        """A chart that can be edited in Word: drawn by the slide kit, then moved here with its data sheet."""
+        from docx.enum.text import WD_ALIGN_PARAGRAPH
+        from docx.opc.constants import RELATIONSHIP_TYPE as R
+        from docx.opc.packuri import PackURI
+        from docx.opc.part import Part
+        from docx.oxml import parse_xml
+        from docx.shared import Cm
+        w, h = width_cm / 2.54, height_cm / 2.54
+        c = Deck('', 'plain').slide('Chart').chart(kind, names, series, 1, 1.5, w, h, legend)
+        from pptx.util import Pt
+        c.font.size, c.font.name = Pt(10), self.font
+        n = self.charts = getattr(self, 'charts', 0) + 1
+        package, source = self.doc.part.package, c.part
+        book = source.chart_workbook.xlsx_part
+        sheet = Part(PackURI(f'/word/embeddings/chart{n}.xlsx'), book.content_type, book.blob, package)
+        rid = next(k for k, rel in source.rels.items() if rel.target_part is book)
+        blob = source.blob
+        part = Part(PackURI(f'/word/charts/chart{n}.xml'), source.content_type, blob, package)
+        new = part.relate_to(sheet, R.PACKAGE)
+        part._blob = blob.replace(f'r:id="{rid}"'.encode(), f'r:id="{new}"'.encode())
+        ref = self.doc.part.relate_to(part, R.CHART)
+        p = self.doc.add_paragraph()
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        a = 'http://schemas.openxmlformats.org/drawingml/2006'
+        says = f'{kind} chart: ' + ', '.join(map(str, series))
+        says = says.replace('&', '&amp;').replace('<', '&lt;').replace('"', '&quot;')
+        p.add_run()._r.append(parse_xml(
+            f'<w:drawing xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="{a}/wordprocessingDrawing">'
+            f'<wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="{int(Cm(width_cm))}" cy="{int(Cm(height_cm))}"/>'
+            f'<wp:docPr id="{9000 + n}" name="Chart {n}" descr="{says}"/><wp:cNvGraphicFramePr/>'
+            f'<a:graphic xmlns:a="{a}/main"><a:graphicData uri="{a}/chart">'
+            f'<c:chart xmlns:c="{a}/chart" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="{ref}"/>'
+            '</a:graphicData></a:graphic></wp:inline></w:drawing>'))
 
     def save(self):
         self.doc.save(self.path)
