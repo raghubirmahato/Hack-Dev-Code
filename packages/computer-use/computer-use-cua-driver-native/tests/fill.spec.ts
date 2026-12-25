@@ -75,3 +75,19 @@ describe('the fields of a form', () => {
     expect(dateOrder('2026-12-25')).toEqual([0, 1, 2])
   })
 })
+
+it('takes the text box inside a drop-down list that shows nothing itself as the field', () => {
+  // Find and Replace of Mousepad (GTK 3), as AT-SPI gives it.
+  const fields = formFields(`[3] Text "Search for:" @(787,351)
+[4] ComboBox @(1018,351)
+  [7] Edit @(1003,351) (focused)
+[8] Text "Replace with:" @(787,385)
+[9] ComboBox @(1018,385)
+  [12] Edit @(1003,385)
+[13] Text "Search direction:" @(787,419)
+[14] ComboBox = "Down" @(886,419)
+[18] CheckBox "Wrap around" @(986,419) (checked)`)
+  expect(findField(fields, 'Search for:', 'colour')?.index).toBe(7)
+  expect(findField(fields, 'Replace with', 'color')?.index).toBe(12)
+  expect(findField(fields, 'Search direction', 'Up')?.index).toBe(14)
+})

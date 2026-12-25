@@ -64,7 +64,14 @@ export function formFields(text: string): FormField[] {
     // An option names itself; the label still belongs to what follows it.
     if (kind !== 'radio') label = ''
   }
-  return fields
+  return fields.filter((field, at) => !holdsItsText(field, fields[at + 1]))
+}
+
+/** Whether a drop-down list only frames the text box after it, into which a person types; both then have one label. */
+function holdsItsText(field: FormField, next: FormField | undefined): boolean {
+  if (field.kind !== 'choice' || field.value !== undefined || next?.kind !== 'text' || next.name !== field.name) return false
+  const [outer, inner] = [placeOf(field), placeOf(next)]
+  return outer !== undefined && inner !== undefined && Math.abs(outer.y - inner.y) <= 12
 }
 
 /**
