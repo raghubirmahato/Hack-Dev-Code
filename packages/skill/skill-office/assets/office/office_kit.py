@@ -814,6 +814,8 @@ class Book:
         self.wide += [d.title, s.title]
         self.spots[d.title] = end
         self.checked.append(f'{d.title}: {len(days)} days, write in {L(a)}{top}:{L(z)}{end}; its months add up to row 16 of {s.title}')
+        self.checked.append('Finished: frozen under the heads, scrolled to today (openpyxl reads that as other freeze panes; it is right), amounts checked, today marked, landscape, chart beside the months. '
+                            'Do not restyle or rebuild it, and make no test copies: look at it once, recalculate, hand it over. Other columns: other names in income and costs')
         return dict(sheet=d.title, top=top, end=end)
 
     def _title(self, ws, title):
