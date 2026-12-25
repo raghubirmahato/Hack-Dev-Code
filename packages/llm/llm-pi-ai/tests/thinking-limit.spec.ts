@@ -130,6 +130,12 @@ describe('limitThinking', () => {
     expect(isDraft(text)).toBe(true)
   })
 
+  it('knows a spreadsheet that is laid out cell by cell from a problem with short names', () => {
+    expect(isDraft('Row 5: headers. K6 is =SUM(E6:J6), L6 =IF(COUNT(D6:J6)=0,"",D6-K6). Freeze panes D6, column N wide, fill from $C$5.')).toBe(true)
+    expect(isDraft('Let P1 and P2 be the pieces, S2 the state after T1. If A1 holds then B2 follows, since G(n) counts rows of length k. '.repeat(3)))
+      .toBe(false)
+  })
+
   it('turns thinking off in a body whatever level it asked for', () => {
     expect(withoutThinking({ model: 'm', reasoning_effort: 'high', thinking: { type: 'enabled' } }))
       .toEqual({ model: 'm', thinking: { type: 'disabled' } })

@@ -26,6 +26,13 @@ const DRAFT_MARK = new RegExp([
   String.raw`\b[xywhr]\s?=?\s?-?\d*\.\d+`,
   String.raw`\b[xywh]\s?=\s?\d`,
   String.raw`\(-?\d*\.\d+,\s?-?\d*\.?\d`,
+  // A spreadsheet laid out cell by cell. In 162 recorded long thoughts these marks were dense in spreadsheets only.
+  String.raw`\$?\b[A-Z]{1,2}\$?\d{1,4}:\$?[A-Z]{1,2}\$?\d{1,4}\b`,
+  String.raw`\$[A-Z]{1,2}\$\d+`,
+  String.raw`\b(?:SUMIFS?|COUNTIFS?|AVERAGEIFS?|IFERROR|SUMPRODUCT|VLOOKUP|XLOOKUP|HLOOKUP|INDEX|MATCH|TODAY|EOMONTH)\(`,
+  String.raw`\b[Rr]ows? \d+(?:[-\u2013]\d+)?\s?[:(]`,
+  String.raw`\b[Cc]olumns? [A-Z]{1,2}\b`,
+  String.raw`\b(?:conditional formatting|data validation|merged? cells?|freeze panes?|number format)\b`,
 ].join('|'), 'gu')
 
 /** Marks per 1,000 characters from which thinking counts as a draft; recorded program logic stays below 1. */
