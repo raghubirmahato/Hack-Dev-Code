@@ -23,7 +23,7 @@ export const DESCRIPTION_PROMPT = [
   '5. For a photo, render or artwork: each subject with its shape, size in the frame, colours, materials and textures;',
   '   the lighting (direction, softness, colour); the camera (angle, height, distance, lens, depth of field); the background.',
   '6. Anything notable: errors, warnings, highlights, progress, charts and their values.',
-  'Be factual and specific, in at most 250 words, more only for a screen full of text. Say "unreadable" rather than guessing. No preamble.',
+  'Be factual, specific and complete, small things included. Say "unreadable" rather than guessing. No preamble.',
 ].join('\n')
 
 /**
@@ -504,12 +504,18 @@ export class VisionDescriber implements ImageDescriber {
     }
     // Like a description, the question must not wait on a description of its own images.
     const nested = new Set([...this.describing.getStore() ?? [], ...keys])
-    const slow = this.bySpeed(routes).every(route => (this.speeds.get(routeKey(route)) ?? 0) >= MEANING_WAIT_MS)
+    // When every route asked so far was slow, those not asked yet, often of the same provider, are likely no faster.
+    const slow = this.speeds.size > 0 && [...this.speeds.values()].every(ms => ms >= MEANING_WAIT_MS)
     return this.race(routes, (route, signal, heard) => this.describing.run(nested, () =>
       this.streamText(route, content, question.maxTokens ?? this.config.maxTokens, signal, heard)), {
       signal: question.caller.signal, patienceMs: question.patienceMs ?? PATIENCE_MS,
       limitMs: question.limitMs ?? (slow ? SLOW_ANSWER_WAIT_MS : ANSWER_WAIT_MS),
     })
+  }
+
+  /** Whether a route lately had nothing to say about a picture. */
+  private isAvoided(route: VisionRoute): boolean {
+    return (this.avoided.get(routeKey(route)) ?? 0) > Date.now()
   }
 
   /** Note that a route takes at least this long. */
@@ -525,8 +531,7 @@ export class VisionDescriber implements ImageDescriber {
 
   /** Routes that lately had nothing to say come last, the others as they were given, those known to be fast before slow ones. */
   private bySpeed(routes: readonly VisionRoute[]): VisionRoute[] {
-    const now = Date.now()
-    const avoided = (route: VisionRoute): number => (this.avoided.get(routeKey(route)) ?? 0) > now ? 1 : 0
+    const avoided = (route: VisionRoute): number => this.isAvoided(route) ? 1 : 0
     const [first, ...rest] = routes
     // A route nobody has timed yet counts as one that is just fast enough, so it gets its try.
     const pace = (route: VisionRoute): number => this.speeds.get(routeKey(route)) ?? PATIENCE_MS
@@ -549,12 +554,29 @@ export class VisionDescriber implements ImageDescriber {
     const live = new Map<VisionRoute, { readonly stop: AbortController; text: string }>()
     const stopAll = (): void => { for (const { stop } of live.values()) stop.abort() }
     const { promise, resolve, reject } = Promise.withResolvers<RaceResult>()
-    let next = 0, over = false, waiting = true
+    let next = 0, over = false, waiting = true, finishing = false, longest = 0
+    // The one a person or the caller chose, else the first found, whatever its speed.
+    const best = given[0]
+    const failed = new Set<VisionRoute>()
     let company: ReturnType<typeof setTimeout> | undefined
     const settle = (result: RaceResult): void => {
       waiting = false
       clearTimeout(company)
       resolve(result)
+    }
+    /** Give what is still running its time in the background. */
+    const finishLater = (): void => {
+      if (finishing) return
+      finishing = true
+      const stop = (): void => {
+        over = true
+        clearTimeout(end)
+        this.finishing.delete(stop)
+        stopAll()
+      }
+      const end = setTimeout(stop, FINISH_MS)
+      end.unref()
+      this.finishing.add(stop)
     }
     const start = (): void => {
       clearTimeout(company)
@@ -564,14 +586,17 @@ export class VisionDescriber implements ImageDescriber {
         return
       }
       next += 1
-      const one = { stop: new AbortController(), text: '' }, began = Date.now()
-      live.set(route, one)
+      launch(route)
       // A route that is writing already is no slow one; a second answer would only cost.
       if (next < routes.length) {
         company = setTimeout(() => {
           if (![...live.values()].some(({ text }) => text !== '')) start()
         }, limits.patienceMs)
       }
+    }
+    const launch = (route: VisionRoute): void => {
+      const one = { stop: new AbortController(), text: '' }, began = Date.now()
+      live.set(route, one)
       run(route, one.stop.signal, (text) => { one.text = text }).then((text) => {
         live.delete(route)
         if (over) return
@@ -580,17 +605,26 @@ export class VisionDescriber implements ImageDescriber {
           start()
           return
         }
-        over = true
         const took = Date.now() - began, before = this.speeds.get(routeKey(route))
         this.speeds.set(routeKey(route), before === undefined ? took : (before + took) / 2)
         // Whoever was asked earlier and is still thinking is slower than that.
         for (const other of live.keys()) this.slower(other, Math.max(took, limits.patienceMs) * 2)
-        stopAll()
         if (waiting) settle({ answer: { text, route } })
-        else limits.later?.({ text, route })
+        else if (route === best || text.length > longest) limits.later?.({ text, route })
+        longest = Math.max(longest, text.length)
+        if (limits.later === undefined || route === best || best === undefined || failed.has(best) || this.isAvoided(best)) {
+          over = true
+          stopAll()
+          return
+        }
+        // The route of first choice may see more than a quick one: it finishes, and its answer takes the place of this one.
+        for (const [other, { stop }] of live) if (other !== best) stop.abort()
+        if (!live.has(best)) launch(best)
+        finishLater()
       }, (error: unknown) => {
         live.delete(route)
-        if (over) return
+        if (over || one.stop.signal.aborted) return
+        failed.add(route)
         this.warn(`vision bridge: ${routeKey(route)} could not describe an image: ${error instanceof Error ? error.message : String(error)}`)
         start()
       })
@@ -604,24 +638,19 @@ export class VisionDescriber implements ImageDescriber {
     }
     limits.signal?.addEventListener('abort', cancelled, { once: true })
     const limit = setTimeout(() => {
-      const best = [...live].toSorted(([, a], [, b]) => b.text.length - a.text.length)[0]
+      const furthest = [...live].toSorted(([, a], [, b]) => b.text.length - a.text.length)[0]
       for (const route of live.keys()) this.slower(route, limits.limitMs)
       if (limits.later === undefined) {
         over = true
         stopAll()
       } else {
-        const stop = (): void => {
-          over = true
-          clearTimeout(end)
-          this.finishing.delete(stop)
-          stopAll()
-        }
-        const end = setTimeout(stop, FINISH_MS)
-        end.unref()
-        this.finishing.add(stop)
+        finishLater()
       }
-      const part = best?.[1].text.trim() ?? ''
-      settle({ late: true, ...best === undefined || part.length < LEAST_PART ? {} : { answer: { text: `${part} [\u2026]`, route: best[0], partial: true } } })
+      const part = furthest?.[1].text.trim() ?? ''
+      settle({
+        late: true,
+        ...furthest === undefined || part.length < LEAST_PART ? {} : { answer: { text: `${part} [\u2026]`, route: furthest[0], partial: true } },
+      })
     }, limits.limitMs)
     start()
     try {

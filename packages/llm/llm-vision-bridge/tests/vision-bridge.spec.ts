@@ -124,19 +124,24 @@ describe('VisionDescriber', () => {
     expect(warnings).toEqual(['vision bridge: broken/vl could not describe an image: vision route down'])
   })
 
-  it('asks another route when the first one is slow, takes the first answer, and starts with the fast one next time', async () => {
+  it('takes a quick answer first, and that of the first choice when it is done, also when that one is known to be slow', async () => {
     vi.useFakeTimers()
-    const { llm, calls, stopped } = slowLlm({ 'slow/vl': [60_000, 'Late.'], 'fast/vl': [2_000, 'A cat.'] })
+    const whole = 'An orange cat with green eyes and three whiskers on each side.'
+    const { llm, calls } = slowLlm({ 'slow/vl': [60_000, whole], 'fast/vl': [2_000, 'A cat.'] })
     const describer = new VisionDescriber(llm, config())
     const first = describer.describe(image('a'), textOnly)
-    await vi.advanceTimersByTimeAsync(7_500)
+    await vi.advanceTimersByTimeAsync(6_500)
     expect(await first).toBe('A cat.')
     expect(calls).toEqual(['slow/vl', 'fast/vl'])
-    expect(stopped).toEqual(['slow/vl'])
+    await vi.advanceTimersByTimeAsync(55_000)
+    expect(await describer.describe(image('a'), textOnly)).toBe(whole)
+    // Now the fast one is asked first; the first choice still has the last word.
     const second = describer.describe(image('b'), textOnly)
     await vi.advanceTimersByTimeAsync(2_500)
     expect(await second).toBe('A cat.')
-    expect(calls).toEqual(['slow/vl', 'fast/vl', 'fast/vl'])
+    expect(calls).toEqual(['slow/vl', 'fast/vl', 'fast/vl', 'slow/vl'])
+    await vi.advanceTimersByTimeAsync(61_000)
+    expect(await describer.describe(image('b'), textOnly)).toBe(whole)
   })
 
   it('asks nobody else while a route is writing', async () => {
