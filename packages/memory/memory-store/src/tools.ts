@@ -8,6 +8,17 @@ import { defineTool, ToolArgsError } from '@hackdevcode/dsh-tools'
 import type {} from '@hackdevcode/dsh-tools'
 import type { MemoryStoreService } from './index.ts'
 
+/** Share of the shorter fact's words that a longer one must hold to say much the same. */
+const ALIKE_SHARE = 0.6
+
+/** Whether two facts share most of their words, numbers aside: those are what changes. */
+function muchAlike(one: string, other: string): boolean {
+  const words = (text: string): Set<string> => new Set(text.normalize('NFC').toLowerCase().match(/[\p{L}\p{M}]{3,}/gu))
+  const [a, b] = [words(one), words(other)]
+  const least = Math.min(a.size, b.size)
+  return least >= 3 && [...a].filter(word => b.has(word)).length >= least * ALIKE_SHARE
+}
+
 /** Facts about the person that a recall adds to what it found. */
 const RELATED_FACTS = 12
 
@@ -84,6 +95,11 @@ export function registerMemoryTools(ctx: Context, service: MemoryStoreService): 
           failureCount: { type: 'integer' },
           removed: { type: 'array', items: { type: 'string' } },
           missing: { type: 'array', items: { type: 'string' } },
+          similar: {
+            type: 'array',
+            description: 'Facts stored earlier that say much the same as the new one.',
+            items: { type: 'object', additionalProperties: false, properties: { id: { type: 'string', required: true }, content: { type: 'string', required: true } } },
+          },
         },
       },
       render: (_args, record) => {
@@ -92,7 +108,9 @@ export function registerMemoryTools(ctx: Context, service: MemoryStoreService): 
         const gone = `${removed.length > 0 ? ` Removed for good: ${removed.join(', ')}.` : ''}${missing.length > 0 ? ` Not stored: ${missing.join(', ')}.` : ''}`
         if (record.kind === 'forget') return [{ type: 'text', text: gone.trim() }]
         if (record.kind === 'episode') {
-          return [{ type: 'text', text: `Stored episodic memory ${record.id}.${gone}` }]
+          const similar = (record.similar ?? []).map(({ id, content }) => `\n- ${id}: ${content}`).join('')
+          const note = similar === '' ? '' : `\nAlso stored, and much alike:${similar}\nIf the new fact replaces one, remove that one: kind "forget" with its id in ids. Do not store the new one again.`
+          return [{ type: 'text', text: `Stored episodic memory ${record.id}.${gone}${note}` }]
         }
         if (record.kind === 'playbook') {
           return [{ type: 'text', text: `Saved procedural playbook "${record.name ?? record.id}" (${record.successCount ?? 0} ok / ${record.failureCount ?? 0} fail).` }]
@@ -127,7 +145,10 @@ export function registerMemoryTools(ctx: Context, service: MemoryStoreService): 
           ...sessionId === undefined ? {} : { sessionId },
           ...args.importance === undefined ? {} : { importance: args.importance },
         })
-        return { kind: 'episode' as const, id: episode.id, ...ids.length === 0 ? {} : await service.forget(ids.filter(id => id !== episode.id)) }
+        const replaced = ids.length === 0 ? {} : await service.forget(ids.filter(id => id !== episode.id))
+        const similar = (await service.recallEpisodes(episode.content, { limit: 4 })).map(hit => hit.memory)
+          .filter(({ id, content }) => id !== episode.id && muchAlike(content, episode.content)).map(({ id, content }) => ({ id, content }))
+        return { kind: 'episode' as const, id: episode.id, ...replaced, ...similar.length === 0 ? {} : { similar } }
       }
 
       if (args.kind === 'playbook') {

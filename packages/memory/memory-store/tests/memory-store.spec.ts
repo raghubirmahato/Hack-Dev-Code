@@ -119,6 +119,26 @@ describe('MemoryStoreService', () => {
     }
   })
 
+  it('keeps one copy of a fact and names the older one that a new fact may replace', async () => {
+    const ctx = await createRuntimeHost(await makeTempDbPath())
+    try {
+      const agent = stubAgent(await nextTestSession(ctx))
+      const store = async (content: string): Promise<string> => {
+        const result = await executeToolCall(ctx, 'call-alike', 'memory_store', { kind: 'episode', content }, agent)
+        return result.content.map(block => block.type === 'text' ? block.text : '').join('')
+      }
+      const old = await ctx.memoryStore.storeEpisode({ content: 'The chemistry exam is on 5 March 2027.' })
+      await ctx.memoryStore.storeEpisode({ content: 'The chemistry teacher is called Bina.' })
+      const first = await store('The chemistry exam is on 19 March 2027.')
+      expect(first).toContain(`- ${old.id}: The chemistry exam is on 5 March 2027.`)
+      expect(first).not.toContain('Bina')
+      expect(await store('The chemistry exam is on 19 March 2027.')).toBe(first)
+      expect(await ctx.memoryStore.recallEpisodes('chemistry exam March')).toHaveLength(3)
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('forgets a fact for good and lets a new fact take the place of the one it corrects', async () => {
     const dbPath = await makeTempDbPath()
     const ctx = await createRuntimeHost(dbPath)

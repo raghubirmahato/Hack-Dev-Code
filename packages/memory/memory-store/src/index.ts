@@ -625,7 +625,7 @@ export class MemoryStoreService extends Service {
       throw new MemoryStoreError('Episodic memory importance must be a finite number between 0 and 1', 'MEMORY_INVALID_ARGUMENT')
     }
 
-    const id = input.id !== undefined && input.id.trim().length > 0 ? input.id.trim() : randomUUID()
+    const given = input.id?.trim() ?? ''
     const tags = normalizeTags(input.tags)
     const tagsText = tags.join(' ')
     const tagsJson = JSON.stringify(tags)
@@ -643,6 +643,9 @@ export class MemoryStoreService extends Service {
 
     return this.runDb('storeEpisode', (db) => {
       const now = Date.now()
+      // The same sentence again is the same fact.
+      const same = given === '' ? db.prepare('SELECT id FROM episodic_memories WHERE content = ? AND scope = ? LIMIT 1').get(content, scope) : undefined
+      const id = given !== '' ? given : same === undefined ? randomUUID() : sqlString(same, 'id')
       db.prepare(
         `INSERT INTO episodic_memories (
            id, content, tags, tags_json, scope, session_id, importance, embedding_json,
