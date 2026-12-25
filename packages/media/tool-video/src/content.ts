@@ -63,6 +63,8 @@ export interface VideoReadValue {
   subtitles?: TimedTextValue[]
   /** Transcribed audio segments intersecting the sampled window, when present. */
   transcript?: TimedTextValue[]
+  /** What is heard besides words, in lines ready to show. */
+  sounds?: string
 }
 
 /** Output schema of one returned frame. */
@@ -104,10 +106,11 @@ export function formatVideoReadOutput(value: VideoReadValue): string {
   const thinned = value.thinned
     ? '\nThe picture changed more often than the frames returned show; read a shorter window with start and end to see every change.'
     : ''
+  const sounds = value.sounds === undefined || value.sounds === '' ? '' : `\n${value.sounds}`
   return `<path>${value.path}</path>
 <type>video</type>
 <content>
-video, ${length}, ${value.width}x${value.height} px${window}; ${span}, taken at scene changes and at regular intervals${thinned}
+video, ${length}, ${value.width}x${value.height} px${window}; ${span}, taken at scene changes and at regular intervals${thinned}${sounds}
 </content>`
 }
 

@@ -23,6 +23,7 @@ import {
   type VoiceActivityDetector,
 } from './transcribe.ts'
 import type { RunAudioProgram } from './decode.ts'
+import { describeSounds, type HeardSound, type SoundTagger } from './sounds.ts'
 import { serviceRecognizer, type LocalSpeechService } from './service-recognizer.ts'
 import { registerSpeechTool, type SpeechService } from './speech.ts'
 
@@ -60,6 +61,7 @@ export {
   type VoiceActivityDetector,
 } from './transcribe.ts'
 
+export { describeSounds, nameSounds, onlyVoices, type HeardSound, type SoundTagger } from './sounds.ts'
 export { serviceRecognizer, type LocalSpeechService, type NamedRecognizer } from './service-recognizer.ts'
 export { chooseVoice, registerSpeechTool, type SpeechService, type SpeechValue } from './speech.ts'
 
@@ -98,6 +100,7 @@ export interface ToolAudioInternals {
   readonly vad?: VoiceActivityDetector
   readonly recognizer?: AudioRecognizer
   readonly fetchFn?: typeof fetch
+  readonly tagger?: SoundTagger | false
 }
 
 /** Structured output returned by `read_audio`. */
@@ -110,6 +113,8 @@ export interface AudioReadValue {
   readonly text: string
   /** The model of the speech service that recognized it; absent for the small built-in one. */
   readonly model?: string
+  /** What is heard besides words. */
+  readonly sounds?: readonly HeardSound[]
 }
 
 /** Optional media-cache service shape consumed when mounted (C4). */
@@ -130,14 +135,16 @@ function renderAudioRead(value: AudioReadValue): string {
     ? `${formatAudioTimestamp(value.start)}–${formatAudioTimestamp(value.start + value.duration)}`
     : `${formatAudioTimestamp(value.start)}–${formatAudioTimestamp(value.end)}`
   const header = `Audio transcript for ${value.path} (${range}, ${value.segments.length} segment${value.segments.length === 1 ? '' : 's'}):`
-  if (value.segments.length === 0) return `${header}\n(no speech detected)`
+  const sounds = describeSounds(value.sounds, formatAudioTimestamp)
+  const heard = sounds === '' ? '' : `\n${sounds}`
+  if (value.segments.length === 0) return `${header}\n(no speech detected)${heard}`
   const by = value.model === undefined
     ? '\nRecognized with the smallest model, which is right for clear English only. For another language, or when it reads oddly, say so: '
       + 'the larger model is set up under Settings, Voice input.'
     : `\nRecognized with ${value.model} on this computer.`
   const lines = value.segments.map(seg =>
     `[${formatAudioTimestamp(seg.start)} - ${formatAudioTimestamp(seg.end)}] ${seg.text}`)
-  return `${header}\n${lines.join('\n')}${by}`
+  return `${header}\n${lines.join('\n')}${by}${heard}`
 }
 
 function validateWindow(args: { start?: number; end?: number }): { start: number; end?: number } {
@@ -168,7 +175,8 @@ export function apply(ctx: Context, config: Config, internals: ToolAudioInternal
   ctx.tools.register(defineTool({
     name: 'read_audio',
     description: 'Transcribe a local audio file (WAV, MP3, M4A, OGG, FLAC, WebM, Opus and other FFmpeg formats) '
-      + 'on this computer, in the language that is spoken, returning timestamped speech segments; install no other speech recognizer. '
+      + 'on this computer, in the language that is spoken, returning timestamped speech segments, and name what else is heard (music, instruments, birds, water, engines); '
+      + 'install no other recognizer and draw no spectrograms. '
       + 'Use start and end to read one slice of a long recording.',
     parameters: {
       file_path: { type: 'string', required: true, description: 'Path to the audio file, resolved by the filesystem backend.' },
@@ -199,6 +207,19 @@ export function apply(ctx: Context, config: Config, internals: ToolAudioInternal
             },
           },
           text: { type: 'string', required: true, description: 'Full transcript joined across all segments.' },
+          sounds: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                start: { type: 'number', required: true },
+                end: { type: 'number', required: true },
+                name: { type: 'string', required: true },
+                sure: { type: 'number', required: true },
+              },
+            },
+          },
           model: { type: 'string', description: 'Speech model that recognized it; absent for the small built-in one.' },
         },
       },
@@ -245,13 +266,15 @@ export function apply(ctx: Context, config: Config, internals: ToolAudioInternal
         ...internals.recognizer === undefined ? {} : { recognizer: internals.recognizer },
         ...recognizer === undefined ? {} : { recognizer },
         ...internals.fetchFn === undefined ? {} : { fetchFn: internals.fetchFn },
+        // A test that brings its own words brings its own sounds too, or has none.
+        ...internals.tagger === undefined && internals.recognizer === undefined ? {} : { tagger: internals.tagger ?? false },
       }
 
       const compute = (): Promise<AudioTranscriptionResult> =>
         transcribeAudioFile(path, target.displayPath, transcribeOptions)
 
       const cache = (ctx.get as (name: string) => unknown)('mediaCache') as OptionalMediaCache | undefined
-      const cacheKeyVersion = `${recognizer?.name ?? AUDIO_PIPELINE_VERSION}:s=${window.start}:e=${window.end ?? 'end'}:l=${language || 'auto'}:c=${config.chunkSeconds}`
+      const cacheKeyVersion = `${recognizer?.name ?? AUDIO_PIPELINE_VERSION}:sounds1:s=${window.start}:e=${window.end ?? 'end'}:l=${language || 'auto'}:c=${config.chunkSeconds}`
       const result = cache === undefined
         ? await compute()
         : await cache.getOrComputeFile(path, 'audio_transcript', cacheKeyVersion, compute)
@@ -264,6 +287,7 @@ export function apply(ctx: Context, config: Config, internals: ToolAudioInternal
         segments: [...result.segments],
         text: result.text,
         ...recognizer === undefined ? {} : { model: recognizer.name },
+        ...result.sounds === undefined ? {} : { sounds: [...result.sounds] },
       } satisfies AudioReadValue
     },
   }))

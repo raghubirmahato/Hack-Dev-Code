@@ -73,6 +73,26 @@ export const WHISPER_TINY_ASSETS: Readonly<Record<keyof VerifiedAudioModelPaths,
   }),
 })
 
+const TAGGER_REV = 'efe3a5cfad74e56598d855d055006903adc00e38'
+
+/** CED tiny by Xiaomi (int8 ONNX export via sherpa-onnx, model files Apache-2.0): names 527 kinds of sound. */
+export const SOUND_TAGGER_ASSETS: Readonly<Record<'model' | 'labels', PinnedModelAsset>> = Object.freeze({
+  model: Object.freeze({
+    name: 'ced-tiny.int8.onnx',
+    url: `https://huggingface.co/k2-fsa/sherpa-onnx-ced-tiny-audio-tagging-2024-04-19/resolve/${TAGGER_REV}/model.int8.onnx`,
+    bytes: 6_133_417,
+    sha256: '73aa22e783115f6a4ae169b36089907e07d0fd44795595eddea9c1bfc74cc945',
+    license: 'Apache-2.0',
+  }),
+  labels: Object.freeze({
+    name: 'audioset-labels.csv',
+    url: `https://huggingface.co/k2-fsa/sherpa-onnx-ced-tiny-audio-tagging-2024-04-19/resolve/${TAGGER_REV}/class_labels_indices.csv`,
+    bytes: 14_675,
+    sha256: 'cdd1049833c4b86127c2773ac0d14a2754b6a6d0d1798002ed5c66e699708429',
+    license: 'Apache-2.0',
+  }),
+})
+
 /** Options for {@link ensureAudioModels}. */
 export interface EnsureAudioModelsOptions {
   /** Override the asset table (mainly for tests). */
@@ -216,6 +236,22 @@ async function ensureSingleAsset(
     inFlightAssets.set(key, task)
     return await raceWithAbort(task, signal)
   }
+}
+
+/**
+ * Ensure the model that names sounds.
+ * @param cacheDir - directory storing downloaded model assets.
+ * @param options - fetch seam and abort signal.
+ * @returns verified local paths of the model and its labels.
+ */
+export async function ensureSoundTagger(
+  cacheDir: string, options: Pick<EnsureAudioModelsOptions, 'fetchFn' | 'signal'> = {},
+): Promise<{ readonly model: string; readonly labels: string }> {
+  await mkdir(cacheDir, { recursive: true })
+  const get = (asset: PinnedModelAsset): Promise<string> =>
+    ensureSingleAsset(cacheDir, asset, options.fetchFn ?? globalThis.fetch, options.signal)
+  const [model, labels] = await Promise.all([get(SOUND_TAGGER_ASSETS.model), get(SOUND_TAGGER_ASSETS.labels)])
+  return { model, labels }
 }
 
 /**

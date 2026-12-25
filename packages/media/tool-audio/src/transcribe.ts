@@ -4,7 +4,8 @@
  */
 
 import { createRequire } from 'node:module'
-import { ensureAudioModels, ensureVadModel, type VerifiedAudioModelPaths } from './assets.ts'
+import { nameSounds, onlyVoices, type HeardSound, type SoundTagger } from './sounds.ts'
+import { ensureAudioModels, ensureSoundTagger, ensureVadModel, type VerifiedAudioModelPaths } from './assets.ts'
 import { decodeToPcm16kMono, TARGET_SAMPLE_RATE, type AudioDecodeOptions } from './decode.ts'
 import { AudioError } from './error.ts'
 
@@ -39,6 +40,8 @@ export interface AudioTranscriptionResult {
   readonly durationSeconds: number
   readonly segments: readonly AudioSegment[]
   readonly text: string
+  /** What is heard besides words; absent when that model is not at hand. */
+  readonly sounds?: readonly HeardSound[]
 }
 
 /** Options for {@link transcribePcm} and {@link transcribeAudioFile}. */
@@ -57,6 +60,8 @@ export interface TranscribeAudioOptions extends AudioDecodeOptions {
   readonly recognizer?: AudioRecognizer
   /** Injectable fetch seam forwarded to first-use model downloads. */
   readonly fetchFn?: typeof fetch
+  /** Injectable sound tagger for deterministic tests; `false` names no sounds. */
+  readonly tagger?: SoundTagger | false
 }
 
 interface SherpaStream {
@@ -78,7 +83,13 @@ interface SherpaVad {
   flush(): void
 }
 
+interface SherpaTagger {
+  createStream(): SherpaStream
+  compute(stream: SherpaStream, topK: number): { name: string; prob: number }[]
+}
+
 interface SherpaModule {
+  AudioTagging: new (config: object) => SherpaTagger
   OfflineRecognizer: new (config: object) => SherpaRecognizer
   Vad: new (config: object, bufferSeconds: number) => SherpaVad
 }
@@ -195,6 +206,23 @@ function loadSherpaModule(): SherpaModule {
       'AUDIO_RECOGNIZER_UNAVAILABLE',
       { cause: error },
     )
+  }
+}
+
+/**
+ * Load the model that names sounds.
+ * @param paths - verified local paths from {@link ensureSoundTagger}.
+ * @returns the tagger.
+ */
+export function createSoundTagger(paths: { readonly model: string; readonly labels: string }): SoundTagger {
+  const sherpa = loadSherpaModule()
+  const tagger = new sherpa.AudioTagging({
+    model: { ced: paths.model, numThreads: 2, debug: 0, provider: 'cpu' }, labels: paths.labels, topK: 12,
+  })
+  return (samples, sampleRate) => {
+    const stream = tagger.createStream()
+    stream.acceptWaveform({ sampleRate, samples })
+    return tagger.compute(stream, 12)
   }
 }
 
@@ -378,7 +406,7 @@ export async function transcribeAudioFile(
     }
     vad ??= createSherpaVad(await ensureVadModel(options.modelDir, ensure), shared)
   }
-  return transcribePcm(decoded.samples, decoded.sampleRate, {
+  const result = await transcribePcm(decoded.samples, decoded.sampleRate, {
     vad,
     recognizer,
     chunkSeconds: options.chunkSeconds ?? 25,
@@ -386,6 +414,29 @@ export async function transcribeAudioFile(
     ...options.language === undefined ? {} : { language: options.language },
     ...options.signal === undefined ? {} : { signal: options.signal },
   })
+  const tagger = await soundTagger(options)
+  if (tagger === undefined) return result
+  const at = options.startSeconds ?? 0
+  const segments = onlyVoices(result.segments, decoded.samples, decoded.sampleRate, tagger, at)
+  return {
+    ...result, segments, text: segments.map(one => one.text).join(' ').trim(),
+    sounds: nameSounds(decoded.samples, decoded.sampleRate, tagger, at),
+  }
+}
+
+/** The tagger of a call; without a network or its files, words alone are still an answer. */
+async function soundTagger(options: TranscribeAudioOptions): Promise<SoundTagger | undefined> {
+  if (options.tagger !== undefined) return options.tagger === false ? undefined : options.tagger
+  if (options.modelDir === undefined) return undefined
+  try {
+    return createSoundTagger(await ensureSoundTagger(options.modelDir, {
+      ...options.fetchFn === undefined ? {} : { fetchFn: options.fetchFn },
+      ...options.signal === undefined ? {} : { signal: options.signal },
+    }))
+  } catch (error) {
+    if (options.signal?.aborted === true) throw error
+    return undefined
+  }
 }
 
 /**

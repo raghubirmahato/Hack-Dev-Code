@@ -100,7 +100,7 @@ Source: [`packages/media/tool-audio/src/index.ts`](../packages/media/tool-audio/
 
 ### `read_audio`
 
-Transcribe a local audio file (WAV, MP3, M4A, OGG, FLAC, WebM, Opus and other FFmpeg formats) on this computer, in the language that is spoken, returning timestamped speech segments; install no other speech recognizer. Use start and end to read one slice of a long recording.
+Transcribe a local audio file (WAV, MP3, M4A, OGG, FLAC, WebM, Opus and other FFmpeg formats) on this computer, in the language that is spoken, returning timestamped speech segments, and name what else is heard (music, instruments, birds, water, engines); install no other recognizer and draw no spectrograms. Use start and end to read one slice of a long recording.
 
 ```json
 {

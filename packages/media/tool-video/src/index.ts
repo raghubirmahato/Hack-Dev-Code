@@ -16,6 +16,7 @@ import { FsError } from '@hackdevcode/dsh-fs'
 import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
 import type {} from '@hackdevcode/dsh-llm'
 import {
+  describeSounds,
   serviceRecognizer,
   transcribeAudioFile,
   type AudioRecognizer,
@@ -180,6 +181,7 @@ export function apply(ctx: Context, config: Config, internals: ToolVideoInternal
             frames: { type: 'array', required: true, items: FRAME_SCHEMA },
             subtitles: { type: 'array', items: TIMED_TEXT_SCHEMA },
             transcript: { type: 'array', items: TIMED_TEXT_SCHEMA },
+            sounds: { type: 'string', description: 'What is heard besides words.' },
           },
         },
         render: (_args, value) => videoReadContent(value),
@@ -220,6 +222,7 @@ export function apply(ctx: Context, config: Config, internals: ToolVideoInternal
         let sampled
         let subtitles: TimedTextValue[] = []
         let transcript: TimedTextValue[] = []
+        let sounds = ''
         try {
           sampled = await sampleFrames(
             path, target.displayPath, window, probe, window.maxFrames, decoder, workDirectory, exec.signal, process.platform, mode,
@@ -243,13 +246,15 @@ export function apply(ctx: Context, config: Config, internals: ToolVideoInternal
                 signal: exec.signal,
                 ...internals.audioVad === undefined ? {} : { vad: internals.audioVad },
                 ...recognizer === undefined ? {} : { recognizer },
+                ...internals.audioRecognizer === undefined ? {} : { tagger: false as const },
               })
               const cache = (scope.get as (name: string) => unknown)('mediaCache') as OptionalMediaCache | undefined
-              const audioCacheVersion = `${shared?.name ?? VIDEO_AUDIO_PIPELINE_VERSION}:s=${window.start}:e=${window.end ?? 'end'}:l=auto:c=25`
+              const audioCacheVersion = `${shared?.name ?? VIDEO_AUDIO_PIPELINE_VERSION}:sounds1:s=${window.start}:e=${window.end ?? 'end'}:l=auto:c=25`
               const audio = cache === undefined
                 ? await computeAudio()
                 : await cache.getOrComputeFile(path, 'audio_transcript', audioCacheVersion, computeAudio)
               transcript = audio.segments.map(seg => ({ start: seg.start, end: seg.end, text: seg.text }))
+              sounds = describeSounds(audio.sounds, formatTimestamp)
             } catch (error: unknown) {
               if (exec.signal.aborted) throw error
               scope.logger.warn(`tool-video: audio transcription skipped for "${target.displayPath}": %o`, error)
@@ -298,6 +303,7 @@ export function apply(ctx: Context, config: Config, internals: ToolVideoInternal
           }),
           ...subtitles.length === 0 ? {} : { subtitles },
           ...transcript.length === 0 ? {} : { transcript },
+          ...sounds === '' ? {} : { sounds },
         } satisfies VideoReadValue
       },
       presentCall(args): GenericCallView {
