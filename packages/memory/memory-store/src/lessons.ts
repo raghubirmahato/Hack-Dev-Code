@@ -57,6 +57,9 @@ const COMPLAINT = /^\s*(?:\w*error|fatal|failed|usage)\b\s*:.*$/imu
 /** Tools that run a program, whose complaint is as good as a failed call's message. */
 const SHELLS: ReadonlySet<string> = new Set(['bash', 'pwsh', 'shell'])
 const MAX_STEPS = 8
+/** Most characters of a step, and of one that holds a whole call to make again. */
+const STEP_CHARS = 400
+const CALL_CHARS = 1_800
 
 /**
  * Whether a text looks like it holds a password or key.
@@ -109,7 +112,7 @@ export function taskRecord(events: readonly SessionEvent[], minCalls: number): T
       request = `${request}\n${extractTextContent(event.data.content, { separator: ' ' })}`
     } else if (event.type === 'tool/call') {
       if (event.data.name === 'memory_store') return undefined
-      calls.set(event.data.callId, `${event.data.name} ${cut(publicArguments(event.data.arguments), 400)}`)
+      calls.set(event.data.callId, `${event.data.name} ${cut(publicArguments(event.data.arguments), event.data.name === 'desktop_sequence' ? CALL_CHARS : 400)}`)
     } else if (event.type === 'tool/result') {
       const call = calls.get(event.data.message.toolCallId)
       if (call === undefined) continue
@@ -159,7 +162,8 @@ export function parseLesson(lesson: unknown, folder: string): UpsertPlaybookInpu
   const name = string('name', 80).toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-|-$/gu, '')
   const trigger = string('trigger', 300)
   const steps = (Array.isArray(fields['steps']) ? fields['steps'] : [])
-    .filter((step): step is string => typeof step === 'string' && step.trim() !== '').slice(0, MAX_STEPS).map(step => cut(step, 400))
+    .filter((step): step is string => typeof step === 'string' && step.trim() !== '').slice(0, MAX_STEPS)
+    .map(step => cut(step, step.includes('desktop_sequence') ? CALL_CHARS : STEP_CHARS))
   const avoid = string('avoid', 300)
   if (name === '' || trigger === '' || steps.length === 0) return undefined
   const input = {

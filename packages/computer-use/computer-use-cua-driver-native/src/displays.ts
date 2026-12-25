@@ -3362,7 +3362,7 @@ const SEQUENCE_STEP_SPEC = {
       type: 'string',
       required: true,
       description: 'What to do. Fields in brackets must be in the same step: launch [app] (target opens a file in it), open [target], '
-        + 'keys [keys], type [text], wait [title or text], read, screenshot, ocr, element [element_action and name or index], '
+        + 'keys [keys], type [text], wait [title or text], read, screenshot, ocr, element [element_action and name or index], fill [fields, submit], '
         + 'focus, minimize, maximize, restore or close [handle or title], move [x and y], click [x and y], drag [x, y, to_x and to_y], '
         + 'scroll [x, y and direction], sleep [ms], reserve [handle or title], release.',
     },
@@ -3399,6 +3399,19 @@ const SEQUENCE_STEP_SPEC = {
     direction: { type: 'string', description: 'scroll: up, down, left or right.' },
     amount: { type: 'number', description: 'scroll: notches (default 3).' },
     ms: { type: 'number', description: 'sleep: pause, 50 to 10000 milliseconds.' },
+    fields: {
+      type: 'array',
+      description: 'fill: the fields of a form in the order to fill them, as desktop_fill takes them. The sequence stops when one does not take its value.',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          field: { type: 'string', required: true, description: 'Label of the field as the window shows it.' },
+          value: { type: 'string', required: true, description: 'The value it should have, as in desktop_fill.' },
+        },
+      },
+    },
+    submit: { type: 'string', description: 'fill: name of the button to press once the fields are right.' },
     expect: EXPECT_SPEC,
   },
 } as const
@@ -5224,7 +5237,9 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
   }
 
   /** Fill in a form, read it back, and press its button when nothing shows a wrong value. */
-  async function fillForm(args: FillArgs, signal: AbortSignal, owner: string): Promise<{ done: string; submitted: boolean }> {
+  async function fillForm(
+    args: FillArgs, signal: AbortSignal, owner: string,
+  ): Promise<{ done: string; submitted: boolean; complete: boolean }> {
     const window = await chosenWindow(args.window, args.title)
     await admit(owner, { handle: window.handle })
     await bringForward(window, signal)
@@ -5263,10 +5278,10 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       return problem === undefined ? `- ${name}: "${value}" entered; this control does not tell what it shows` : `- ${name}: NOT set (${problem})`
     })
     const head = `Filled ${String(args.fields.length - wrong)} of ${String(args.fields.length)} fields in "${window.title}":\n${lines.join('\n')}`
-    if (args.submit === undefined || args.submit.trim() === '') return { done: head, submitted: false }
-    if (wrong > 0) return { done: `${head}\n"${args.submit}" was not pressed, because of the fields that are not set.`, submitted: false }
+    if (args.submit === undefined || args.submit.trim() === '') return { done: head, submitted: false, complete: wrong === 0 }
+    if (wrong > 0) return { done: `${head}\n"${args.submit}" was not pressed, because of the fields that are not set.`, submitted: false, complete: false }
     const pressed = await elementStep({ action: 'click', name: args.submit, role: 'Button', window: window.handle }, signal, owner)
-    return { done: `${head}\n${pressed}`, submitted: true }
+    return { done: `${head}\n${pressed}`, submitted: true, complete: true }
   }
 
   /** Execute validated `desktop_sequence` steps in order, shared by `desktop_sequence` and `desktop_playbook`. */
@@ -5331,7 +5346,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
 
   register(watched(defineTool({
     name: 'desktop_sequence',
-    description: 'Run several whole-desktop actions in order in one call, stopping at the first failure: launch, open, keys, type, wait, read, ocr, element, focus, minimize, maximize, restore, close, move, click, drag, scroll, sleep, reserve, release. '
+    description: 'Run several whole-desktop actions in order in one call, stopping at the first failure: launch, open, keys, type, wait, read, ocr, element, fill, focus, minimize, maximize, restore, close, move, click, drag, scroll, sleep, reserve, release. '
       + 'Use it for steps whose outcome you can predict, such as launch an app, wait for its window, press a control by name, type, and end with read to check the result in the same call. '
       + 'Example: [{"action":"launch","app":"Notepad"},{"action":"wait","title":"Notepad"},{"action":"type","text":"hello"},{"action":"element","element_action":"click","name":"File"},{"action":"read","title":"Notepad"}].',
     parameters: {
@@ -5471,6 +5486,15 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       case 'ocr': {
         const window = await chosenWindow(step.handle, step.title)
         return `text on screen in "${window.title}":\n${formatOcr(await windowOcr(window, signal)) || '(none recognized)'}`
+      }
+      case 'fill': {
+        if (step.fields === undefined || step.fields.length === 0) throw new CuaDriverError('fill needs fields', 'CUA_DRIVER_INVALID_ARGUMENT')
+        const { done, complete } = await fillForm({
+          fields: step.fields, submit: step.submit, window: step.handle, title: step.title,
+        }, signal, owner)
+        // The steps after it rely on the form.
+        if (!complete) throw new CuaDriverError(done, 'CUA_DRIVER_FAILED')
+        return done
       }
       case 'move': {
         const window = selectWindow(await backend.windows(), step.handle, step.title)
@@ -5739,9 +5763,9 @@ class RecentMap<K, V> extends Map<K, V> {
 /** What `desktop_fill` takes. */
 interface FillArgs {
   readonly fields: readonly { readonly field: string; readonly value: string }[]
-  readonly submit?: string
-  readonly window?: number
-  readonly title?: string
+  readonly submit?: string | undefined
+  readonly window?: number | undefined
+  readonly title?: string | undefined
 }
 
 /** Entries of a drop-down list. */
@@ -5902,10 +5926,14 @@ export interface SequenceStep {
   expect?: Expectation
   /** reserve: lease in seconds. */
   seconds?: number
+  /** fill: the fields of the form, in the order to fill them. */
+  fields?: { field: string; value: string }[]
+  /** fill: the button to press once the fields are right. */
+  submit?: string
 }
 
 /** Sequence steps that send input, and so release what they may leave pressed when they fail. */
-const INPUT_STEPS: ReadonlySet<string> = new Set(['keys', 'type', 'element', 'click', 'drag', 'scroll', 'launch', 'open', 'focus', 'minimize', 'maximize', 'restore', 'close', 'move'])
+const INPUT_STEPS: ReadonlySet<string> = new Set(['keys', 'type', 'element', 'fill', 'click', 'drag', 'scroll', 'launch', 'open', 'focus', 'minimize', 'maximize', 'restore', 'close', 'move'])
 
 /**
  * Validate one step's expectation before the sequence starts.

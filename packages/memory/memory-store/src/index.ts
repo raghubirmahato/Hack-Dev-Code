@@ -193,6 +193,8 @@ this one learned:
 - Before a complex task, or one that looks like earlier work, call \`memory_recall\` with its key terms.
 - After you solve something non-obvious (a failure you had to diagnose, a workaround, a working procedure), store a
   playbook: a precise trigger, the steps that worked, and the pitfalls to avoid.
+- When a playbook holds a ready call, such as a \`desktop_sequence\`, make that call as a whole with this task's values
+  instead of its steps one by one, and look only at what it reports.
 - When a playbook works, that is counted for you. When following one fails, record it with \`memory_store\` kind
   \`outcome\`, so lessons that stop working are retired.
 - Store durable facts the person tells you about themselves, their projects and their preferences, never secrets.

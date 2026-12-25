@@ -604,6 +604,25 @@ describe('desktop_fill', () => {
     expect(actions.filter(action => action.startsWith('toggle'))).toEqual([])
   })
 
+  it('fills a form as a step of a sequence, which stops when a field did not take its value', async () => {
+    const good = form()
+    await mount(good.backend)
+    const steps = [{ action: 'fill', fields, submit: 'Save' }, { action: 'read' }]
+    const result = await call('desktop_sequence', { steps })
+    expect(result.isError).toBe(false)
+    expect(good.state).toMatchObject({ Item: 'Glue sticks', Kind: 'Refund', Paid: 'checked' })
+    expect(result.text).toContain('Filled 3 of 3 fields')
+  })
+
+  it('stops a sequence at a form that is not filled', async () => {
+    const { backend, actions } = form({ deaf: '[3]' })
+    await mount(backend)
+    const result = await call('desktop_sequence', { steps: [{ action: 'fill', fields, submit: 'Save' }, { action: 'keys', keys: 'enter' }] })
+    expect(result.isError).toBe(true)
+    expect(result.text).toContain('item: NOT set')
+    expect(actions.filter(action => action.startsWith('pointer') || action.startsWith('keys'))).toEqual([])
+  })
+
   it('does not press the button when a field did not take its value or is not there', async () => {
     const { backend, actions } = form({ deaf: '[3]' })
     await mount(backend)

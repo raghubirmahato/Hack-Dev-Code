@@ -23,6 +23,7 @@ import {
   savePlaybook,
   substitutePlaybookSteps,
   validatePlaybookName,
+  validatePlaybookSteps,
 } from '../src/playbook.ts'
 
 describe('playbook helpers (src/playbook.ts)', () => {
@@ -418,5 +419,17 @@ describe('desktop_playbook tool', () => {
     expect(listText).toContain('- healthy (1 step; params: none) - Valid playbook')
     expect(listText).toContain('Malformed playbook files treated as absent: broken, oversized')
     expect(log).toEqual([])
+  })
+})
+
+describe('fill steps', () => {
+  it('take parameters in their fields', () => {
+    const steps = validatePlaybookSteps([{ action: 'fill', fields: [{ field: 'Item', value: '{{item}}' }], submit: 'Add' }])
+    expect(extractPlaceholders(steps)).toEqual(['item'])
+    expect(substitutePlaybookSteps(steps, ['item'], { item: 'Rice' })).toEqual([{ action: 'fill', fields: [{ field: 'Item', value: 'Rice' }], submit: 'Add' }])
+  })
+
+  it('are refused when a field has no text', () => {
+    expect(() => validatePlaybookSteps([{ action: 'fill', fields: [{ field: 'Item' }] }])).toThrow('fields must be a list')
   })
 })

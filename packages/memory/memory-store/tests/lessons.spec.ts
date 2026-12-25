@@ -188,6 +188,9 @@ describe('lessons from finished tasks', () => {
     expect(parseLesson(say({ ...LESSON, steps: [] }), '/w')).toBeUndefined()
     expect(parseLesson(say({ ...LESSON, steps: ['export the password: hunter2'] }), '/w')).toBeUndefined()
     expect(parseLesson('no lesson here', '/w')).toBeUndefined()
+    // A call to make again is kept whole, other steps stay short.
+    const ready = `desktop_sequence ${JSON.stringify({ steps: Array.from({ length: 12 }, () => ({ action: 'element', element_action: 'click', name: 'Entry' })) })}`
+    expect(parseLesson(say({ ...LESSON, steps: [ready, 'x'.repeat(900)] }), '/w')?.steps.map(step => step.length)).toEqual([ready.length, 400, expect.any(Number)])
     expect(taskRecord([], 1)).toBeUndefined()
   })
 })

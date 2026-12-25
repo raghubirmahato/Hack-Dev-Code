@@ -31,14 +31,14 @@ export const PLAYBOOK_PARAM_PATTERN = /^[A-Za-z0-9_-]{1,64}$/u
 
 /** Every valid `desktop_sequence` step action. */
 const SEQUENCE_ACTIONS: ReadonlySet<string> = new Set([
-  'launch', 'open', 'keys', 'type', 'wait', 'read', 'screenshot', 'ocr', 'element', 'focus', 'minimize',
+  'launch', 'open', 'keys', 'type', 'wait', 'read', 'screenshot', 'ocr', 'element', 'fill', 'focus', 'minimize',
   'maximize', 'restore', 'close', 'move', 'click', 'drag', 'scroll', 'sleep', 'reserve', 'release',
 ])
 
 /** String fields on one `SequenceStep` that may carry `{{name}}` placeholders. */
 const STEP_STRING_FIELDS = [
   'app', 'element_action', 'name', 'role', 'value', 'keys', 'text',
-  'target', 'title', 'onto', 'button', 'modifiers', 'direction',
+  'target', 'title', 'onto', 'button', 'modifiers', 'direction', 'submit',
 ] as const satisfies readonly (keyof SequenceStep)[]
 
 /** Number fields on one `SequenceStep`. */
@@ -60,7 +60,7 @@ const EXPECT_BOOLEAN_FIELDS = ['changed', 'gone'] as const satisfies readonly (k
 const EXPECT_NUMBER_FIELDS = ['timeout_ms', 'retries'] as const satisfies readonly (keyof Expectation)[]
 
 const STEP_ALLOWED_KEYS: ReadonlySet<string> = new Set([
-  'action', 'expect', ...STEP_STRING_FIELDS, ...STEP_NUMBER_FIELDS, ...STEP_BOOLEAN_FIELDS,
+  'action', 'expect', 'fields', ...STEP_STRING_FIELDS, ...STEP_NUMBER_FIELDS, ...STEP_BOOLEAN_FIELDS,
 ])
 
 const EXPECT_ALLOWED_KEYS: ReadonlySet<string> = new Set([
@@ -184,6 +184,10 @@ export function extractPlaceholders(steps: readonly SequenceStep[]): string[] {
       const value = step[field]
       if (typeof value === 'string') scanPlaceholders(value, seen)
     }
+    for (const { field, value } of step.fields ?? []) {
+      scanPlaceholders(field, seen)
+      scanPlaceholders(value, seen)
+    }
     if (step.expect !== undefined) {
       for (const field of EXPECT_STRING_FIELDS) {
         const value = step.expect[field]
@@ -303,6 +307,14 @@ export function validatePlaybookSteps(raw: unknown): SequenceStep[] {
         clean[field] = value
       }
     }
+    if (entry.fields !== undefined) {
+      const fields: unknown = entry.fields
+      if (!Array.isArray(fields) || !fields.every((item): item is { field: string; value: string } =>
+        isRecord(item) && typeof item['field'] === 'string' && typeof item['value'] === 'string')) {
+        throw new CuaDriverError(`step ${String(number)}: fields must be a list of field and value texts`, 'CUA_DRIVER_INVALID_ARGUMENT')
+      }
+      clean.fields = fields.map(({ field, value }) => ({ field, value }))
+    }
     if (entry.expect !== undefined) clean.expect = validateExpect(entry.expect, number)
     steps.push(clean)
   }
@@ -409,6 +421,11 @@ export function substitutePlaybookSteps(
     for (const field of STEP_STRING_FIELDS) {
       const value = step[field]
       if (typeof value === 'string') next[field] = replacePlaceholders(value, resolved)
+    }
+    if (step.fields !== undefined) {
+      next.fields = step.fields.map(({ field, value }) => ({
+        field: replacePlaceholders(field, resolved), value: replacePlaceholders(value, resolved),
+      }))
     }
     if (step.expect !== undefined) {
       const nextExpect: Expectation = { ...step.expect }
