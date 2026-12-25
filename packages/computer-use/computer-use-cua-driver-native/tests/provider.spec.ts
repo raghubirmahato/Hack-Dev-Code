@@ -56,6 +56,20 @@ describe('Cua Driver native provider', () => {
     expect(ctx.tools.groups.size).toBe(0)
   })
 
+  it.runIf(process.platform === 'win32' || process.platform === 'linux')('loads the desktop group with a message that asks for the screen', async () => {
+    const fiber = ctx.plugin(NativeProvider, {})
+    await fiber
+    const claim = (text: string): object => {
+      const agent = {}
+      const message = { role: 'user', content: [{ type: 'text', text }], source: { kind: 'user' } }
+      ctx.emit('agent/inbox/claimed', { agent, message, turn: 1 } as never)
+      return agent
+    }
+    expect(ctx.tools.groups.isLoaded(claim('Open the Calculator app'), 'desktop')).toBe(true)
+    expect(ctx.tools.groups.isLoaded(claim('Fix the failing test'), 'desktop')).toBe(false)
+    await fiber.dispose()
+  })
+
   it('registers the upstream catalog and calls its raw names', async () => {
     const fiber = ctx.plugin(NativeProvider, { onDemand: false })
     await fiber

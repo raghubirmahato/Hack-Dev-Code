@@ -338,13 +338,10 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
       registerDisplayTools(inner, displays, onDemand ? DESKTOP_GROUP : undefined)
       // Loading the group is a model step of its own; a request that plainly is for the screen starts with it loaded.
       if (onDemand) {
-        inner.on('agent/pre-step', async ({ agent }, next) => {
-          const decision = await next()
-          if (decision.kind !== 'reject' && !inner.tools.groups.isLoaded(agent, DESKTOP_GROUP.name)
-            && decision.messages.some(message => message.source.kind === 'user' && asksForDesktop(extractTextContent(message.content, { separator: ' ' })))) {
-            inner.tools.loadGroups(agent, [DESKTOP_GROUP.name])
-          }
-          return decision
+        // The message is claimed right before the step's tools are gathered; at agent/pre-step they already are.
+        inner.on('agent/inbox/claimed', ({ agent, message }) => {
+          if (message.source.kind !== 'user' || inner.tools.groups.isLoaded(agent, DESKTOP_GROUP.name)) return
+          if (asksForDesktop(extractTextContent(message.content, { separator: ' ' }))) inner.tools.loadGroups(agent, [DESKTOP_GROUP.name])
         })
       }
       inner.systemPrompt.section({
