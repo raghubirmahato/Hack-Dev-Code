@@ -117,7 +117,7 @@ Metres, z up, things face -y towards the camera; a person is 1.75. `help` lists 
 3. `kit.py model thing.py NAME [--like photo.jpg]` builds and inspects it. Repair every `REPAIR` line, open the sheet with `read_image`, improve what you see, run it again: three rounds at least.
 4. From a clear picture of a thing, person or character, `kit.py sculpt` makes a solid coloured model (needs `get image3d` once, 8.1 GB: ask first). A real person only with their consent.
 5. Use it: `model.load('models/NAME.blend', loc, turn, height)`.
-6. For a 3D printer: `one = model.fuse('stand', *parts)`, then `model.export('stand.stl', [one])`. It checks size and print. One round is enough.
+6. For a 3D printer start from `example stand` and change its numbers; `export` checks size and print. One round is enough.
 
 ## What makes a picture look real
 

@@ -91,3 +91,24 @@ def fox():
         for i in range(9):
             y, z = -.408 + .008 * (i % 3), .487 - .006 * (i // 3)
             model.sweep('whisker', [(s * .013, y, z, .00022), (s * .045, y + .018, z + .004 - .006 * (i // 3), .00016), (s * .085, y + .052, z - .012 * (i // 3), .00004)], None, black, sides=6)
+
+
+def stand():
+    """For a 3D printer: a phone stand in one piece, all sizes in millimetres. One outline from the side, made wide, then cut: brackets, hooks and
+    holders go the same way. Change the numbers, build it, read what it says about the .stl, look at the sheet once."""
+    from mathutils import Matrix
+    phone, thick, tilt, slot = 78, 11, 65, 14                                  # The phone lying across, its thickness, degrees from the table, the cable.
+    wall, foot, rest, lip = 5, 6, 95, 10                                       # Thickness of the back and the foot, length of the back, height of the lip.
+    a = math.radians(tilt)
+    up, out = (math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a))          # Along the back, and from the back to the front.
+    at = lambda q, along, front: (q[0] + along * up[0] + front * out[0], q[1] + along * up[1] + front * out[1])
+    seat, gap = (0, 12), thick + 1.5                                           # Where back and seat meet; room for the phone.
+    behind = lambda z: (at(seat, 0, -wall)[0] + (z - at(seat, 0, -wall)[1]) / math.tan(a), z)
+    side = [(-22, 0), (62, 0), (62, foot), (20, foot), behind(foot + 9), at(seat, rest, -wall), at(seat, rest, 0), seat,
+            at(seat, 0, gap), at(seat, lip, gap), at(seat, lip, gap + 4), at(seat, 0, gap + 4), (-22, foot)]
+    mat = model.stuff('plastic', '#d8672f', wear=0, dirt=0)
+    one = model.plate('stand', [(y / 1000, z / 1000) for y, z in side], (phone + 6) / 1000, mat, .0008)
+    one.data.transform(Matrix.Rotation(math.radians(90), 4, 'Z'))              # The outline runs from front to back.
+    model.cut(one, model.block('cable', (slot / 1000, .0295, .06), None, .001, (0, -.01525, .025)))
+    model.export('stand.stl', [one])
+    return one
