@@ -38,7 +38,7 @@ const SEQUENCE_ACTIONS: ReadonlySet<string> = new Set([
 /** String fields on one `SequenceStep` that may carry `{{name}}` placeholders. */
 const STEP_STRING_FIELDS = [
   'app', 'element_action', 'name', 'role', 'value', 'keys', 'text',
-  'target', 'title', 'onto', 'button', 'modifiers', 'direction', 'submit',
+  'target', 'title', 'onto', 'button', 'modifiers', 'direction', 'submit', 'until',
 ] as const satisfies readonly (keyof SequenceStep)[]
 
 /** Number fields on one `SequenceStep`. */

@@ -20,7 +20,7 @@ import { join } from 'node:path'
 export const GNOME_EXTENSION_UUID = 'desktop-control@hackdevcode.github.io'
 
 /** Raised with every change to {@link GNOME_EXTENSION_SOURCE}, so an installed older copy is replaced. */
-export const GNOME_EXTENSION_VERSION = 1
+export const GNOME_EXTENSION_VERSION = 2
 
 /** The object path and interface the extension answers on, at the bus name `org.gnome.Shell`. */
 export const GNOME_EXTENSION_PATH = '/org/hackdevcode/Desktop'
@@ -265,6 +265,10 @@ export default class HackDevDesktop extends Extension {
       return;
     }
     const clipboard = St.Clipboard.get_default();
+    // A copied picture or copied files come back as they were, not as text.
+    const types = clipboard.get_mimetypes(St.ClipboardType.CLIPBOARD) ?? [];
+    const kept = types.find(type => type === 'image/png') ?? types.find(type => /^(image\/|x-special\/gnome-copied-files|text\/uri-list)/.test(type));
+    const content = kept === undefined ? null : await new Promise(resolve => clipboard.get_content(St.ClipboardType.CLIPBOARD, kept, (_clipboard, bytes) => resolve(bytes)));
     const before = await new Promise(resolve => clipboard.get_text(St.ClipboardType.CLIPBOARD, (_clipboard, value) => resolve(value)));
     clipboard.set_text(St.ClipboardType.CLIPBOARD, text);
     await sleep(80);
@@ -273,7 +277,8 @@ export default class HackDevDesktop extends Extension {
     const terminal = /terminal|console|ptyxis|konsole|kitty|alacritty|foot|xterm|tilix|terminator/.test(cls);
     await this.do_keys({chords: [terminal ? ['ctrl', 'shift', 'v'] : ['ctrl', 'v']]});
     await sleep(500);
-    if (before !== null) clipboard.set_text(St.ClipboardType.CLIPBOARD, before);
+    if (content !== null) clipboard.set_content(St.ClipboardType.CLIPBOARD, kept, content);
+    else if (before !== null) clipboard.set_text(St.ClipboardType.CLIPBOARD, before);
   }
 
   async do_capture({path, x, y, width, height}) {

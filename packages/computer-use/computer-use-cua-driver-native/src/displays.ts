@@ -45,7 +45,8 @@ import type { CuaDriverErrorCode } from './error.ts'
 import { observeToolActions } from './events.ts'
 import {
   gvariantString, parseKdotoolGeometry, parseWindowCalls,
-  PORTAL_SCREENSHOT, WAYLAND_HELPERS, WAYLAND_PASTE, WAYLAND_SCREENSHOT, isWaylandSession, parseHyprClients, parseSwayTree, parseWlrRandr,
+  NO_TEXT_TYPES, PORTAL_SCREENSHOT, WAYLAND_HELPERS, WAYLAND_PASTE,
+  WAYLAND_SCREENSHOT, isWaylandSession, parseHyprClients, parseSwayTree, parseWlrRandr,
   ydotoolClickCode, ydotoolHoldArgs, ydotoolKeyArgs, ydotoolMoveArgs,
 } from './wayland.ts'
 import { GnomeShellDesktop, type ShellWindow } from './gnome-shell.ts'
@@ -843,6 +844,7 @@ public static class Uia {
     Stopwatch clock = Stopwatch.StartNew();
     Stack<KeyValuePair<AutomationElement, int>> stack = new Stack<KeyValuePair<AutomationElement, int>>();
     stack.Push(new KeyValuePair<AutomationElement, int>(root, 0));
+    foreach (AutomationElement menu in OpenMenus(root)) { try { Inside[menu] = menu.Current.NativeWindowHandle; } catch { } stack.Push(new KeyValuePair<AutomationElement, int>(menu, 0)); }
     while (stack.Count > 0 && numbered.Count <= maxItems && text.Length < maxChars && clock.ElapsedMilliseconds < maxMs) {
       KeyValuePair<AutomationElement, int> next = stack.Pop();
       bool useful;
@@ -880,6 +882,7 @@ public static class Uia {
     Stopwatch clock = Stopwatch.StartNew();
     Stack<AutomationElement> stack = new Stack<AutomationElement>();
     stack.Push(root);
+    foreach (AutomationElement menu in OpenMenus(root)) { try { Inside[menu] = menu.Current.NativeWindowHandle; } catch { } stack.Push(menu); }
     int visited = 0;
     while (stack.Count > 0 && visited < 2000 && clock.ElapsedMilliseconds < 5000 && exact.Count < limit) {
       AutomationElement e = stack.Pop(); visited++;
@@ -931,11 +934,31 @@ public static class Uia {
     AutomationElement root = AutomationElement.FromHandle(new IntPtr(handle));
     return root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem)).Count;
   }
+  /** Scroll an element of a list, tree or page into view, when its container can. */
+  static bool Reveal(AutomationElement e) {
+    try {
+      object scroll;
+      if (!e.TryGetCurrentPattern(ScrollItemPattern.Pattern, out scroll)) return false;
+      ((ScrollItemPattern)scroll).ScrollIntoView();
+      System.Threading.Thread.Sleep(150);
+      return true;
+    } catch { return false; }
+  }
+  /** The menus that the program of a window has open: Windows shows classic ones in windows of their own. */
+  static List<AutomationElement> OpenMenus(AutomationElement root) {
+    List<AutomationElement> menus = new List<AutomationElement>();
+    try {
+      Condition open = new AndCondition(new PropertyCondition(AutomationElement.ClassNameProperty, "#32768"),
+        new PropertyCondition(AutomationElement.ProcessIdProperty, root.Current.ProcessId));
+      foreach (AutomationElement menu in AutomationElement.RootElement.FindAll(TreeScope.Children, open)) menus.Add(Fresh(menu));
+    } catch { }
+    return menus;
+  }
   /** The centre of a numbered element as x y, for a real click. */
   public static string Point(long handle, int index) {
     AutomationElement e = Fresh(Element(handle, index));
     int x, y;
-    if (!Centre(e, out x, out y)) throw new Exception("element [" + index + "] is off screen or hidden; scroll it into view or expand its parent first");
+    if (!Centre(e, out x, out y) && !(Reveal(e) && Centre(Fresh(Element(handle, index)), out x, out y))) throw new Exception("element [" + index + "] is off screen or hidden; scroll it into view or expand its parent first");
     return x + " " + y;
   }
   /**
@@ -1870,10 +1893,20 @@ export function accessibleLaunch(command: string): string {
 
 /** Shell script that pastes $1 through the clipboard and restores the earlier clipboard text; prints PASTED. */
 export const LINUX_PASTE = 'command -v xclip >/dev/null 2>&1 || exit 3; '
+  + `xclip -o -selection clipboard -t TARGETS 2>/dev/null | grep -qE '${NO_TEXT_TYPES}' && exit 3; `
   + 'old=$(xclip -o -selection clipboard 2>/dev/null); had=$?; '
   + 'printf %s "$1" | xclip -selection clipboard || exit 4; '
   + 'xdotool key --clearmodifiers ctrl+v; sleep 0.6; '
   + 'if [ "$had" = 0 ]; then printf %s "$old" | xclip -selection clipboard; fi; echo PASTED'
+
+/** Put text on a Wayland clipboard that holds no picture or files, and print what it held before. */
+const PORTAL_COPY = 'command -v wl-copy >/dev/null 2>&1 || exit 3; '
+  + `wl-paste --list-types 2>/dev/null | grep -qE '${NO_TEXT_TYPES}' && exit 3; `
+  + 'old=$(wl-paste --no-newline 2>/dev/null) || old=; '
+  + 'printf %s "$1" | wl-copy || exit 4; printf "COPIED\\n%s" "$old"'
+
+/** How long an app gets to take a paste before the earlier clipboard comes back. */
+const PASTE_SETTLE_MS = 600
 
 /** xdotool and ydotool commands that send input, which keep the desktop session from going idle. */
 const INPUT_COMMANDS = new Set(['key', 'keydown', 'keyup', 'type', 'mousemove', 'mousemove_relative', 'click', 'mousedown', 'mouseup'])
@@ -2681,10 +2714,14 @@ export function linuxBackend(
       const portal = await activePortal()
       if (portal !== undefined) {
         if (paste === true) {
-          const copied = await run('sh', ['-c', 'command -v wl-copy >/dev/null 2>&1 && printf %s "$1" | wl-copy && echo COPIED', 'sh', text], 10_000)
-            .then(out => out.trim() === 'COPIED', () => false)
-          if (copied) {
+          const copied = await run('sh', ['-c', PORTAL_COPY, 'sh', text], 10_000).then(out => out, () => '')
+          if (copied.startsWith('COPIED\n')) {
             await portal.keys(parseKeys('ctrl+v'), signal)
+            const earlier = copied.slice('COPIED\n'.length)
+            if (earlier !== '') {
+              await new Promise(resolve => setTimeout(resolve, PASTE_SETTLE_MS))
+              await run('sh', ['-c', 'printf %s "$1" | wl-copy', 'sh', earlier], 10_000).catch(() => '')
+            }
             return
           }
         }
@@ -3419,6 +3456,7 @@ const SEQUENCE_STEP_SPEC = {
     paste: { type: 'boolean', description: 'type: paste through the clipboard (default on Windows from 8 characters, elsewhere above 500); false types key by key.' },
     direction: { type: 'string', description: 'scroll: up, down, left or right.' },
     amount: { type: 'number', description: 'scroll: notches (default 3).' },
+    until: { type: 'string', description: 'scroll: go on until this text shows, instead of amount.' },
     ms: { type: 'number', description: 'sleep: pause, 50 to 10000 milliseconds.' },
     fields: {
       type: 'array',
@@ -3978,7 +4016,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     const seenText = lines.length === 0 ? '' : formatOcr(lines)
     showsKeys.set(window.handle, holdsKey(`${window.title}\n${text}\n${seenText}`))
     if (lines.length === 0) return text
-    return `${text.length > 0 ? `${text}\n` : ''}The window exposes few controls; text recognized on screen (centre points for desktop_pointer):\n${seenText}`
+    return `${text.length > 0 ? `${text}\n` : ''}${SCREEN_TEXT_NOTE} (centre points for desktop_pointer):\n${seenText}`
   }
   /**
    * Refuse to close a window of a tabbed app (Notepad, browsers, Windows Terminal) that holds more than one tab. Such
@@ -4561,6 +4599,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       y: { type: 'number', required: true, description: 'Virtual-desktop y in pixels.' },
       direction: { type: 'string', required: true, description: 'up, down, left or right.' },
       amount: { type: 'number', description: 'Wheel notches, 1 to 50 (default 3); one notch is usually three lines.' },
+      until: { type: 'string', description: 'Instead of amount: scroll on until this text shows, such as an entry far down a long list, and return its line with its number and place.' },
       image: {
         type: 'boolean',
         description: 'true: the points are pixels of the latest desktop_screenshot image, not of the desktop; they are converted for you.',
@@ -4568,8 +4607,14 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       expect: EXPECT_SPEC,
     },
     output: { schema: DONE_SCHEMA, render: (_args, value) => [{ type: 'text', text: value.done }] },
-    async execute(given: { x: number; y: number; image?: boolean; direction: string; amount?: number; expect?: Expectation }, execution) {
+    async execute(
+      given: { x: number; y: number; image?: boolean; direction: string; amount?: number; until?: string; expect?: Expectation },
+      execution,
+    ) {
       const args = { ...given, ...placed(given.image, given.x, given.y) }
+      if (args.until !== undefined && args.expect !== undefined) {
+        throw new CuaDriverError('until already waits for its text; leave expect out', 'CUA_DRIVER_INVALID_ARGUMENT')
+      }
       const amount = Math.round(args.amount ?? 3)
       if (!Number.isFinite(amount) || amount < 1 || amount > 50) {
         throw new CuaDriverError('amount must be between 1 and 50', 'CUA_DRIVER_INVALID_ARGUMENT')
@@ -4579,6 +4624,10 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         throw new CuaDriverError('direction must be up, down, left or right', 'CUA_DRIVER_INVALID_ARGUMENT')
       }
       await onDisplay(args.x, args.y)
+      const { until } = args
+      if (until !== undefined && until.trim() !== '') {
+        return { done: await exclusive(execution.signal, () => scrollUntil(args, sign, until, execution.signal, ownerOf(execution))) }
+      }
       const expectation = checkedExpectation(args.expect, true)
       return { done: await verified(expectation, [], execution.signal, async () => {
         await admit(ownerOf(execution), { x: args.x, y: args.y })
@@ -5064,6 +5113,8 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       }),
     )
     const label = (await labelled()).get(index)?.label
+    // An open menu is a window of its own on Windows, and nothing in it is reached by scrolling the window below.
+    if (label?.startsWith('MenuItem\0') === true) return at
     let point = at, stuck = 0
     for (let turn = 0; turn < MAX_SCROLL_TURNS && label !== undefined; turn++) {
       const sideways = point.y >= window.y + VIEW_MARGIN && point.y < bottom - VIEW_MARGIN
@@ -5694,6 +5745,74 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     },
   })), options)
 
+  /** Scroll on until a text shows; lists often create their entries only while they are scrolled. */
+  async function scrollUntil(
+    at: { readonly x: number; readonly y: number; readonly direction: string },
+    sign: number, until: string, signal: AbortSignal, owner: string,
+  ): Promise<string> {
+    const wanted = until.trim().toLowerCase(), sideways = at.direction === 'left' || at.direction === 'right'
+    const under = await backend.windowAt?.(at.x, at.y).catch(() => undefined)
+    const window = (await backend.windows()).find(one => one.handle === under) ?? await chosenWindow()
+    /** The line that shows the text inside the window. */
+    const shown = (text: string): string | undefined => text.split('\n').find((line) => {
+      const place = /@\((-?\d+),(-?\d+)\)/u.exec(line)
+      if (place === null || !line.toLowerCase().includes(wanted)) return false
+      const [x, y] = [Number(place[1]), Number(place[2])]
+      return x >= window.x && x < window.x + window.width && y >= window.y && y < window.y + window.height
+    })?.trim()
+    // A window that tells little about itself is read from the screen, any other is asked for the entry alone.
+    const drawn = backend.findElements === undefined || (await windowText(window, signal)).includes(SCREEN_TEXT_NOTE)
+    let asked = false, entry = 0, role = ''
+    const look = async (): Promise<string | undefined> => {
+      const found = drawn ? await windowText(window, signal) : await backend.findElements?.(window.handle, { name: until }).catch(() => '') ?? ''
+      const index = Number(/^[=~]?\[(\d+)\]/u.exec(found)?.[1])
+      // An entry that is there but not in view: some apps bring it there themselves.
+      if (!drawn && shown(found) === undefined && index > 0 && !asked) {
+        asked = true
+        const [exact] = parseControlLines(found.split('\n'))
+        if (found.startsWith('=') && exact !== undefined) {
+          entry = exact.index
+          role = exact.role
+        }
+        const place = await backend.elementPoint?.(window.handle, index).catch(() => undefined)
+        if (place !== undefined) return look()
+      }
+      return shown(found)?.replace(/^[=~]/u, '')
+    }
+    let line = await look(), same = 0
+    let picture = await captureFingerprint(window).catch(() => '')
+    /** Rows that one notch passes, once two looks have told. */
+    let pace = ROWS_PER_NOTCH, before: number | undefined, notches = NOTCHES_PER_LOOK, way = sign
+    for (let turn = 0; turn < MOST_SCROLLS && line === undefined && same < 2; turn++) {
+      if (entry > 0) {
+        // The list knows the entry: its number and those in view tell how far to go, and which way.
+        const inView = parseControlLines((await windowText(window, signal)).split('\n')).filter(row => row.role === role && /@\(/u.test(row.rawLine))
+        const [first, last] = [inView[0]?.index, inView.at(-1)?.index]
+        if (first !== undefined && last !== undefined) {
+          if (before !== undefined && first !== before) pace = Math.max(0.2, Math.abs(first - before) / notches)
+          before = first
+          const rows = entry - (first + last) / 2
+          way = rows > 0 ? -1 : 1
+          notches = Math.min(50, Math.max(1, Math.round(Math.abs(rows) / pace)))
+        }
+      }
+      await admit(owner, { x: at.x, y: at.y })
+      await backend.scroll(at.x, at.y, (sideways ? sign : way) * (sideways ? NOTCHES_PER_LOOK : notches), sideways, signal)
+      await pause(SCROLL_SETTLE_MS, signal)
+      line = await look()
+      // The picture tells the end: the text of a long list may show only its first entries.
+      const next = await captureFingerprint(window).catch(() => String(turn))
+      same = next === picture ? same + 1 : 0
+      picture = next
+    }
+    if (line !== undefined) return `Scrolled ${at.direction} until it showed: ${line} in "${window.title}"`
+    throw new CuaDriverError(
+      `"${until}" did not show while scrolling ${at.direction} in "${window.title}"${same >= 2 ? ', which is at its end now' : ''}; `
+      + 'try the other direction, another wording, or the search of the app',
+      'CUA_DRIVER_NOT_FOUND',
+    )
+  }
+
   /** Open a target and wait a moment for the window that shows it, which the next step works on. */
   async function openStep(target: string, signal: AbortSignal): Promise<string> {
     const front = async (): Promise<WindowInfo | undefined> => (await backend.windows()).find(window => window.foreground)
@@ -5900,6 +6019,9 @@ ${text.length > 0 ? text : '(no readable text)'}`
           throw new CuaDriverError('direction must be up, down, left or right', 'CUA_DRIVER_INVALID_ARGUMENT')
         }
         await onDisplay(step.x, step.y)
+        if (step.until !== undefined && step.until.trim() !== '') {
+          return scrollUntil({ x: step.x, y: step.y, direction: step.direction ?? '' }, sign, step.until, signal, owner)
+        }
         await admit(owner, { x: step.x, y: step.y })
         await backend.scroll(step.x, step.y, sign * amount, step.direction === 'left' || step.direction === 'right', signal)
         return `scrolled ${step.direction ?? ''} ${String(amount)} at (${String(step.x)}, ${String(step.y)})`
@@ -6090,6 +6212,15 @@ function isCommandLine(target: string): boolean {
   return process.platform === 'linux' && /^[a-z][\w.-]*(?: [\w./=-]+)+$/u.test(target) && !existsSync(target)
 }
 
+/** Stands before the text of a window that was read from the screen. */
+const SCREEN_TEXT_NOTE = 'The window exposes few controls; text recognized on screen'
+
+/** Most times it scrolls on for a text, and the notches between two looks, few enough to pass nothing unseen. */
+const MOST_SCROLLS = 60
+const NOTCHES_PER_LOOK = 3
+/** Rows of a list that a notch passes, until it is measured. */
+const ROWS_PER_NOTCH = 3
+
 /** Most arrow presses that bring a slider to its value. */
 const MOST_SLIDER_STEPS = 100
 
@@ -6267,6 +6398,8 @@ export interface SequenceStep {
   paste?: boolean
   direction?: string
   amount?: number
+  /** scroll: the text to scroll to. */
+  until?: string
   ms?: number
   /** The outcome to wait for after the step. */
   expect?: Expectation

@@ -166,8 +166,12 @@ export const PORTAL_SCREENSHOT = [
   'print(\'portal\')',
 ].join('\n')
 
+/** Clipboard types of a copied picture or copied files, which a shell variable cannot keep: text is then typed instead. */
+export const NO_TEXT_TYPES = '^(image/|x-special/gnome-copied-files|text/uri-list)'
+
 /** Shell script that pastes $1 through the Wayland clipboard with ydotool and restores the earlier text; prints PASTED. */
 export const WAYLAND_PASTE = 'command -v wl-copy >/dev/null 2>&1 || exit 3; '
+  + `wl-paste --list-types 2>/dev/null | grep -qE '${NO_TEXT_TYPES}' && exit 3; `
   + 'old=$(wl-paste --no-newline 2>/dev/null); had=$?; '
   + 'printf %s "$1" | wl-copy || exit 4; '
   + 'ydotool key 29:1 47:1 47:0 29:0; sleep 0.6; '

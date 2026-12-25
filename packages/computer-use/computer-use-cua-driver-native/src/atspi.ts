@@ -447,6 +447,16 @@ def settle(node, parent):
     except Exception:
         pass
 
+# No screen is that far away.
+FAR = 1000000
+
+def far(node):
+    try:
+        box = extents(node, Atspi.CoordType.WINDOW)
+        return abs(box.x) > FAR or abs(box.y) > FAR
+    except Exception:
+        return False
+
 def centre(node):
     try:
         s = state_set(node)
@@ -454,11 +464,14 @@ def centre(node):
             return None
         if ORIGIN is not None:
             x, y, width, height = inside(node)
-            if width <= 0 or height <= 0:
+            if width <= 0 or height <= 0 or abs(x) > FAR or abs(y) > FAR:
                 return None
             return (int(round(ORIGIN[0] + x + width / 2.0)), int(round(ORIGIN[1] + y + height / 2.0)))
         box = extents(node, Atspi.CoordType.SCREEN)
         if box.width <= 0 or box.height <= 0:
+            return None
+        if abs(box.x) > FAR or abs(box.y) > FAR:
+            # GTK 3 calls the rows of a list that are scrolled out of view showing, at the lowest number there is.
             return None
         if box.x == 0 and box.y == 0:
             # GTK 4 knows positions inside its window only and reports (0, 0) on screen for every control.
@@ -589,7 +602,7 @@ def main():
         # Toolkits such as GTK expose every closed menu's items too; a read lists what is on screen (keeping the
         # shared numbers) so the window's own controls are not crowded out. A tree that marks nothing as showing
         # is listed whole.
-        visible = set(index for index, (node, depth, line) in enumerate(numbered, 1) if showing(node))
+        visible = set(index for index, (node, depth, line) in enumerate(numbered, 1) if showing(node) and not far(node))
         hidden = len(numbered) - len(visible) if visible else 0
         out, seen, size = [], set(), 0
         for index, (node, depth, line) in enumerate(numbered, 1):

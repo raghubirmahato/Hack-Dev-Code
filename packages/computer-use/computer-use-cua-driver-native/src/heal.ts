@@ -28,11 +28,12 @@ export type ReResolveResult =
   | { readonly status: 'gone'; readonly reason: string }
   | { readonly status: 'ambiguous'; readonly reason: string }
 
-const CLICK_ROUTE_ACTIONS: ReadonlySet<string> = new Set(['click', 'double_click', 'right_click'])
+const CLICK_ROUTE_ACTIONS: ReadonlySet<string> = new Set(['click', 'double_click'])
 
 /**
  * Determine whether an element action has a safe alternate route when every primary `expect` attempt misses.
- * Only repeatable click actions (`click`, `double_click`, `right_click`) and `invoke` have a dual route;
+ * Only repeatable click actions (`click`, `double_click`) and `invoke` have a dual route. A right-click has none:
+ * the accessible action would press the control whose menu was wanted;
  * non-repeatable actions (`toggle`) and single-route actions (`set_value`, `expand`, `collapse`, `select`, `focus`)
  * return `undefined` so they are never double-applied.
  * @param action - the `desktop_element` action name.

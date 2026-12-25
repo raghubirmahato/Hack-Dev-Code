@@ -20,7 +20,8 @@ describe('self-healing route planning and re-resolution (src/heal.ts)', () => {
       alternateLabel: 'the accessible action',
     })
     expect(elementRoutePlan('double_click', true)?.alternate).toBe('invoke')
-    expect(elementRoutePlan('right_click', true)?.alternate).toBe('invoke')
+    // Pressing a control is not what a right-click that showed no menu asked for.
+    expect(elementRoutePlan('right_click', true)).toBeUndefined()
     expect(elementRoutePlan('invoke', true)).toEqual({
       primary: 'invoke',
       alternate: 'click',

@@ -694,6 +694,35 @@ describe('desktop_fill', () => {
     expect((await press()).isError).toBe(false)
   })
 
+  it('never presses a control whose right-click showed nothing', async () => {
+    const { backend, actions } = fakeDesktop({ find: '[8] Button "Delete all" @(700,560)' })
+    await mount(backend)
+    const result = await call('desktop_element', { action: 'right_click', name: 'Delete all', expect: { text: 'Rename', timeout_ms: 300 } })
+    expect(result.isError).toBe(true)
+    expect(actions.filter(action => action.startsWith('invoke'))).toEqual([])
+  }, 30_000)
+
+  it('scrolls on until an entry of a long list shows', async () => {
+    const { backend } = fakeDesktop()
+    let top = 0
+    const zones = Array.from({ length: 60 }, (_, i) => `Zone ${String(i)}`)
+    backend.findElements = async (_handle, query) => zones.slice(top, top + 8)
+      .flatMap((zone, i) => zone === query.name ? [`=[${String(4 + i)}] ListItem "${zone}" @(300,${String(220 + i * 10)})`] : []).join('\n')
+    // What a capture of the window looks like depends on where the list stands.
+    backend.capture = async (path) => {
+      await writeFile(path, `list at ${String(top)}`)
+      return { width: 10, height: 10, scale: 1 }
+    }
+    backend.readText = async () => ['[1] Window "Save As"', '[2] List "Zones"', '[3] Button "OK" @(300,300)',
+      ...zones.slice(top, top + 8).map((zone, i) => `[${String(4 + i)}] ListItem "${zone}" @(300,${String(220 + i * 10)})`)].join('\n')
+    backend.scroll = async (_x, _y, notches) => { top = Math.min(52, Math.max(0, top - notches * 2)) }
+    await mount(backend)
+    expect((await call('desktop_scroll', { x: 300, y: 250, direction: 'down', until: 'Zone 41' })).text).toContain('ListItem \\"Zone 41\\"')
+    const missing = await call('desktop_sequence', { steps: [{ action: 'scroll', x: 300, y: 250, direction: 'down', until: 'Zone 99' }] })
+    expect(missing.isError).toBe(true)
+    expect(missing.text).toContain('at its end now')
+  }, 30_000)
+
   it('brings a slider that ignores its new value there with the arrow keys', async () => {
     const { backend, actions } = fakeDesktop({ find: '[8] Slider "Volume" = "30% volume" @(300,560)' })
     let volume = 30
