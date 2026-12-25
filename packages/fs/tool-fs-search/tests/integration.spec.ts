@@ -50,6 +50,19 @@ function text(result: { content: { type: string; text?: string }[] }): string {
 /** The fixture workspace as a session cwd, so relative paths resolve inside `dir`. */
 const agent = () => ({ session: { header: { id: 'session-int', cwd: dir } } })
 
+/** Compose the search tools over the real subprocess service as `ctx`. */
+async function startSearch(config: ToolFsSearch.Config): Promise<void> {
+  ctx = new Context()
+  provideWorkingDirectoryFixture(ctx)
+  await ctx.plugin(PersistedSessionDataService)
+  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(SystemPrompt)
+  await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
+  await ctx.plugin(LocalSubprocessRuntime)
+  await ctx.plugin(ToolFsSearch, config)
+}
+
 describe('search tools over the real subprocess service + the packaged rg', () => {
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), 'dsh-search-int-'))
@@ -62,20 +75,11 @@ describe('search tools over the real subprocess service + the packaged rg', () =
     await writeFile(join(dir, '.hidden.ts'), 'export const hidden = 3\n')
     await writeFile(join(dir, '.git', 'config.ts'), 'never listed\n')
     await writeFile(join(dir, 'spaced dir', "wei'rd name.ts"), 'const inside = true\n')
-    // Deterministic --sort=modified order: alpha oldest, beta newest.
+    // Fixed times for the newest-first order: alpha oldest, beta newest.
     await utimes(join(dir, 'src', 'alpha.ts'), new Date(2000, 0, 1), new Date(2000, 0, 1))
     await utimes(join(dir, 'src', 'beta.ts'), new Date(2020, 0, 1), new Date(2020, 0, 1))
 
-    ctx = new Context()
-
-    provideWorkingDirectoryFixture(ctx)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(ToolFsSearch, { sampleOverCapGlobResults: true })
+    await startSearch({ sampleOverCapGlobResults: true })
   })
 
   afterEach(async () => {
@@ -100,8 +104,8 @@ describe('search tools over the real subprocess service + the packaged rg', () =
       expect(result.isError).toBe(false)
       if (result.isError) throw new Error('expected glob success')
       expect(result.value).toEqual({ root: '.', paths: [
-        join('packages', 'core', 'src', 'old.ts'),
         join('packages', 'core', 'src', '.hidden.ts'),
+        join('packages', 'core', 'src', 'old.ts'),
       ] })
       expect(spawn.mock.calls[0]?.[0].argv.slice(3, 6)).toEqual([
         '--glob=!**', '--glob={packages,core,src}/', '--glob=packages/core/src/*.ts',
@@ -109,7 +113,7 @@ describe('search tools over the real subprocess service + the packaged rg', () =
       expect(spawn.mock.calls[0]?.[0].argv).not.toContain('--')
     })
 
-    it.each(['*.ts', '**/*.ts', 'src/**/*.ts', '!src/*.ts', './src/*.ts', 'src/../src/*.ts', '.git/*.ts'])(
+    it.each(['*.ts', '**/*.ts', 'src/**/*.ts', '!src/*.ts', 'src/../src/*.ts', '.git/*.ts'])(
       'keeps the original traversal for %s', async (pattern) => {
         const spawn = vi.spyOn(ctx.subprocess, 'spawn')
         const result = await call('glob', { pattern }, agent())
@@ -156,11 +160,11 @@ describe('search tools over the real subprocess service + the packaged rg', () =
       expect(spawn.mock.calls[0]?.[0].argv).not.toContain('--')
     })
 
-    it('discovers files by pattern, sorted by modification time, hidden included, .git excluded', async () => {
+    it('discovers files by pattern, newest first, hidden included, .git excluded', async () => {
       const result = await call('glob', { pattern: '**/*.ts' }, agent())
       expect(result.isError).toBe(false)
       const paths = text(result).split('\n')
-      expect(paths.indexOf(join('src', 'alpha.ts'))).toBeLessThan(paths.indexOf(join('src', 'beta.ts')))
+      expect(paths.indexOf(join('src', 'beta.ts'))).toBeLessThan(paths.indexOf(join('src', 'alpha.ts')))
       expect(paths).toContain('.hidden.ts')
       expect(paths).toContain(join('spaced dir', "wei'rd name.ts"))
       expect(paths).not.toContain(join('.git', 'config.ts'))
@@ -220,7 +224,7 @@ describe('search tools over the real subprocess service + the packaged rg', () =
       const spawn = vi.spyOn(ctx.subprocess, 'spawn')
       const result = await call('glob', { pattern: 'src/*.ts', path: '.' }, agent())
       expect(result.isError).toBe(false)
-      expect(text(result).split('\n')).toEqual(['alpha.ts', 'beta.ts'].map(name => `.${sep}${join('src', name)}`))
+      expect(text(result).split('\n')).toEqual(['beta.ts', 'alpha.ts'].map(name => `.${sep}${join('src', name)}`))
       const argv = spawn.mock.calls[0]?.[0].argv
       expect(argv?.filter(part => part === '--')).toHaveLength(1)
       expect(argv?.slice(-2)).toEqual(['--', '.'])
@@ -235,6 +239,37 @@ describe('search tools over the real subprocess service + the packaged rg', () =
       expect(result.isError).toBe(false)
       expect(text(result)).toBe(join('-', 'file.ts'))
       expect(spawn.mock.calls[0]?.[0].argv).not.toContain('--')
+    })
+
+    it('puts the newest files on the page of an over-cap result and leaves out the oldest', async () => {
+      await ctx.fiber.dispose()
+      await startSearch({ sampleOverCapGlobResults: false })
+      await mkdir(join(dir, 'invoices'))
+      for (let day = 1; day <= 101; day += 1) {
+        const file = join(dir, 'invoices', `${day}.pdf`)
+        await writeFile(file, '')
+        await utimes(file, new Date(2024, 0, day), new Date(2024, 0, day))
+      }
+      const result = await call('glob', { pattern: '*.pdf', path: 'invoices' }, agent())
+      const lines = text(result).split('\n')
+      expect(lines.slice(0, 2)).toEqual([join('invoices', '101.pdf'), join('invoices', '100.pdf')])
+      expect(lines).not.toContain(join('invoices', '1.pdf'))
+      expect(text(result)).toContain('(Showing the newest 100 of 101 paths.')
+    })
+
+    it('finds personal files whose extension is in capitals without excluding more folders', async () => {
+      await mkdir(join(dir, 'scans', 'Photo Build'), { recursive: true })
+      for (const name of ['a.jpg', 'b.JPG', 'c.jpeg', 'd.JPEG', 'e.png', join('Photo Build', 'f.JPG')]) await writeFile(join(dir, 'scans', name), '')
+      const names = async (pattern: string) =>
+        text(await call('glob', { pattern, path: 'scans' }, agent())).split('\n').map(path => path.slice('scans/'.length)).sort()
+      expect(await names('*.jpg')).toEqual([join('Photo Build', 'f.JPG'), 'a.jpg', 'b.JPG'])
+      expect(await names('*.{jpg,jpeg}')).toEqual([join('Photo Build', 'f.JPG'), 'a.jpg', 'b.JPG', 'c.jpeg', 'd.JPEG'])
+    })
+
+    it.runIf(process.platform === 'linux')('keeps a folder named Build, which is not the excluded build', async () => {
+      await mkdir(join(dir, 'Build'))
+      await writeFile(join(dir, 'Build', 'x.jpg'), '')
+      expect(text(await call('glob', { pattern: '*.jpg' }, agent()))).toBe(join('Build', 'x.jpg'))
     })
 
     it('reports zero discoveries as No files found', async () => {
@@ -328,6 +363,86 @@ describe('search tools over the real subprocess service + the packaged rg', () =
         }
       },
     )
+  })
+
+  describe('folders in patterns', () => {
+    let outside: string
+    let photo: string
+
+    beforeEach(async () => {
+      outside = await mkdtemp(join(tmpdir(), 'dsh-search-outside-'))
+      photo = join(outside, 'Photos', '2025', 'x.jpg')
+      await mkdir(join(outside, 'Photos', '2025', 'raw'), { recursive: true })
+      await writeFile(photo, '')
+      await writeFile(join(outside, 'Photos', '2025', 'raw', 'deep.jpg'), '')
+      await mkdir(join(outside, 'package', 'src'), { recursive: true })
+      await writeFile(join(outside, 'package', 'src', 'index.ts'), 'needle\n')
+      await writeFile(join(outside, 'package', 'index.ts'), 'needle\n')
+      vi.stubEnv(process.platform === 'win32' ? 'USERPROFILE' : 'HOME', outside)
+    })
+
+    afterEach(async () => {
+      vi.unstubAllEnvs()
+      await rm(outside, { recursive: true, force: true })
+    })
+
+    it('matches a pattern with a folder below the given path, inside and outside the workspace', async () => {
+      expect(await call('glob', { pattern: '2025/*.jpg', path: join(outside, 'Photos') }, agent()))
+        .toMatchObject({ value: { root: join(outside, 'Photos'), paths: [photo] } })
+      await mkdir(join(dir, 'lib', 'src'), { recursive: true })
+      await writeFile(join(dir, 'lib', 'src', 'c.ts'), '')
+      expect(await call('glob', { pattern: 'src/*.ts', path: 'lib' }, agent()))
+        .toMatchObject({ value: { root: 'lib', paths: [join('lib', 'src', 'c.ts')] } })
+      expect(await call('glob', { pattern: 'src/*.ts', path: dir }, agent()))
+        .toMatchObject({ value: { root: '.', paths: [join('src', 'beta.ts'), join('src', 'alpha.ts')] } })
+    })
+
+    it('searches the folder of an absolute pattern, and only that folder without **', async () => {
+      const root = join(outside, 'Photos').replaceAll('\\', '/')
+      expect(text(await call('glob', { pattern: `${root}/2025/*.jpg` }, agent()))).toBe(photo)
+      expect(text(await call('glob', { pattern: `${root}/20*/*.jpg` }, agent()))).toBe(photo)
+      expect(text(await call('glob', { pattern: `${root}/2025/x.jpg` }, agent()))).toBe(photo)
+      expect(text(await call('glob', { pattern: `${root}/**/*.jpg` }, agent())).split('\n')).toHaveLength(2)
+      expect(text(await call('glob', { pattern: `${root}/missing/*.jpg` }, agent()))).toBe('No files found')
+    })
+
+    it.runIf(process.platform === 'win32')('accepts an absolute pattern with backslashes', async () => {
+      expect(text(await call('glob', { pattern: `${outside}\\Photos\\2025\\*.jpg` }, agent()))).toBe(photo)
+    })
+
+    it('drops a leading ./, and keeps a pattern without a folder anchored', async () => {
+      expect(text(await call('glob', { pattern: './src/*.ts' }, agent())).split('\n')).toEqual([join('src', 'beta.ts'), join('src', 'alpha.ts')])
+      expect(text(await call('glob', { pattern: './*.ts' }, agent()))).toBe('.hidden.ts')
+    })
+
+    it('expands ~ in the path and the pattern', async () => {
+      expect(text(await call('glob', { pattern: '2025/*.jpg', path: '~/Photos' }, agent()))).toBe(photo)
+      expect(text(await call('glob', { pattern: 'x.jpg', path: '~/Photos' }, agent()))).toBe(photo)
+      expect(text(await call('glob', { pattern: '~/Photos/2025/*.jpg' }, agent()))).toBe(photo)
+      expect(text(await call('grep', { pattern: 'needle', path: '~/package/src' }, agent()))).toContain(join(outside, 'package', 'src', 'index.ts'))
+    })
+
+    it('greps with an include that names a folder below the given path', async () => {
+      const found = { matches: [{ path: join(outside, 'package', 'src', 'index.ts'), lineNumber: 1, line: 'needle' }] }
+      expect(await call('grep', { pattern: 'needle', include: 'src/*.ts', path: join(outside, 'package') }, agent())).toMatchObject({ value: found })
+      expect(await call('grep', { pattern: 'needle', include: './src/*.ts', path: '~/package' }, agent())).toMatchObject({ value: found })
+      expect(await call('grep', { pattern: 'needle', include: `${outside.replaceAll('\\', '/')}/package/src/*.ts` }, agent())).toMatchObject({ value: found })
+    })
+
+    it('still finds files for a pattern that repeats the path', async () => {
+      await mkdir(join(dir, 'packages', 'x', 'src'), { recursive: true })
+      await writeFile(join(dir, 'packages', 'x', 'src', 'a.ts'), 'needle\n')
+      const listed = await call('glob', { pattern: 'packages/x/src/*.ts', path: 'packages/x' }, agent())
+      expect(text(listed).replaceAll('\\', '/')).toBe('packages/x/src/a.ts')
+      expect(text(await call('grep', { pattern: 'needle', include: 'packages/x/src/*.ts', path: 'packages/x' }, agent()))).toContain('Found 1 match')
+    })
+
+    it('keeps VCS internals excluded for a pattern with a folder', async () => {
+      await mkdir(join(dir, '.git', 'hooks'))
+      await writeFile(join(dir, '.git', 'hooks', 'a.ts'), '')
+      expect(text(await call('glob', { pattern: 'hooks/*.ts', path: '.git' }, agent()))).toBe('No files found')
+      expect(text(await call('glob', { pattern: `${dir.replaceAll('\\', '/')}/.git/hooks/*.ts` }, agent()))).toBe('No files found')
+    })
   })
 
   describe('per-session cwd', () => {

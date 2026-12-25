@@ -2753,13 +2753,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: 'abstract readText(target: FsTarget, signal?: AbortSignal): Promise<string>',
         description: 'Read the whole regular text file as a single decoded string.',
         parameters: [{ name: 'target', description: 'the resolved target to read.' }, { name: 'signal', description: 'aborts the read.' }],
-        returns: 'the full decoded UTF-8 content.',
+        returns: 'the full decoded text without a leading byte order mark: UTF-8, or UTF-16 that starts with a mark where the backend decodes it. A caller that stores the edited text again calls {@link refuseUtf16Rewrite} first.',
       },
       {
         signature: 'abstract streamText(target: FsTarget, signal?: AbortSignal): Promise<AsyncIterable<string>>',
         description: 'Stream the whole regular text file as decoded text chunks (same text semantics as readText, for large files). The backend owns cross-chunk UTF-8 decoding and binary rejection so the policy layer never touches raw bytes.',
         parameters: [{ name: 'target', description: 'the resolved target to read.' }, { name: 'signal', description: 'aborts the stream, including between chunks.' }],
-        returns: 'the chunk iterable, decoded and validated like {@link readText}.',
+        returns: 'the chunk iterable, decoded and validated like {@link readText}, except that UTF-16 is refused.',
       },
       {
         signature: 'abstract readBytes(target: FsTarget, signal: AbortSignal | undefined, maxBytes: number): Promise<Uint8Array>',

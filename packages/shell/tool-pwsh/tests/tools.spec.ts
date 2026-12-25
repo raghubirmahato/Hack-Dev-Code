@@ -362,6 +362,27 @@ describe('registration', () => {
     }
   })
 
+  it.each([
+    ['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', true],
+    ['PowerShell', true],
+    ['C:\\Program Files\\PowerShell\\7\\pwsh.exe', false],
+    ['/usr/bin/pwsh', false],
+    [undefined, false],
+  ])('describes the PowerShell that %s runs', async (executable, windowsPowerShell) => {
+    const program = vi.spyOn(ShellExecutor.prototype, 'program', 'get')
+      .mockReturnValue(executable === undefined ? undefined : { dialect: 'pwsh', executable })
+    onTestFinished(() => { program.mockRestore() })
+    const { ctx } = await setup()
+    onTestFinished(() => ctx.fiber.dispose())
+    const description = ctx.tools.getAll().find(tool => tool.name === 'pwsh')?.description
+    expect(description?.startsWith(windowsPowerShell
+      ? 'Execute a command in Windows PowerShell 5.1 (`powershell -Command`) and return its stdout/stderr. '
+        + 'It has no `&&`, `||`, `??` or ternary operator: chain commands with `;` and `if ($?) { ... }`. '
+        + 'Pass `-Encoding utf8` to Get-Content and Set-Content. Each call runs in a fresh powershell process; pass `workdir` instead of using `cd`. '
+      : 'Execute a PowerShell command (`pwsh -Command`) and return its stdout/stderr. '
+        + 'Each call runs in a fresh pwsh process; pass `workdir` instead of using `cd`. ')).toBe(true)
+  })
+
   it('registers the pwsh tool with its prompt section and schema', async () => {
     const { ctx } = await setupWithJobs()
     const schema = ctx.tools.getAll().find(s => s.name === 'pwsh')

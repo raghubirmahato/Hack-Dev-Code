@@ -43,6 +43,12 @@ export const ENV_OVERRIDES = {
 export const ENCODING_PREAMBLE =
   '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); $OutputEncoding = [System.Text.UTF8Encoding]::new($false); '
 
+/**
+ * Makes `>` and Out-File write UTF-8 in Windows PowerShell 5.1, whose default is UTF-16; it adds a byte order mark.
+ * PowerShell 7 already writes UTF-8 without one.
+ */
+const WINDOWS_POWERSHELL_PREAMBLE = "$PSDefaultParameterValues['Out-File:Encoding']='utf8'; "
+
 /** Default SIGTERM→SIGKILL grace period (the `graceMs` config). */
 const DEFAULT_GRACE_MS = 3_000
 
@@ -191,7 +197,9 @@ export class PwshLocalExecutor extends ShellExecutor {
    * `@hackdevcode/dsh-pwsh-sandbox`).
    */
   protected argv(spec: ShellExecSpec): string[] {
-    return [this.program.executable, '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', `${ENCODING_PREAMBLE}${spec.command}`]
+    const { executable } = this.program
+    const files = /(?:^|[\\/])powershell(?:\.exe)?$/iu.test(executable) ? WINDOWS_POWERSHELL_PREAMBLE : ''
+    return [executable, '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', `${ENCODING_PREAMBLE}${files}${spec.command}`]
   }
 
   /** Map one resolved spec plus its argv onto a fully-specified subprocess spawn. */

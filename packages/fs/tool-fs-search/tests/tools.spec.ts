@@ -316,7 +316,7 @@ describe('registration', () => {
   it('describes the modification-time head when over-cap sampling is disabled', async () => {
     const { ctx } = await setup({ config: { sampleOverCapGlobResults: false } })
     const glob = ctx.tools.getAll().find(schema => schema.name === 'glob')
-    expect(glob?.description).toContain('Returns up to 100 paths in modification-time order; a larger result keeps the first paths')
+    expect(glob?.description).toContain('Returns up to 100 paths in modification-time order, newest first; a larger result keeps the newest paths')
     expect(glob?.description).not.toContain('sampled across top-level entries')
   })
 })
@@ -387,7 +387,7 @@ describe('command construction (plain argv)', () => {
     expect(buildGlobCommand({ pattern: '**/*.ts' })).toEqual([
       '--files',
       '--glob=**/*.ts',
-      '--sort=modified',
+      '--sortr=modified',
       '--hidden',
       ...DEFAULT_EXCLUDES,
     ])
@@ -397,7 +397,7 @@ describe('command construction (plain argv)', () => {
     expect(buildGlobCommand({ pattern: '**/*.ts', includeIgnored: true })).toEqual([
       '--files',
       '--glob=**/*.ts',
-      '--sort=modified',
+      '--sortr=modified',
       '--no-ignore',
       '--hidden',
       '--glob=!**/.git', '--glob=!**/.git/**',
@@ -415,7 +415,7 @@ describe('command construction (plain argv)', () => {
       '--glob=!**',
       '--glob={src,components}/',
       '--glob=src/components/*.tsx',
-      '--sort=modified',
+      '--sortr=modified',
       '--hidden',
       ...DEFAULT_EXCLUDES,
     ])
@@ -423,10 +423,33 @@ describe('command construction (plain argv)', () => {
 
   it('glob: the search root rides behind -- as a plain element', () => {
     expect(buildGlobCommand({ pattern: '*.md', path: 'docs dir' })).toEqual([
-      '--files', '--glob=*.md', '--sort=modified', '--hidden',
+      '--files', '--glob=*.md', '--sortr=modified', '--hidden',
       ...DEFAULT_EXCLUDES,
       '--', 'docs dir',
     ])
+  })
+
+  it.each([
+    ['*.jpg', '*.JPG'],
+    ['2025/*.pdf', '2025/*.PDF'],
+    ['*.{jpg,jpeg}', '*.{JPG,JPEG}'],
+    ['*.{ts,csv}', '*.CSV'],
+  ])('glob: %s also matches a personal-file extension in capitals, before the exclusions', (pattern, capitals) => {
+    const argv = buildGlobCommand({ pattern })
+    const at = argv.indexOf(`--glob=${pattern}`)
+    expect(argv.slice(at, at + 3)).toEqual([`--glob=${pattern}`, `--glob=${capitals}`, '--sortr=modified'])
+    expect(argv.indexOf('--glob=!**/.git')).toBeGreaterThan(at + 1)
+  })
+
+  it.each(['*.c', '*.{ts,tsx}', '!*.jpg', '*.jpg.ts', 'jpg', '*.JPG'])('glob: %s gets no second pattern', (pattern) => {
+    expect(buildGlobCommand({ pattern }).filter(arg => arg.startsWith('--glob=') && !arg.startsWith('--glob=!**')))
+      .toEqual([`--glob=${pattern}`])
+  })
+
+  it('glob: a pattern anchored to the working directory visits no folder below it', () => {
+    expect(buildGlobCommand({ pattern: '/*.pdf' })).toContain('--max-depth=1')
+    expect(buildGlobCommand({ pattern: '/**' })).not.toContain('--max-depth=1')
+    expect(buildGlobCommand({ pattern: '/*.pdf', path: 'docs' })).not.toContain('--max-depth=1')
   })
 
   it('grep: fixed rg --json argv with the pattern in --regexp= form', () => {
@@ -961,7 +984,7 @@ describe('glob results', () => {
     subprocess.handler = () => runResult('sub/a.ts\n')
     const result = await call(ctx, 'glob', { pattern: '*.ts', path: 'sub' })
     expect(result.isError).toBe(false)
-    expect(subprocess.spawns[0]?.argv).toEqual([rgPath, '--no-config', '--files', '--glob=*.ts', '--sort=modified', '--hidden',
+    expect(subprocess.spawns[0]?.argv).toEqual([rgPath, '--no-config', '--files', '--glob=*.ts', '--sortr=modified', '--hidden',
       '--glob=!**/.git', '--glob=!**/.git/**',
       '--glob=!**/.svn', '--glob=!**/.svn/**',
       '--glob=!**/.hg', '--glob=!**/.hg/**',
@@ -991,7 +1014,7 @@ describe('glob results', () => {
     expect(result.isError).toBe(false)
     if (result.isError) throw new Error('expected glob success')
     expect(result.value).toEqual({ root: '.', paths: ['a.ts', 'b.ts', 'c.ts', 'd.ts'] })
-    expect(text(result)).toBe('a.ts\nb.ts\n\n(Showing 2 of 4 paths. Full sorted result stored at: /spill/glob-results.txt. Use the fake retrieval hint.)')
+    expect(text(result)).toBe('a.ts\nb.ts\n\n(Showing the newest 2 of 4 paths. Full sorted result stored at: /spill/glob-results.txt. Use the fake retrieval hint.)')
     expect(spill?.saves).toHaveLength(1)
     expect(spill?.saves[0]).toMatchObject({
       owner: { sessionId: 'session-1' },
@@ -1024,7 +1047,7 @@ describe('glob results', () => {
     subprocess.handler = () => runResult(['vendor/a.ts', 'vendor/b.ts', 'vendor/c.ts', 'src/d.ts', 'guide/e.md'].join('\n'))
     expect(text(await call(ctx, 'glob', { pattern: '*' }, { agent: agent('/w') })))
       .toBe('vendor/a.ts\nvendor/b.ts\nvendor/c.ts\n\n'
-        + '(Showing 3 of 5 paths. The complete result could not be saved; narrow pattern or path to see more.)')
+        + '(Showing the newest 3 of 5 paths. The complete result could not be saved; narrow pattern or path to see more.)')
   })
 
   it('samples relative to the explicit search root instead of its workdir prefix', async () => {
@@ -1074,7 +1097,7 @@ describe('glob results', () => {
     const { ctx, subprocess } = await setup({ config: { globMaxResults: 2 } })
     subprocess.handler = () => runResult('a.ts\nb.ts\nc.ts\n')
     expect(text(await call(ctx, 'glob', { pattern: '*' }, { agent: agent('/w') })))
-      .toBe('a.ts\nb.ts\n\n(Showing 2 of 3 paths. The complete result could not be saved; narrow pattern or path to see more.)')
+      .toBe('a.ts\nb.ts\n\n(Showing the newest 2 of 3 paths. The complete result could not be saved; narrow pattern or path to see more.)')
   })
 
   it('does not create a spill file when the result fits inline', async () => {
@@ -1111,7 +1134,7 @@ describe('glob results', () => {
     })
     if (result.isError) throw new Error('expected glob success')
     expect(result.value).toEqual({ root: '.', paths: ['a.ts', 'b.ts', 'c.ts', 'd.ts'] })
-    expect(text(result)).toBe('a.ts\nb.ts\n\n(Showing 2 of 4 paths. The complete result could not be saved; narrow pattern or path to see more.)')
+    expect(text(result)).toBe('a.ts\nb.ts\n\n(Showing the newest 2 of 4 paths. The complete result could not be saved; narrow pattern or path to see more.)')
     expect(spill?.saves).toHaveLength(0)
   })
 
@@ -1125,7 +1148,7 @@ describe('glob results', () => {
     subprocess.handler = () => runResult('a.ts\nb.ts\n')
     const result = await call(ctx, 'glob', { pattern: '*' }, mode.ownerless ? {} : { agent: agent('/w') })
     expect(result.isError).toBe(false) // spill unavailability never fails the search
-    expect(text(result)).toBe('a.ts\n\n(Showing 1 of 2 paths. The complete result could not be saved; narrow pattern or path to see more.)')
+    expect(text(result)).toBe('a.ts\n\n(Showing the newest 1 of 2 paths. The complete result could not be saved; narrow pattern or path to see more.)')
   })
 })
 

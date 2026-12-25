@@ -11,7 +11,8 @@ import type { GenericCallView, SearchResultView, ToolResult } from '@hackdevcode
 import type { RetainedItems } from '@hackdevcode/dsh-output-retention'
 import type { SpillRef } from '@hackdevcode/dsh-spill'
 import type { GrepMatch } from './search-core.ts'
-import { SearchError, classifySearchRun, previewLine, retainGrepMatches, runRipgrep, toWorkdirRelative, trySaveFormattedResult, withPartialDiagnostics } from './search-core.ts'
+import { SearchError, classifySearchRun, previewLine, retainGrepMatches, runRipgrep, searchWorkdir, toWorkdirRelative, trySaveFormattedResult, withPartialDiagnostics } from './search-core.ts'
+import { attemptPath, planLocalSearch, runAttempts, withoutDotPrefix, type SearchAttempt } from './search-root.ts'
 import { grepSearchMeta, searchViewFromMeta } from './presentation.ts'
 import { acceptedDirectCallValue } from './direct-call.ts'
 import { createExecHostSearch } from './exec-host.ts'
@@ -288,8 +289,8 @@ export function applyGrepTool(ctx: Context, caps: GrepToolCaps): void {
       + `Returns up to ${caps.maxMatches} matches; a larger result reports where the complete match list was saved.`,
     parameters: {
       pattern: { type: 'string', required: true, description: 'Regular expression to search for (ripgrep syntax).' },
-      path: { type: 'string', description: 'File or directory to search. Defaults to the session workspace; a relative path resolves against it.' },
-      include: { type: 'string', description: 'One glob filter for which files to search (e.g. "*.ts", "*.{js,jsx}"). Not a list; negation is not supported.' },
+      path: { type: 'string', description: 'File or directory to search, "~" for the home folder. Defaults to the session workspace; a relative path resolves against it.' },
+      include: { type: 'string', description: 'One glob filter for which files to search (e.g. "*.ts", "*.{js,jsx}"); one with a "/" is matched below path. Not a list; negation is not supported.' },
     },
     timeoutMs: caps.timeoutMs,
     host: 'bound',
@@ -333,20 +334,25 @@ export function applyGrepTool(ctx: Context, caps: GrepToolCaps): void {
     },
     async execute(args, exec) {
       const input = parseGrepArgs(args)
-      const argv = buildGrepCommand(input)
-      const run = exec.host === undefined
-        ? await runRipgrep(ctx, exec, 'grep', argv, caps.rawOutputMaxBytes, caps.graceMs, caps.stderrMaxBytes)
-        : await searchExecHost(exec, exec.host, 'grep', argv, caps.rawOutputMaxBytes)
-
-      const all: GrepMatch[] = []
-      for (const raw of parseGrepMatches(run.stdout)) {
-        const match: GrepMatch = {
-          path: toWorkdirRelative(raw.path, run.workdir),
-          lineNumber: raw.lineNumber,
-          line: raw.line,
-        }
-        all.push(match)
+      const { host } = exec
+      const workdir = host === undefined ? await searchWorkdir(ctx, exec, 'grep') : undefined
+      // Ripgrep reads `\` as a separator only on Windows; elsewhere it escapes the next character.
+      const include = process.platform === 'win32' ? input.include?.replaceAll('\\', '/') : input.include
+      const target = input.path !== undefined ? { path: input.path } : {}
+      const attempts = workdir === undefined
+        ? [{ ...target, ...input.include !== undefined ? { glob: withoutDotPrefix(input.include) } : {} }] as const
+        : await planLocalSearch({ ...target, ...include !== undefined ? { glob: include } : {} }, workdir)
+      const start = ({ glob, path, cwd }: SearchAttempt) => {
+        const argv = buildGrepCommand({
+          pattern: input.pattern, ...path !== undefined ? { path } : {}, ...glob !== undefined ? { include: glob } : {},
+        })
+        return host === undefined
+          ? runRipgrep(ctx, exec, 'grep', argv, caps.rawOutputMaxBytes, caps.graceMs, caps.stderrMaxBytes,
+            workdir === undefined ? undefined : { workdir, ...cwd !== undefined ? { cwd } : {} })
+          : searchExecHost(exec, host, 'grep', argv, caps.rawOutputMaxBytes)
       }
+      const { attempt, run, found } = await runAttempts(attempts, start, parseGrepMatches)
+      const all: GrepMatch[] = found.map(match => ({ ...match, path: toWorkdirRelative(attemptPath(attempt, match.path), run.workdir) }))
       const outcome = classifySearchRun('grep', run, all.length)
       if (outcome.error !== undefined) throw outcome.error
       return { matches: all, ...outcome.incomplete !== undefined ? { incomplete: outcome.incomplete } : {} }

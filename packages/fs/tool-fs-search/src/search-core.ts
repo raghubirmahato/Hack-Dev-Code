@@ -85,11 +85,11 @@ export class SearchError extends HarnessError {
   }
 }
 
-/** The completed acquisition of one `rg` run: complete stdout, the resolved workdir, and how ripgrep exited. */
+/** The completed acquisition of one `rg` run: complete stdout, the session directory, and how ripgrep exited. */
 export interface RipgrepRun {
   /** Complete raw stdout retained by the subprocess seam within the requested cap. */
   stdout: string
-  /** The resolved working directory the command ran in (the display-relativization base). */
+  /** The session directory, which displayed paths are relative to; a local search may have run ripgrep in another one. */
   workdir: string
   /** ripgrep's exit status: 0 found results, 1 found none, 2 reported an error on some paths. */
   exitCode: number
@@ -232,10 +232,26 @@ export function interpretRipgrep(
 }
 
 /**
+ * The directory a local search resolves its paths against: the calling agent's
+ * session current directory when available, else `process.cwd()`.
+ *
+ * @param ctx - the plugin context; supplies the working-directory service.
+ * @param exec - the tool-execution context; supplies the owning Agent and the abort signal.
+ * @param toolName - `glob` or `grep`, used in error messages.
+ * @returns the absolute session directory.
+ * @throws SearchError `SEARCH_ABORTED` for a call that was already aborted.
+ */
+export async function searchWorkdir(ctx: Context, exec: ToolExecution, toolName: string): Promise<string> {
+  if (exec.signal.aborted) {
+    throw new SearchError(`${toolName} was aborted before completion (tool timeout or caller cancellation)`, 'SEARCH_ABORTED')
+  }
+  return exec.agent === undefined ? process.cwd() : ctx.workingDirectory.ensure(exec.agent, exec.signal)
+}
+
+/**
  * Run the packaged ripgrep binary with a plain argv vector and return its
- * complete raw stdout. The working directory is the calling agent's session
- * current directory when available, else
- * `process.cwd()`. `exec.signal` is forwarded so the cooperative tool timeout
+ * complete raw stdout. It runs in the session directory ({@link searchWorkdir})
+ * unless `location` names another one. `exec.signal` is forwarded so the cooperative tool timeout
  * (`@hackdevcode/dsh-tool-call-timeout-policy`) and caller cancellation terminate the
  * process tree.
  *
@@ -265,7 +281,8 @@ export function interpretRipgrep(
  * @param rawOutputMaxBytes - cap on the complete raw stdout the tool will parse.
  * @param graceMs - the seam's terminate-escalation grace period.
  * @param stderrMaxBytes - cap on the retained stderr diagnostic tail.
- * @returns the complete stdout, the exit status, the stderr excerpt, and the resolved workdir.
+ * @param location - the session directory when the caller already resolved it, and the directory to run in when it differs.
+ * @returns the complete stdout, the exit status, the stderr excerpt, and the session directory.
  */
 export async function runRipgrep(
   ctx: Context,
@@ -275,18 +292,14 @@ export async function runRipgrep(
   rawOutputMaxBytes: number,
   graceMs: number,
   stderrMaxBytes: number,
+  location?: { readonly workdir: string; readonly cwd?: string },
 ): Promise<RipgrepRun> {
-  if (exec.signal.aborted) {
-    throw new SearchError(`${toolName} was aborted before completion (tool timeout or caller cancellation)`, 'SEARCH_ABORTED')
-  }
-  const workdir = exec.agent === undefined
-    ? process.cwd()
-    : await ctx.workingDirectory.ensure(exec.agent, exec.signal)
+  const workdir = location?.workdir ?? await searchWorkdir(ctx, exec, toolName)
   let handle: SubprocessHandle
   try {
     handle = await spawnRipgrep(ctx.subprocess, {
       argv,
-      cwd: workdir,
+      cwd: location?.cwd ?? workdir,
       stdio: {
         stdin: 'ignore',
         stdout: { maxBytes: rawOutputMaxBytes },
@@ -299,9 +312,6 @@ export async function runRipgrep(
     // Node's spawn() throws synchronously for a NUL in argv, and the local
     // impl can throw synchronously when the signal aborts between the check
     // above and this call (or when the platform-package resolution rejects).
-    // The static narrowing that proves this re-check "always false" cannot
-    // see AbortSignal state changes.
-    // oxlint-disable-next-line typescript/no-unnecessary-condition
     if (exec.signal.aborted) {
       throw new SearchError(`${toolName} was aborted before completion (tool timeout or caller cancellation)`, 'SEARCH_ABORTED')
     }

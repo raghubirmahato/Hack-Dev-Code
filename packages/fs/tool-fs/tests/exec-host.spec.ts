@@ -198,7 +198,7 @@ describe('file tools on a non-local exec host', () => {
     const reason = `escalate sandbox to danger-full-access on Build host in ${dir}: needs access`
     expect(asked).toEqual([reason, reason])
 
-    const orphan = await callIn(ctx, 'write', { file_path: 'd.txt', content: 'x', justification: 'needs access' }, target, agent)
+    const orphan = await callIn(ctx, 'write', { file_path: 'd.txt', content: 'x', sandbox_permissions: 'danger-full-access' }, target, narrowed())
     expect(orphan.error).toMatchObject({ info: { code: 'SANDBOX_ESCALATION_INVALID_ARGUMENT' } })
     expect((await readdir(dir)).sort()).toEqual(['a.txt', 'b.txt'])
   })

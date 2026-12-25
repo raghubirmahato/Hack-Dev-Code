@@ -30,6 +30,7 @@ interface EditCase {
 
 const edit = (oldString: string, newString: string, replaceAll = false): FsEditRequest => ({ oldString, newString, replaceAll })
 const binary = Uint8Array.of(0x61, 0x00, 0x62)
+const utf16 = Uint8Array.of(0xff, 0xfe, 0x61, 0x00)
 const invalid = Uint8Array.of(0x61, 0xff, 0x62)
 
 const cases: EditCase[] = [
@@ -50,6 +51,14 @@ const cases: EditCase[] = [
   {
     name: 'CRLF file with LF strings', content: 'one\r\ntwo\r\nthree\r\n', edit: edit('one\ntwo', 'uno\ndos'),
     expected: { before: 'one\ntwo\nthree\n', after: 'uno\ndos\nthree\n' }, stored: 'uno\r\ndos\r\nthree\r\n',
+  },
+  {
+    name: 'file with a byte order mark', content: '\uFEFFone\r\ntwo\r\n', edit: edit('one', 'uno'),
+    expected: { before: 'one\ntwo\n', after: 'uno\ntwo\n' }, stored: '\uFEFFuno\r\ntwo\r\n',
+  },
+  {
+    name: 'UTF-16 file', content: utf16, edit: edit('a', 'b'), stored: utf16,
+    expected: { code: 'FS_NOT_TEXT', message: path => `cannot edit "${path}": UTF-16 text; convert it to UTF-8 first` },
   },
   {
     name: 'binary file', content: binary, edit: edit('a', 'b'), stored: binary,
@@ -148,6 +157,14 @@ const changeCases: ChangeCase[] = [
   {
     name: 'patch a CRLF file', content: 'one\r\ntwo\r\n', hunks: hunks('@@\n-one\n+uno'),
     expected: { before: 'one\ntwo\n', after: 'uno\ntwo\n' }, stored: { 'file.txt': 'uno\r\ntwo\r\n' },
+  },
+  {
+    name: 'patch a file with a byte order mark', content: '\uFEFFone\r\ntwo\r\n', hunks: hunks('@@\n-one\n+uno'),
+    expected: { before: 'one\ntwo\n', after: 'uno\ntwo\n' }, stored: { 'file.txt': '\uFEFFuno\r\ntwo\r\n' },
+  },
+  {
+    name: 'move a file with a byte order mark', content: '\uFEFFone\n', moved: 'moved.txt',
+    expected: { before: null, after: 'one\n' }, stored: { 'moved.txt': '\uFEFFone\n' },
   },
   {
     name: 'patch with an unmatched hunk', content: 'one\n', hunks: hunks('@@\n-zero\n+uno'),

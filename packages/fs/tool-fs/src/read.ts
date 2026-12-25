@@ -7,9 +7,10 @@
 import type { Context } from '@hackdevcode/cordis'
 import { ToolArgsError, defineTool } from '@hackdevcode/dsh-tools'
 import type { GenericCallView, ReadResultView, ToolExecution, ToolResult } from '@hackdevcode/dsh-tools'
+import { FsError } from '@hackdevcode/dsh-fs'
 import type { FsInfo, FsTarget } from '@hackdevcode/dsh-fs'
 import { buildWindow, formatReadOutput, langFromPath, readMetaFromMeta } from './read-render.ts'
-import { requireRegularReadTarget, resolveRegularReadTarget } from './read-target.ts'
+import { requireRegularReadTarget } from './read-target.ts'
 import type { CallFileSelection, CallFiles } from './exec-host.ts'
 
 /** Default and maximum number of lines returned by one `read` call (the `readLimit` config). */
@@ -61,6 +62,43 @@ export function parseReadArgs(args: { file_path: string; offset?: number; limit?
   return { filePath: args.file_path, offset, limit }
 }
 
+/** Files the Office tools open; `read` cannot return their text. */
+const DOCUMENT_EXTENSION = /\.(?:pdf|docx?|odt|xlsx?|ods|pptx?|odp)$/iu
+
+/**
+ * Add the next step to a refusal of a file that is not UTF-8 text; the read guidance rules out shell commands for
+ * text files, so a bare refusal leaves the model without a way on. The original message and code stay, and only tools
+ * this agent has are named.
+ * @param ctx - supplies the tools the calling agent has.
+ * @param exec - the current tool execution.
+ * @param error - the caught value.
+ * @param filePath - the path the model gave.
+ * @returns the refusal with its next step, or `error` unchanged.
+ */
+function withNextStep(ctx: Context, exec: ToolExecution, error: unknown, filePath: string): unknown {
+  if (!(error instanceof FsError) || error.code !== 'FS_NOT_TEXT') return error
+  let step: string | undefined
+  if (DOCUMENT_EXTENSION.test(filePath)) {
+    step = ctx.tools.get('document_render', exec.agent) === undefined
+      ? 'a PDF or Office document; extract its text with a document tool or a script'
+      : 'a PDF or Office document; view it with document_render'
+  } else if (error.message.endsWith('invalid UTF-8 text')) {
+    step = 'probably an older code page such as Windows-1252; read it through the shell with that encoding'
+  }
+  return step === undefined ? error : new FsError(`${error.message} \u2014 ${step}`, error.code, { cause: error })
+}
+
+/** {@link requireRegularReadTarget}, with the next step for a folder. */
+function requireReadFile(ctx: Context, target: FsTarget, info: FsInfo | undefined, exec: ToolExecution): FsInfo {
+  try {
+    return requireRegularReadTarget(ctx, target, info, exec)
+  } catch (error: unknown) {
+    if (!(error instanceof FsError) || info?.type !== 'directory') throw error
+    const step = ctx.tools.get('glob', exec.agent) === undefined ? 'list its files instead' : 'list it with glob and this path'
+    throw new FsError(`${error.message} \u2014 it is a folder; ${step}`, error.code, { cause: error })
+  }
+}
+
 async function loadReadChunks(
   ctx: Context,
   files: CallFiles,
@@ -70,13 +108,14 @@ async function loadReadChunks(
 ): Promise<{ target: FsTarget; info: FsInfo; chunks: AsyncIterable<string> | readonly string[] }> {
   if (files.fs.readRegular !== undefined) {
     const result = await files.fs.readRegular(filePath, { ...files.resolveOptions, streamMinSize })
-    const info = requireRegularReadTarget(ctx, result.target, result.status === 'absent' ? undefined : result.info, exec)
+    const info = requireReadFile(ctx, result.target, result.status === 'absent' ? undefined : result.info, exec)
     const chunks = result.status === 'file' ? [result.content] : await files.fs.streamText(result.target, exec.signal)
     return { target: result.target, info, chunks }
   }
   // One stat: absence observation OR type check + size routing + present version.
   // A concurrent write can only make a later guarded mutation fail stale and require reread.
-  const { target, info } = await resolveRegularReadTarget(ctx, files, exec, filePath)
+  const target = await files.fs.resolve(filePath, files.resolveOptions)
+  const info = requireReadFile(ctx, target, await files.fs.stat(target, exec.signal), exec)
   // Stream when the file is large OR size is unknown, so a size-less backend
   // never buffers an arbitrarily large file.
   const chunks = info.size === undefined || info.size >= streamMinSize
@@ -161,12 +200,16 @@ export function applyReadTool(ctx: Context, caps: ReadToolCaps, selection: CallF
     async execute(args, exec) {
       const input = parseReadArgs(args, caps.limit)
       const files = await selection.files(exec)
-      const { target, info, chunks } = await loadReadChunks(ctx, files, exec, input.filePath, caps.streamMinSize)
-      const window = await buildWindow(
-        chunks,
-        { offset: input.offset, limit: input.limit, maxLineLength: caps.maxLineLength, maxBytes: caps.maxBytes },
-        target.displayPath,
-      )
+      // A streamed file is decoded while its window is built, so both steps can refuse the content.
+      const { target, info, window } = await (async () => {
+        const { chunks, ...loaded } = await loadReadChunks(ctx, files, exec, input.filePath, caps.streamMinSize)
+        const window = await buildWindow(
+          chunks,
+          { offset: input.offset, limit: input.limit, maxLineLength: caps.maxLineLength, maxBytes: caps.maxBytes },
+          loaded.target.displayPath,
+        )
+        return { ...loaded, window }
+      })().catch((error: unknown) => { throw withNextStep(ctx, exec, error, input.filePath) })
 
       const outcome = {
         path: files.fs.processPath(target),

@@ -6,7 +6,7 @@
 import { isAbsolute } from 'node:path'
 import type { Context } from '@hackdevcode/cordis'
 import z from '@hackdevcode/schemastery'
-import { FsError } from '@hackdevcode/dsh-fs'
+import { FsError, refuseUtf16Rewrite } from '@hackdevcode/dsh-fs'
 import type { FsInfo, FsTarget, FsWriteIntent } from '@hackdevcode/dsh-fs'
 import { truncateWithoutSplittingSurrogatePair } from '@hackdevcode/dsh-output-retention'
 import { sandboxDenialMarker } from '@hackdevcode/dsh-sandbox'
@@ -299,6 +299,7 @@ async function replaceInFile(
     throw new FsError(`cannot edit "${target.displayPath}": not a regular file`, 'FS_NOT_REGULAR_FILE')
   }
   const before = await ctx.fs.readText(target, exec.signal)
+  await refuseUtf16Rewrite(ctx.fs, target, info, before, 'edit', exec.signal)
   const offsets = matchOffsets(before, oldValue)
   const offset = offsets[0]
   if (offset === undefined) {
@@ -350,6 +351,7 @@ async function insertInFile(
     throw new FsError(`cannot insert into "${target.displayPath}": not a regular file`, 'FS_NOT_REGULAR_FILE')
   }
   const before = await ctx.fs.readText(target, exec.signal)
+  await refuseUtf16Rewrite(ctx.fs, target, info, before, 'edit', exec.signal)
   const lines = before.split('\n')
   if (!Number.isInteger(insertLine) || insertLine < 0 || insertLine > lines.length) {
     throw new ToolArgsError([

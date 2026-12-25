@@ -9,7 +9,7 @@
  * writes CRLF on Windows, so exact text assertions normalize line endings.
  */
 
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -196,6 +196,21 @@ describe('resolvePwshPath and candidatePwshPaths (pure, every platform)', () => 
   })
 })
 
+describe.runIf(process.platform === 'win32')('Windows PowerShell 5.1', () => {
+  it('writes UTF-8 with a byte order mark through >', async () => {
+    const ctx = createContext()
+    await ctx.plugin(LocalSubprocessRuntime)
+    await ctx.plugin(PwshLocalExecutor, {
+      pwshPath: join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+    })
+    const workdir = mkdtempSync(join(tmpdir(), 'dsh-pwsh-encoding-'))
+    tempDirs.push(workdir)
+    const result = await run(ctx.shell, ctx.shell.resolve({ command: '"hello" > a.txt', workdir }))
+    expect(result.exitCode).toBe(0)
+    expect(readFileSync(join(workdir, 'a.txt'))).toEqual(Buffer.from('\uFEFFhello\r\n'))
+  }, 30_000)
+})
+
 describe('spawn construction (pure, every platform)', () => {
   /** A subprocess service that records spawn specs and settles instantly. */
   class CapturingSubprocessRuntime extends SubprocessRuntime {
@@ -242,6 +257,18 @@ describe('spawn construction (pure, every platform)', () => {
     expect(argv[5]).toBe(`${ENCODING_PREAMBLE}Write-Output \u3053\u3093\u306b\u3061\u306f`)
     expect(ENCODING_PREAMBLE).toContain('[Console]::OutputEncoding')
     expect(ENCODING_PREAMBLE).toContain('$OutputEncoding')
+  })
+
+  it.each([
+    ['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', "$PSDefaultParameterValues['Out-File:Encoding']='utf8'; "],
+    ['C:\\Program Files\\PowerShell\\7\\pwsh.exe', ''],
+    ['/usr/bin/pwsh', ''],
+  ])('sets the file encoding of > only for Windows PowerShell: %s', async (pwshPath, files) => {
+    const ctx = createContext()
+    const subprocess = new CapturingSubprocessRuntime(ctx)
+    await ctx.plugin(PwshLocalExecutor, { pwshPath })
+    await run(ctx.shell, ctx.shell.resolve({ command: '"hello" > a.txt' }))
+    expect(subprocess.specs[0]?.argv[5]).toBe(`${ENCODING_PREAMBLE}${files}"hello" > a.txt`)
   })
 
   it('reports both unread stderr and an asynchronous provider rejection exactly once', async () => {

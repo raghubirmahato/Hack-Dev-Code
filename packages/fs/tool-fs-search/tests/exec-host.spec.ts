@@ -241,6 +241,7 @@ describe.each(kinds)('exec-host search %s', (_label, execHosts) => {
     [{ pattern: '*.ts' }],
     [{ pattern: 'src/*.ts' }],
     [{ pattern: '**/*.ts' }],
+    [{ pattern: './src/*.ts' }],
     [{ pattern: '*.{ts,log}' }],
     [{ pattern: '[ab].*' }],
     [{ pattern: '*.ts', path: 'src' }],
@@ -259,6 +260,7 @@ describe.each(kinds)('exec-host search %s', (_label, execHosts) => {
     [{ pattern: 'needle' }],
     [{ pattern: 'needle', include: '*.log' }],
     [{ pattern: 'needle', include: '*.ts' }],
+    [{ pattern: 'needle', include: './src/*.ts' }],
     [{ pattern: 'needle', path: 'sub' }],
     [{ pattern: 'needle', path: 'build' }],
     [{ pattern: 'needle', path: '<dir>/bin.dat' }],
@@ -337,7 +339,7 @@ describe('exec-host search', () => {
     const ctx = await owned(inProcess({ cwd: path.join(dir, 'src') }))
     // A reported path uses the platform's separator, so the expectation is built the same way.
     expect((await callOnExecHost(ctx, 'glob', { pattern: '*.ts' }, { cwd: null })).value)
-      .toEqual({ root: '.', paths: [path.join('a.ts'), path.join('b.ts'), path.join('deep', 'c.ts')] })
+      .toEqual({ root: '.', paths: [path.join('deep', 'c.ts'), path.join('b.ts'), path.join('a.ts')] })
   })
 
   it('fails as SEARCH_RAW_OUTPUT_OVERFLOW past the output cap, locally and on the exec host', async () => {
@@ -371,9 +373,9 @@ describe('exec-host search', () => {
   it('spills an over-cap result on the host', async () => {
     const ctx = await owned(inProcess(), { globMaxResults: 2 })
     const result = await callOnExecHost(ctx, 'glob', { pattern: '*.ts', path: 'src' })
-    expect(text(result)).toContain('(Showing 2 of 3 paths. Full sorted result stored at: /spill/glob-results.txt. Read it.)')
+    expect(text(result)).toContain('(Showing the newest 2 of 3 paths. Full sorted result stored at: /spill/glob-results.txt. Read it.)')
     expect((ctx.get('spillStore') as FakeSpill).saves.map(save => save.content))
-      .toEqual([[path.join('src', 'a.ts'), path.join('src', 'b.ts'), path.join('src', 'deep', 'c.ts')].join('\n')])
+      .toEqual([[path.join('src', 'deep', 'c.ts'), path.join('src', 'b.ts'), path.join('src', 'a.ts')].join('\n')])
   })
 
   it('fails as SEARCH_FAILED on a machine without ripgrep, naming its platform', async () => {

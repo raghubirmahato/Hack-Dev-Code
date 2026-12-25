@@ -1157,7 +1157,7 @@ describe('Node errno classification', () => {
     await writeFile(file, 'a')
     await expect(localFileOperation({
       op: 'move', source: file, sourceDisplay: file, sourceVersion: 'v', destination: file, destinationDisplay: file,
-      content: 'b', crlf: false, expected: undefined, basisMaxBytes: 0,
+      content: 'b', crlf: false, bom: false, expected: undefined, basisMaxBytes: 0,
     })).rejects.toMatchObject({ code: 'FS_SAME_TARGET' })
     expect(await readFile(file, 'utf8')).toBe('a')
   })

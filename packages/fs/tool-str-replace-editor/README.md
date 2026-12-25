@@ -132,7 +132,7 @@ Append-only tool results follow the reusable request prefix.
 
 These limits define when the editor tool is a poor fit or needs special operational care. They are current package constraints, not a general editor comparison or a task backlog.
 
-- **Operations target UTF-8 text** — binary files are unsupported.
+- **Operations target UTF-8 text** — binary files are unsupported; `view` also shows UTF-16 text with a byte order mark, which `str_replace` and `insert` refuse to rewrite.
 - **`str_replace` intentionally rejects zero or multiple matches** — it has no `replace_all` argument.
 - **Every mutation goes through the mounted policy and sandbox** — `fs/write-intent` or `fs/edit-intent` resolves the current session sandbox policy and delegates enforcement to the mounted filesystem and policy plugins, so a deployment without them gets unconditional mutations.
 

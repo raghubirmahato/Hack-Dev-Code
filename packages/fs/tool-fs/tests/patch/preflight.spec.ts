@@ -1,5 +1,5 @@
 /** Whole-patch admission rejects all writes while preserving prior observation state. */
-import { mkdir, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { FsError, type FsVersion } from '@hackdevcode/dsh-fs'
 import { brandString } from '@hackdevcode/dsh-brand'
@@ -134,6 +134,18 @@ it.each(['update', 'add'] as const)('rejects a stale observed version before %s'
   expect(await t.bytes('a')).toBe('external edit\n')
   expect(t.observations).toEqual([])
   expect(await t.editIntent('a')).toEqual(observed)
+})
+
+it('rejects a UTF-16 file before any write', async () => {
+  const t = await setup({ policy: false })
+  const wide = Buffer.from('\uFEFFold\n', 'utf16le')
+  await writeFile(resolve(t.workspace, 'a'), wide)
+  expect(await t.run(patch(add('created'), update('a')))).toEqual({ phase: 'preflight', refusals: [
+    { operation: t.record('update', 'a', 1, 4), failure: { code: 'FS_NOT_TEXT',
+      message: `cannot patch "${resolve(t.workspace, 'a')}": UTF-16 text; convert it to UTF-8 first` } },
+  ] })
+  await expect(t.bytes('created')).rejects.toMatchObject({ code: 'ENOENT' })
+  expect(await readFile(resolve(t.workspace, 'a'))).toEqual(wide)
 })
 
 it('rejects a NUL byte beyond the read sampling window before any write', async () => {

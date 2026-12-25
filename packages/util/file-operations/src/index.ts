@@ -131,6 +131,7 @@ export type FileOperationRequest =
     readonly verb: string
     readonly content: string
     readonly crlf: boolean
+    readonly bom: boolean
     readonly version: string
   }
   | { readonly op: 'delete'; readonly path: string; readonly display: string; readonly expected: string | undefined; readonly basisMaxBytes: number }
@@ -143,6 +144,7 @@ export type FileOperationRequest =
     readonly destinationDisplay: string
     readonly content: string
     readonly crlf: boolean
+    readonly bom: boolean
     readonly expected: FsWriteIntent | undefined
     readonly basisMaxBytes: number
   }
@@ -178,8 +180,8 @@ export interface FileOperationResults {
   write: { operation: 'create' | 'update'; version: string; before: string | null }
   /** LF-normalized text before and after the edit. */
   edit: { version: string; before: string; after: string }
-  /** LF-normalized text, whether the file stores CRLF line endings, and the version it was read at. */
-  load: { content: string; crlf: boolean; version: string }
+  /** LF-normalized text, whether the file stores CRLF line endings and a UTF-8 byte order mark, and the version it was read at. */
+  load: { content: string; crlf: boolean; bom: boolean; version: string }
   store: { version: string }
   delete: { before: string | null }
   /** `sourceFailure` describes a source that stayed after its destination was published. */
@@ -200,12 +202,13 @@ export interface FileOperationResults {
  * fails `FS_SANDBOX_DENIED` with the guard's message.
  *
  * Text is UTF-8: a read rejects a NUL byte in its first 8192 bytes, and a mutation that reads text rejects any NUL.
- * Edits match literal text on LF-normalized content and store it back in the file's line-ending style, CRLF when CRLF
- * pairs outnumber lone LFs in the first 4096 characters. Mutations check the version guard immediately before
- * publishing; publication writes an owner-only file in a private sibling staging directory, syncs it, carries the
- * existing file mode, and renames it over the target, or links it for a guarded creation so a concurrent creator is
- * never replaced. Cancellation is observed until publication; a move that published its destination still removes
- * its source.
+ * A whole-file read also decodes UTF-16 that starts with a byte order mark; a streamed read and a mutation refuse it.
+ * No returned text carries the mark. Rewriting an existing UTF-8 file as text keeps its mark. Edits match literal
+ * text on LF-normalized content and store it back in the file's line-ending style, CRLF when CRLF pairs outnumber
+ * lone LFs in the first 4096 characters. Mutations check the version guard immediately before publishing; publication
+ * writes an owner-only file in a private sibling staging directory, syncs it, carries the existing file mode, and
+ * renames it over the target, or links it for a guarded creation so a concurrent creator is never replaced.
+ * Cancellation is observed until publication; a move that published its destination still removes its source.
  * @param request - the operation.
  * @param env - the machine the file lives on.
  * @returns the operation's {@link FileOperationResults} entry.
@@ -307,7 +310,11 @@ export async function fileOperation(
     const crlf = sample.split('\r\n').length - 1
     return crlf > sample.split('\n').length - 1 - crlf
   }
-  const restore = (content: string, crlf: boolean): string => crlf ? normalize(content).split('\n').join('\r\n') : content
+  const BOM = '\uFEFF'
+  const withBom = (content: string, bom: boolean): string => bom && !content.startsWith(BOM) ? `${BOM}${content}` : content
+  const restore = (content: string, crlf: boolean, bom: boolean): string =>
+    withBom(crlf ? normalize(content).split('\n').join('\r\n') : content, bom)
+  const bomOf = (bytes: Uint8Array): boolean => bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF
   /** A NUL byte makes content binary rather than text. */
   const assertBytes = (bytes: Uint8Array, verb: string, display: string): void => {
     if (bytes.includes(0)) throw fail('FS_NOT_TEXT', `cannot ${verb} "${display}": binary file`)
@@ -321,6 +328,25 @@ export async function fileOperation(
   }
   /** Leading bytes a text read inspects for NUL, applied by a whole-file read and by each streamed step. */
   const SAMPLE_BYTES = 8192
+  /**
+   * Text of UTF-16 bytes that start with a byte order mark, without the mark. Undefined for other bytes, for a mark
+   * without a character, and for malformed or NUL-bearing content, which the UTF-8 rules then report.
+   * @param bytes - the file, or its first step when `partial`.
+   * @param partial - whether more bytes follow, so a character split at the end is not malformed.
+   */
+  const utf16Text = (bytes: Uint8Array, partial = false): string | undefined => {
+    const little = bytes[0] === 0xFF && bytes[1] === 0xFE
+    if ((!little && !(bytes[0] === 0xFE && bytes[1] === 0xFF)) || bytes.length < 4) return undefined
+    try {
+      const text = new TextDecoder(little ? 'utf-16le' : 'utf-16be', { fatal: true }).decode(bytes, { stream: partial })
+      return text.slice(0, SAMPLE_BYTES).includes('\0') ? undefined : text
+    } catch (_malformed) {
+      // The decoder rejects an odd byte count and an unpaired surrogate; such bytes are not UTF-16 text.
+      return undefined
+    }
+  }
+  const utf16Refusal = (verb: string, display: string): Error =>
+    fail('FS_NOT_TEXT', `cannot ${verb} "${display}": UTF-16 text; convert it to UTF-8 first`)
   /**
    * Length of the UTF-8 sequence a lead byte starts: 0xC2–0xDF starts two bytes, 0xE0–0xEF three, 0xF0–0xF4 four,
    * and every other byte starts none.
@@ -343,6 +369,11 @@ export async function fileOperation(
   }
   // A read samples its leading bytes, as a stream does; a mutation that rewrites the file rejects any NUL.
   const decode = (bytes: Uint8Array, verb: string, display: string): string => {
+    const utf16 = utf16Text(bytes)
+    if (utf16 !== undefined) {
+      if (verb === 'read') return utf16
+      throw utf16Refusal(verb, display)
+    }
     assertBytes(verb === 'read' ? bytes.subarray(0, SAMPLE_BYTES) : bytes, verb, display)
     return decodeUtf8(bytes, verb, display)
   }
@@ -363,9 +394,26 @@ export async function fileOperation(
     return decode(await readFile(path, display, 'read'), 'read', display)
   }
   // Text for a literal edit or patch: any NUL rejects, and the result is LF-normalized with the stored style.
-  const readForEdit = async (path: string, display: string): Promise<{ content: string; crlf: boolean }> => {
-    const raw = decode(await readFile(path, display, 'edit'), 'edit', display)
-    return { content: normalize(raw), crlf: crlfOf(raw) }
+  const readForEdit = async (path: string, display: string): Promise<{ content: string; crlf: boolean; bom: boolean }> => {
+    const bytes = await readFile(path, display, 'edit')
+    const raw = decode(bytes, 'edit', display)
+    return { content: normalize(raw), crlf: crlfOf(raw), bom: bomOf(bytes) }
+  }
+  /** Whether the stored file starts with a UTF-8 mark; one that cannot be read does not, so it can still be overwritten. */
+  const storedBom = async (path: string): Promise<boolean> => {
+    try {
+      const handle = await fs.open(path, 'r')
+      try {
+        const head = Buffer.alloc(3)
+        await handle.read(head, 0, 3, 0)
+        return bomOf(head)
+      } finally {
+        await handle.close()
+      }
+    } catch (error) {
+      if (typeof codeOf(error) === 'string') return false
+      throw error
+    }
   }
   const statRegular = async (path: string, display: string): Promise<BigIntStats> => {
     checkAborted('read')
@@ -673,6 +721,8 @@ export async function fileOperation(
       const { bytes, tail, offset, final, display } = request
       // A whole-file read samples only its leading bytes, so does a stream: a NUL past the sample is not a read failure.
       const sampled = Math.max(0, Math.min(bytes.length, SAMPLE_BYTES - offset))
+      // This step keeps no decoder between chunks, so a streamed file is read as UTF-8 only.
+      if (offset === 0 && utf16Text(bytes, true) !== undefined) throw utf16Refusal('read', display)
       assertBytes(bytes.subarray(0, sampled), 'read', display)
       const joined = new Uint8Array(tail.length + bytes.length)
       joined.set(tail)
@@ -736,7 +786,9 @@ export async function fileOperation(
       const before = existing !== null && typeof content === 'string' && Buffer.byteLength(content, 'utf8') < basisMaxBytes
         ? await basis(path, basisMaxBytes)
         : null
-      await publish(path, display, content, existing === null ? undefined : Number(existing.mode & 0o777n), {
+      // The read tool hides the mark, so a rewrite cannot know that Excel and Windows PowerShell 5.1 need it.
+      const stored = existing !== null && typeof content === 'string' ? withBom(content, await storedBom(path)) : content
+      await publish(path, display, stored, existing === null ? undefined : Number(existing.mode & 0o777n), {
         createIfAbsent: expected?.kind === 'createIfAbsent',
       })
       return result('write', { operation: existing === null ? 'create' : 'update', version: await versionAfter(path), before })
@@ -746,10 +798,10 @@ export async function fileOperation(
       // The guard precedes matching, so an edit based on an old read reports a stale version, not a match failure.
       const existing = await requireFile(path, display, 'edit', expected)
       if (!fits(Number(existing.size))) throw tooLarge('edit', display)
-      const { content: before, crlf } = await readForEdit(path, display)
+      const { content: before, crlf, bom } = await readForEdit(path, display)
       const after = literalEdit(before, edit, display)
       if (!fits(before.length + after.length)) throw tooLarge('edit', display)
-      await publish(path, display, restore(after, crlf), Number(existing.mode & 0o777n))
+      await publish(path, display, restore(after, crlf, bom), Number(existing.mode & 0o777n))
       return result('edit', { version: await versionAfter(path), before, after })
     }
     case 'load': {
@@ -760,9 +812,9 @@ export async function fileOperation(
       return result('load', { ...await readForEdit(path, display), version: versionOf(existing) })
     }
     case 'store': {
-      const { path, display, verb, content, crlf, version } = request
+      const { path, display, verb, content, crlf, bom, version } = request
       const existing = await requireFile(path, display, verb, version)
-      await publish(path, display, restore(content, crlf), Number(existing.mode & 0o777n))
+      await publish(path, display, restore(content, crlf, bom), Number(existing.mode & 0o777n))
       return result('store', { version: await versionAfter(path) })
     }
     case 'delete': {
@@ -776,14 +828,14 @@ export async function fileOperation(
       return result('delete', { before })
     }
     case 'move': {
-      const { source, sourceDisplay, sourceVersion, destination, destinationDisplay, content, crlf, expected, basisMaxBytes } = request
+      const { source, sourceDisplay, sourceVersion, destination, destinationDisplay, content, crlf, bom, expected, basisMaxBytes } = request
       if (source === destination) throw fail('FS_SAME_TARGET', `cannot move "${sourceDisplay}" to itself`)
       const sourceInfo = await requireFile(source, sourceDisplay, 'move', sourceVersion)
       if (env.sandbox !== undefined && !(await env.sandbox.canWrite(source))) {
         throw fail('FS_SANDBOX_DENIED', `cannot move "${sourceDisplay}": file access denied under ${env.sandbox.mode} mode`)
       }
       const existing = await writeTarget(destination, destinationDisplay, expected)
-      const stored = restore(content, crlf)
+      const stored = restore(content, crlf, bom)
       const before = existing !== null && Buffer.byteLength(stored, 'utf8') < basisMaxBytes ? await basis(destination, basisMaxBytes) : null
       await hooks.inspectBeforeMutation?.(source)
       checkAborted('move')
@@ -941,7 +993,8 @@ export function fileOperations(run: FileOperationRunner, options: {
       const loaded = await run({ op: 'load', path: pathOf(target), display: target.displayPath, verb: 'patch', expected: expected?.version }, signal)
       const after = patched(target, loaded.content, hunks)
       const stored = await run({
-        op: 'store', path: pathOf(target), display: target.displayPath, verb: 'patch', content: after, crlf: loaded.crlf, version: loaded.version,
+        op: 'store', path: pathOf(target), display: target.displayPath, verb: 'patch', content: after, crlf: loaded.crlf, bom: loaded.bom,
+        version: loaded.version,
       }, signal)
       return { version: FsVersion(stored.version), before: loaded.content, after }
     },
@@ -956,7 +1009,7 @@ export function fileOperations(run: FileOperationRunner, options: {
       const after = patched(source, loaded.content, moveOptions.hunks)
       const moved = await run({
         op: 'move', source: pathOf(source), sourceDisplay: source.displayPath, sourceVersion: loaded.version,
-        destination: pathOf(destination), destinationDisplay: destination.displayPath, content: after, crlf: loaded.crlf,
+        destination: pathOf(destination), destinationDisplay: destination.displayPath, content: after, crlf: loaded.crlf, bom: loaded.bom,
         expected: moveOptions.expectedDestination, basisMaxBytes,
       }, signal)
       const outcome = { operation: moved.operation, version: FsVersion(moved.version), before: moved.before, after }

@@ -23,7 +23,7 @@ import SandboxPolicyService from '@hackdevcode/dsh-sandbox-policy'
 import type { ToolCallId } from '@hackdevcode/dsh-llm'
 import type { FsVersion } from '@hackdevcode/dsh-fs'
 import SystemPrompt from '@hackdevcode/dsh-system-prompt'
-import ToolRuntime, { TOOL_ABORTED_BEFORE_DISPATCH } from '@hackdevcode/dsh-tools'
+import ToolRuntime, { TOOL_ABORTED_BEFORE_DISPATCH, defineTool } from '@hackdevcode/dsh-tools'
 import { LocalFileSystem } from '@hackdevcode/dsh-fs-local'
 import * as FsPolicy from '@hackdevcode/dsh-fs-observation-policy'
 import * as ToolFs from '@hackdevcode/dsh-tool-fs'
@@ -159,6 +159,52 @@ describe('guarded deployment (with dsh-fs-observation-policy)', () => {
       const result = await call('read', { file_path: 'bin' })
       expect(result.isError).toBe(true)
       expect(result.error).toMatchObject({ info: { code: 'FS_NOT_TEXT' } })
+    })
+
+    it('reads UTF-16 text with a byte order mark', async () => {
+      const nepali = '\u0928\u0947\u092A\u093E\u0932'
+      await writeFile(join(dir, 'export.reg'), Buffer.from(`\uFEFF${nepali}\r\ntwo`, 'utf16le'))
+      const result = await call('read', { file_path: 'export.reg' })
+      expect(text(result)).toContain(`1: ${nepali}`)
+      expect(text(result)).toContain('(End of file - total 2 lines)')
+      const edited = await call('edit', { file_path: 'export.reg', old_string: 'two', new_string: 'three' })
+      expect(edited).toMatchObject({ isError: true, error: { info: { code: 'FS_NOT_TEXT' } } })
+      expect(text(edited)).toContain('UTF-16 text; convert it to UTF-8 first')
+    })
+
+    it('says what to do with a folder, an older code page and a document, naming only tools the agent has', async () => {
+      await mkdir(join(dir, 'folder'))
+      await writeFile(join(dir, 'old.csv'), Buffer.from([0x63, 0x61, 0x66, 0xE9, 0x0A]))
+      await writeFile(join(dir, 'report.PDF'), Buffer.from([0x25, 0x50, 0x44, 0x46, 0x00]))
+      await writeFile(join(dir, 'bill.docx'), Buffer.from([0x50, 0x4B, 0x03, 0x04, 0x00]))
+      await writeFile(join(dir, 'app.bin'), Buffer.from([0x00]))
+      const refusal = async (name: string) => text(await call('read', { file_path: name }))
+      const cannot = (name: string) => `Error: cannot read "${join(dir, name)}"`
+
+      expect(await refusal('folder')).toBe(`${cannot('folder')}: not a regular file \u2014 it is a folder; list its files instead`)
+      expect(await refusal('report.PDF'))
+        .toBe(`${cannot('report.PDF')}: binary file \u2014 a PDF or Office document; extract its text with a document tool or a script`)
+      expect(await refusal('old.csv')).toBe(`${cannot('old.csv')}: invalid UTF-8 text \u2014 probably an older code page such as Windows-1252; `
+        + 'read it through the shell with that encoding')
+      expect(await refusal('app.bin')).toBe(`${cannot('app.bin')}: binary file`)
+
+      for (const name of ['glob', 'document_render']) {
+        ctx.tools.register(defineTool({
+          name, description: name, parameters: {}, output: { schema: { type: 'null' }, render: () => [] }, execute: () => Promise.resolve(null),
+        }))
+      }
+      expect(await refusal('folder')).toBe(`${cannot('folder')}: not a regular file \u2014 it is a folder; list it with glob and this path`)
+      expect(await refusal('bill.docx')).toBe(`${cannot('bill.docx')}: binary file \u2014 a PDF or Office document; view it with document_render`)
+      expect(await call('read', { file_path: 'bill.docx' })).toMatchObject({ error: { info: { name: 'FsError', code: 'FS_NOT_TEXT' } } })
+    })
+
+    it('names the next step for a file refused while it streams', async () => {
+      await fiber.dispose()
+      fiber = await ctx.plugin(ToolFs, { readStreamMinSize: 4 })
+      await writeFile(join(dir, 'old.csv'), Buffer.from([0x63, 0x61, 0x66, 0xE9, 0x0A]))
+      await writeFile(join(dir, 'wide.txt'), Buffer.from('\uFEFFone\n', 'utf16le'))
+      expect(text(await call('read', { file_path: 'old.csv' }))).toContain('invalid UTF-8 text \u2014 probably an older code page')
+      expect(text(await call('read', { file_path: 'wide.txt' }))).toContain('UTF-16 text; convert it to UTF-8 first')
     })
 
     it('paginates a multi-line file with offset/limit', async () => {

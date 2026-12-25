@@ -25,7 +25,7 @@ Use `dsh-tool-fs-search` to give models `glob` file discovery, `grep` content se
 
 Searches use the Session's current working directory, including a directory entered through a Host operation such as worktree creation.
 
-Mount the tools after a `ctx.subprocess` backend; no host `rg` install is needed, and no filesystem provider is required. The model then gets modification-time-ordered file discovery and line-oriented content search, each bounded and timeout-guarded.
+Mount the tools after a `ctx.subprocess` backend; no host `rg` install is needed, and no filesystem provider is required. The model then gets file discovery ordered newest first and line-oriented content search, each bounded and timeout-guarded.
 
 ### Minimal composition
 
@@ -45,7 +45,7 @@ A subprocess backend, then the tools; the spill backend is optional and makes ca
 
 | Tool | Arguments | Behavior |
 |---|---|---|
-| `glob` | `pattern`, `path?`, `include_ignored?` | Finds files whose paths match a glob pattern (normalizing Windows `\` separators to `/`), respecting `.gitignore` and skipping VCS metadata, `node_modules`, and common build outputs (`dist`, `build`, `out`, `.next`, `target`, `coverage`) by default while still listing non-ignored hidden files; pass `include_ignored: true` to include ignored files and dependency/build directories (VCS metadata stays excluded); a pattern with no `/` matches basenames at any depth, so `*` matches the whole tree; complete results stay modification-time ordered |
+| `glob` | `pattern`, `path?`, `include_ignored?` | Finds files whose paths match a glob pattern (normalizing Windows `\` separators to `/`), respecting `.gitignore` and skipping VCS metadata, `node_modules`, and common build outputs (`dist`, `build`, `out`, `.next`, `target`, `coverage`) by default while still listing non-ignored hidden files; pass `include_ignored: true` to include ignored files and dependency/build directories (VCS metadata stays excluded); a pattern with no `/` matches basenames at any depth, so `*` matches the whole tree; results are listed newest first |
 | `grep` | `pattern`, `path?`, `include?` | Searches file contents with a ripgrep regex and returns matches grouped by file as `Line N: <preview>`; omitted or exact empty `include` applies no file filter; otherwise `include` is one positive glob, with whitespace-only values, comma-separated lists, and negated values rejected up front |
 | `code_search` | `query`, `path?`, `limit?` | Finds the definitions (functions, classes, interfaces, types, methods, structs and their kin across common languages) that best match a description or a partial name, ranked, as `path:line  kind name  — line`; source files only, `.gitignore` respected, at most three results per file |
 
@@ -53,13 +53,19 @@ Routine budgets stay out of the model-facing schema: a model that needs surround
 
 Both tools opt into concurrent scheduling with sibling parallel-safe calls. A search records no file observation, over-cap spilling runs in the model-ordered post-execute phase, and working-directory recovery is serialized per Session by the working-directory service.
 
+### Folders in patterns
+
+A pattern or `include` that contains a `/` is matched below `path`, or below the Session directory without one. An absolute pattern (a drive letter or `/`) searches the folder that its literal leading segments name; a pattern such as `/src/*.ts` whose folder does not exist on a POSIX machine is anchored to the Session directory instead. `~` and `~/` name the home folder in `path` and at the start of a pattern, as in the file tools, and a leading `./` is dropped. A pattern that repeats `path`, such as `packages/x/src/*.ts` in `packages/x`, is matched against the Session directory when nothing below `path` matches it.
+
+A `glob` pattern ending in a common personal-file extension (`jpg`, `jpeg`, `png`, `gif`, `heic`, `tif`, `tiff`, `bmp`, `pdf`, `doc`, `docx`, `xls`, `xlsx`, `ppt`, `pptx`, `csv`, `txt`, `mp3`, `mp4`, `mov`, `wav`, `zip`), alone or in a `{a,b}` group, also matches that extension in capitals. All other matching is case-sensitive.
+
 ### Configuration
 
 `sampleOverCapGlobResults` is required; the remaining keys are optional search caps with the defaults below.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `sampleOverCapGlobResults` | none (required) | `true` samples an over-cap `glob` page across top-level entries; `false` keeps the modification-time-ordered head |
+| `sampleOverCapGlobResults` | none (required) | `true` samples an over-cap `glob` page across top-level entries; `false` keeps the newest paths |
 | `globMaxResults` | `100` | Max paths one `glob` call shows inline |
 | `grepMaxMatches` | `250` | Max flat matches one `grep` call retains inline; later matches go to the formatted spill artifact |
 | `grepMaxLineBytes` | `2000` | Byte cap per matched-line preview, preserving UTF-8 boundaries |
@@ -74,7 +80,7 @@ The generated [configuration catalog](../../../docs/config-catalog.md#hackdevcod
 
 ### Execution hosts
 
-Both tools declare `host: 'bound'`. A call whose `exec.host` names a non-local exec host runs the same ripgrep arguments on that machine: one self-contained function, run through the optional `ctx.execHosts` service (`@hackdevcode/dsh-exec-host`, a development dependency imported only for types), starts the ripgrep executable the exec host's provider supplies (`host.ripgrep`) through `host.exec`, with `--no-config` and no sandbox policy, since ripgrep only reads. The originating dsh then interprets the exit status and parses the output with the same rules as a local search, and runs rendering, sampling, presentation metadata and formatted-result spill. Relative paths and displayed results resolve against the target's `cwd`, or the exec host's working directory when the target names none. Without `ctx.execHosts` the call fails with the tool runtime's `HOST_UNAVAILABLE`, and on a machine where no ripgrep is installed it fails with `SEARCH_FAILED`, naming that machine's platform. The exec host keeps at most `floor((maxMessageBytes - 4096) / 4)` bytes of ripgrep's output, about 16 MiB with the registry's defaults; output it discarded fails with `SEARCH_RAW_OUTPUT_OVERFLOW` before anything parses it, like raw output over `rawOutputMaxBytes`.
+Both tools declare `host: 'bound'`. A call whose `exec.host` names a non-local exec host runs ripgrep on that machine with the pattern and `path` the model gave, without the home, absolute and below-`path` handling of a local search, which needs that machine's folders: one self-contained function, run through the optional `ctx.execHosts` service (`@hackdevcode/dsh-exec-host`, a development dependency imported only for types), starts the ripgrep executable the exec host's provider supplies (`host.ripgrep`) through `host.exec`, with `--no-config` and no sandbox policy, since ripgrep only reads. The originating dsh then interprets the exit status and parses the output with the same rules as a local search, and runs rendering, sampling, presentation metadata and formatted-result spill. Relative paths and displayed results resolve against the target's `cwd`, or the exec host's working directory when the target names none. Without `ctx.execHosts` the call fails with the tool runtime's `HOST_UNAVAILABLE`, and on a machine where no ripgrep is installed it fails with `SEARCH_FAILED`, naming that machine's platform. The exec host keeps at most `floor((maxMessageBytes - 4096) / 4)` bytes of ripgrep's output, about 16 MiB with the registry's defaults; output it discarded fails with `SEARCH_RAW_OUTPUT_OVERFLOW` before anything parses it, like raw output over `rawOutputMaxBytes`.
 
 ### Deployment requirement
 
@@ -104,6 +110,7 @@ Local workspace discovery is naturally a process-backed `rg` workflow, and putti
 |---|---|
 | [`src/index.ts`](src/index.ts) | Plugin entry: `Config`, tool composition, cap validation |
 | [`src/glob.ts`](src/glob.ts) | `glob` schema, argv, parsing, inline sampling, formatting |
+| [`src/search-root.ts`](src/search-root.ts) | Directory and glob of each local ripgrep run |
 | [`src/grep.ts`](src/grep.ts) | `grep` schema, argv, `--json` parsing, preview retention, formatting |
 | [`src/search-core.ts`](src/search-core.ts) | Shared spawn helper, `rg` outcome interpretation, `SEARCH_*` errors, spill handoff, workdir-relative display |
 | [`src/code-search.ts`](src/code-search.ts) | `code_search`: definition patterns, the cached index, term splitting and ranking |
@@ -113,7 +120,9 @@ Local workspace discovery is naturally a process-backed `rg` workflow, and putti
 
 ### How a search runs
 
-Without an explicit `path`, `glob` normalizes Windows `\` separators in `pattern` to `/` and prunes unrelated subtrees for patterns such as `packages/core/src/*.ts` when every directory component is a plain relative name outside the active exclude list (VCS metadata, plus `node_modules` and common build outputs unless `include_ignored: true`). Ordered ripgrep globs exclude the tree, admit directories with the prefix's distinct names, then apply the normalized file pattern. Same-named directories elsewhere may also be traversed, but only the normalized pattern admits files. The added arguments are capped at 8 KiB; larger sets use the original traversal. The search root, path separators, symlink handling, matching, and modification-time ordering stay unchanged; other patterns retain the original traversal.
+Ripgrep matches a glob with a `/` against its working directory, never against its path argument. A local call whose pattern has a folder and whose search root is another directory therefore runs ripgrep in that root without a path argument, and the printed paths are joined to it before display. A root at or below a VCS directory keeps the path argument, because the exclusion globs match only paths that contain the name. For the same reason a pattern with a folder does search a root at or below a skipped dependency or build folder, such as `lib/*.js` in `node_modules/x`, which the call named.
+
+Without an explicit `path`, `glob` normalizes Windows `\` separators in `pattern` to `/` and prunes unrelated subtrees for patterns such as `packages/core/src/*.ts` when every directory component is a plain relative name outside the active exclude list (VCS metadata, plus `node_modules` and common build outputs unless `include_ignored: true`). Ordered ripgrep globs exclude the tree, admit directories with the prefix's distinct names, then apply the normalized file pattern. Same-named directories elsewhere may also be traversed, but only the normalized pattern admits files. The added arguments are capped at 8 KiB; larger sets use the original traversal. The search root, path separators, symlink handling, matching, and newest-first ordering stay unchanged; other patterns retain the original traversal.
 
 Each call resolves and starts the packaged binary through the shared [ripgrep library](../../util/ripgrep/README.md), which prepends `--no-config` to prevent configuration-driven preprocessors. Model-controlled values remain plain argv elements without shell quoting. Collect-mode budgets bound complete stdout and a stderr tail; a lossy stdout read fails as `SEARCH_RAW_OUTPUT_OVERFLOW` rather than parsing a silently-partial stream. The tools never read a raw spill path.
 
@@ -207,7 +216,7 @@ Prefix-stable while tool visibility and definitions are unchanged. Registration 
 
 #### What the model sees
 
-`glob` returns one path per line; `grep` groups `Line <line>: <preview>` matches beneath each path. Empty searches return `No files found` or `No matches found`. A search that could not cover all of its target ends with ripgrep's diagnostics for what it could not search and a note that the result is incomplete. A capped result ends with its omission count plus the spill locator and backend retrieval hint, or says the complete result could not be saved. With `sampleOverCapGlobResults: true`, an over-cap `glob` page takes paths round-robin across entries immediately beneath the actual search root, and the footer states the sampled basis and how many top-level entries it reached; with `false`, the page is the modification-time-ordered head and keeps the plain capped-result footer. The spill artifact always holds the complete list in modification-time order.
+`glob` returns one path per line; `grep` groups `Line <line>: <preview>` matches beneath each path. Empty searches return `No files found` or `No matches found`. A search that could not cover all of its target ends with ripgrep's diagnostics for what it could not search and a note that the result is incomplete. A capped result ends with its omission count plus the spill locator and backend retrieval hint, or says the complete result could not be saved. With `sampleOverCapGlobResults: true`, an over-cap `glob` page takes paths round-robin across entries immediately beneath the actual search root, and the footer states the sampled basis and how many top-level entries it reached; with `false`, the page holds the newest paths and the footer says so. The spill artifact always holds the complete list, newest first.
 
 #### Token effect
 
@@ -241,6 +250,8 @@ These limits define when the search tools are a poor fit or need special operati
 - **Search and file access have no shared-workspace proof** — returned paths are follow-up-readable only when the workdir and filesystem root denote the same workspace; the package performs no runtime cross-service validation.
 - **The packaged binary is fixed at dependency version** — Node deployments use the version selected by `@vscode/ripgrep`; Python single-file runtimes copy that target-native version into the required `-rg` sidecar. An unsupported platform or a corrupted installation fails with `SEARCH_FAILED`, while the Python runtime package rejects a missing sidecar before launch. Virtual filesystems need a co-located workspace or another search consumer.
 - **`glob` applies file-level ignore rules itself** — ripgrep lets a positive `--glob` override `.gitignore` for files (it still prunes ignored directories), so `glob` filters matched files against the `.gitignore`, `.ignore` and `.rgignore` files at and below the working directory with its own matcher. Ignore files above the working directory, `.git/info/exclude` and the global git excludes file do not hide individual files there; pass a narrower pattern or `path` when that matters.
+- **Mixed-case extensions are not matched** — `*.jpg` finds `.jpg` and `.JPG` but not `.Jpg`.
+- **Exec-host searches keep ripgrep's own reading of folders in patterns** — there, a pattern with a `/` is matched against the target's working directory even when `path` names another one, and `~` is not expanded.
 - **Directory wildcards retain workspace traversal** — patterns such as `src/**/*.ts` do not narrow the traversal root automatically; supply an explicit `path` to constrain them.
 - **The schemas expose one bounded page** — offset pagination, case-mode switches, alternate output modes, and provider-backed discovery remain outside this package; capped complete output requires a spill backend.
 - **Exec-host searches display paths by this host's path rules** — the originating dsh relativizes the paths ripgrep prints on an execution host with its own `node:path`, so a Windows host searching a POSIX machine shows an absolute path with Windows separators.

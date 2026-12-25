@@ -30,6 +30,7 @@ import type {
 } from './types.ts'
 
 export { fsErrorFromErrno } from './errno.ts'
+export { refuseUtf16Rewrite } from './utf16.ts'
 export {
   FS_ERROR_CODES,
   FsError,
@@ -228,7 +229,8 @@ export abstract class FileSystem extends Service {
    * Read the whole regular text file as a single decoded string.
    * @param target - the resolved target to read.
    * @param signal - aborts the read.
-   * @returns the full decoded UTF-8 content.
+   * @returns the full decoded text without a leading byte order mark: UTF-8, or UTF-16 that starts with a mark where the
+   *   backend decodes it. A caller that stores the edited text again calls {@link refuseUtf16Rewrite} first.
    */
   abstract readText(target: FsTarget, signal?: AbortSignal): Promise<string>
 
@@ -239,7 +241,7 @@ export abstract class FileSystem extends Service {
    * touches raw bytes.
    * @param target - the resolved target to read.
    * @param signal - aborts the stream, including between chunks.
-   * @returns the chunk iterable, decoded and validated like {@link readText}.
+   * @returns the chunk iterable, decoded and validated like {@link readText}, except that UTF-16 is refused.
    */
   abstract streamText(target: FsTarget, signal?: AbortSignal): Promise<AsyncIterable<string>>
 

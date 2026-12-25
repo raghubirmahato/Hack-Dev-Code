@@ -1,6 +1,6 @@
 /**
  * The model-facing `glob` tool: discover files whose paths match a glob
- * pattern, sorted by modification time. Execution spawns the packaged
+ * pattern, newest first. Execution spawns the packaged
  * ripgrep binary (`@vscode/ripgrep`) directly through the subprocess seam
  * with a plain argv vector — this module owns the model-facing schema,
  * argument validation, argv construction, result parsing, inline sampling,
@@ -15,7 +15,8 @@ import { isAbsolute, join, sep } from 'node:path'
 import { ToolArgsError, defineTool } from '@hackdevcode/dsh-tools'
 import type { GenericCallView, SearchResultView, ToolResult } from '@hackdevcode/dsh-tools'
 import type { SpillRef } from '@hackdevcode/dsh-spill'
-import { classifySearchRun, runRipgrep, toWorkdirRelative, trySaveFormattedResult, withPartialDiagnostics } from './search-core.ts'
+import { classifySearchRun, runRipgrep, searchWorkdir, toWorkdirRelative, trySaveFormattedResult, withPartialDiagnostics } from './search-core.ts'
+import { attemptPath, planLocalSearch, runAttempts, withoutDotPrefix, type SearchAttempt } from './search-root.ts'
 import { globSearchMeta, searchViewFromMeta } from './presentation.ts'
 import { acceptedDirectCallValue } from './direct-call.ts'
 import { createExecHostSearch } from './exec-host.ts'
@@ -42,6 +43,15 @@ export const GLOB_VCS_EXCLUDES: readonly string[] = ['.git', '.svn', '.hg', '.bz
  * `.gitignore` rules; searched when `include_ignored: true` is passed.
  */
 export const GLOB_DEFAULT_EXCLUDES: readonly string[] = ['node_modules', 'dist', 'build', 'out', '.next', 'target', 'coverage']
+
+/**
+ * Extensions of personal files, which cameras, scanners and other programs often write in capitals. Source-file
+ * extensions stay out: `.c` and `.C` are different languages on Linux.
+ */
+const CAPITALIZED_EXTENSIONS: ReadonlySet<string> = new Set([
+  'jpg', 'jpeg', 'png', 'gif', 'heic', 'tif', 'tiff', 'bmp', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx',
+  'csv', 'txt', 'mp3', 'mp4', 'mov', 'wav', 'zip',
+])
 
 /** Resolved glob-tool caps — plugin config after defaulting (see `Config` in index.ts). */
 export interface GlobToolCaps {
@@ -97,12 +107,29 @@ export function parseGlobArgs(args: { pattern: string; path?: string; include_ig
 }
 
 /**
+ * The same pattern with its personal-file extensions in capitals, such as `*.JPG` for `*.jpg`; undefined for a
+ * negated pattern and one that ends in no such extension.
+ */
+function capitalizedExtensionGlob(pattern: string): string | undefined {
+  const match = /^(.*\.)(?:(\w+)|\{([^{}/]+)\})$/su.exec(pattern)
+  if (match === null || pattern.startsWith('!')) return undefined
+  const [, stem = '', single, group = ''] = match
+  const extensions = (single === undefined ? group.split(',') : [single]).filter(extension => CAPITALIZED_EXTENSIONS.has(extension))
+  if (extensions.length === 0) return undefined
+  const capitals = extensions.join(',').toUpperCase()
+  return `${stem}${extensions.length === 1 ? capitals : `{${capitals}}`}`
+}
+
+/**
  * Build the fixed `rg --files` argv for one `glob` call. Every
  * model-controlled value ({@link GlobInput.pattern}, {@link GlobInput.path})
  * is a plain argv element — no shell layer exists, so no quoting applies; the
  * search root rides behind `--` so a leading-dash path can never be parsed as
- * a flag. Backslashes in `pattern` normalize to `/`. `--sort=modified` orders
- * by modification time and `--hidden` keeps non-ignored hidden files visible.
+ * a flag. Backslashes in `pattern` normalize to `/`. `--sortr=modified`
+ * lists the newest file first and `--hidden` keeps non-ignored hidden files
+ * visible. A pattern that ends in a personal-file extension such as `.jpg` or
+ * `.pdf` gets a second glob with the extension in capitals; ripgrep's
+ * case-insensitive globs would also change the excluded directory names.
  * By default `.gitignore` is respected and both {@link GLOB_VCS_EXCLUDES} and
  * {@link GLOB_DEFAULT_EXCLUDES} are excluded; setting `includeIgnored: true`
  * passes `--no-ignore` and excludes only {@link GLOB_VCS_EXCLUDES}. Simple
@@ -119,6 +146,7 @@ export function buildGlobCommand(input: GlobInput): string[] {
   const pattern = input.pattern.replaceAll('\\', '/')
   const includeIgnored = input.includeIgnored === true
   const excludes = includeIgnored ? GLOB_VCS_EXCLUDES : [...GLOB_VCS_EXCLUDES, ...GLOB_DEFAULT_EXCLUDES]
+  const capitals = capitalizedExtensionGlob(pattern)
   const directories = pattern.split('/').slice(0, -1)
   const pruning: string[] = []
   if (input.path === undefined && directories.length > 0
@@ -132,8 +160,12 @@ export function buildGlobCommand(input: GlobInput): string[] {
   const parts = [
     '--files',
     ...pruning,
+    // `/*.pdf` names files directly in the working directory, so the folders below it need no visit.
+    ...input.path === undefined && /^\/[^/]+$/u.test(pattern) && !pattern.includes('**') ? ['--max-depth=1'] : [],
     `--glob=${pattern}`,
-    '--sort=modified',
+    // Before the exclusions, so that they still win.
+    ...capitals === undefined ? [] : [`--glob=${capitals}`],
+    '--sortr=modified',
     ...includeIgnored ? ['--no-ignore'] : [],
     '--hidden',
     // Two negated globs per excluded directory name: the bare form prunes the
@@ -267,7 +299,9 @@ function formatGlobPage(items: readonly string[], seen: number, spillRef: SpillR
   const recovery = spillRef !== undefined
     ? `Full sorted result stored at: ${spillRef.locator}. ${spillRef.retrievalHint}`
     : 'The complete result could not be saved; narrow pattern or path to see more.'
-  return `${body}\n\n(Showing ${items.length} of ${seen} paths${basis} ${recovery})`
+  // A page that is not sampled is the head of a newest-first list.
+  const which = basis === '.' ? 'the newest ' : ''
+  return `${body}\n\n(Showing ${which}${items.length} of ${seen} paths${basis} ${recovery})`
 }
 
 /** Bound and format one canonical path list for the Native surface relative to its search root. */
@@ -453,7 +487,7 @@ async function filterGitignoredPaths(paths: readonly string[], workdir: string):
  */
 export function applyGlobTool(ctx: Context, caps: GlobToolCaps): void {
   const searchExecHost = createExecHostSearch(ctx)
-  const overCapDescription = caps.sampleOverCapGlobResults ? 'is sampled across top-level entries' : 'keeps the first paths'
+  const overCapDescription = caps.sampleOverCapGlobResults ? 'is sampled across top-level entries' : 'keeps the newest paths'
   const tool = defineTool({
     name: 'glob',
     guidance: {
@@ -464,16 +498,17 @@ export function applyGlobTool(ctx: Context, caps: GlobToolCaps): void {
     description: 'Find files, not directories, whose paths match a glob pattern. Respects .gitignore and skips VCS '
       + 'metadata, node_modules, and common build output directories (dist, build, out, .next, target, coverage) by '
       + 'default, while still listing non-ignored hidden files; pass include_ignored: true to include ignored and '
-      + `skipped directories. Returns up to ${caps.maxResults} paths in modification-time order; a larger result `
+      + `skipped directories. Returns up to ${caps.maxResults} paths in modification-time order, newest first; a larger result `
       + `${overCapDescription} and reports where the complete list was saved.`,
     parameters: {
       pattern: {
         type: 'string',
         required: true,
         description: 'Glob pattern to match file paths against (e.g. "**/*.ts", "src/**/*.test.js"); Windows backslashes are normalized to "/". '
-          + 'A pattern with no "/" matches the basename at any depth, so "*" and "*.ts" both search the whole tree; include a separator to anchor the depth.',
+          + 'A pattern with no "/" matches the basename at any depth, so "*" and "*.ts" both search the whole tree; include a separator to anchor the depth below path. '
+          + 'An absolute pattern or one that starts with "~/" searches that folder.',
       },
-      path: { type: 'string', description: 'Directory to search in. Defaults to the session workspace; a relative path resolves against it.' },
+      path: { type: 'string', description: 'Directory to search in, "~" for the home folder. Defaults to the session workspace; a relative path resolves against it.' },
       include_ignored: {
         type: 'boolean',
         description: 'Include gitignored files and normally skipped dependency/build directories (node_modules, dist, build, out, .next, target, coverage). VCS metadata directories stay excluded. Defaults to false.',
@@ -509,18 +544,26 @@ export function applyGlobTool(ctx: Context, caps: GlobToolCaps): void {
     },
     async execute(args, exec) {
       const input = parseGlobArgs(args)
-      const argv = buildGlobCommand(input)
-      const run = exec.host === undefined
-        ? await runRipgrep(ctx, exec, 'glob', argv, caps.rawOutputMaxBytes, caps.graceMs, caps.stderrMaxBytes)
-        : await searchExecHost(exec, exec.host, 'glob', argv, caps.rawOutputMaxBytes)
-      const root = input.path === undefined ? '.' : toWorkdirRelative(input.path, run.workdir)
-
-      const all: string[] = []
-      for (const line of run.stdout.split('\n')) {
-        if (line.length === 0) continue
-        const displayPath = toWorkdirRelative(line, run.workdir)
-        all.push(displayPath)
+      const { host } = exec
+      const workdir = host === undefined ? await searchWorkdir(ctx, exec, 'glob') : undefined
+      // Home and absolute folders are inspected on this machine, so an exec host gets the model's own path.
+      const target = input.path !== undefined ? { path: input.path } : {}
+      const attempts = workdir === undefined
+        ? [{ ...target, glob: withoutDotPrefix(input.pattern) }] as const
+        : await planLocalSearch({ ...target, glob: input.pattern }, workdir, GLOB_VCS_EXCLUDES)
+      const start = ({ glob = input.pattern, path, cwd }: SearchAttempt) => {
+        const argv = buildGlobCommand({
+          pattern: glob, ...path !== undefined ? { path } : {}, ...input.includeIgnored === true ? { includeIgnored: true } : {},
+        })
+        return host === undefined
+          ? runRipgrep(ctx, exec, 'glob', argv, caps.rawOutputMaxBytes, caps.graceMs, caps.stderrMaxBytes,
+            workdir === undefined ? undefined : { workdir, ...cwd !== undefined ? { cwd } : {} })
+          : searchExecHost(exec, host, 'glob', argv, caps.rawOutputMaxBytes)
       }
+      const { attempt, run, found } = await runAttempts(attempts, start, stdout => stdout.split('\n').filter(line => line.length > 0))
+      const searched = attempt.cwd ?? attempt.path
+      const root = searched === undefined ? '.' : toWorkdirRelative(searched, run.workdir)
+      const all = found.map(line => toWorkdirRelative(attemptPath(attempt, line), run.workdir))
       const outcome = classifySearchRun('glob', run, all.length)
       if (outcome.error !== undefined) throw outcome.error
       const paths = exec.host !== undefined || input.includeIgnored === true || all.length === 0

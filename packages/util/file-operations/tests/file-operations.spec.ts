@@ -210,7 +210,7 @@ describe('fileOperation under an execution host file guard', () => {
     const { version } = await fileOperation({ op: 'stat', path: source }, env) as { version: string }
     expect(await fileOperation({
       op: 'move', source, sourceDisplay: source, sourceVersion: version, destination, destinationDisplay: destination,
-      content: 'a', crlf: false, expected: undefined, basisMaxBytes: 0,
+      content: 'a', crlf: false, bom: false, expected: undefined, basisMaxBytes: 0,
     }, env)).toMatchObject({ operation: 'create', sourceFailure: denied })
     expect((await readdir(dir)).sort()).toEqual(['a.txt', 'b.txt'])
   })
@@ -227,7 +227,7 @@ describe('fileOperation under an execution host file guard', () => {
     }
     const move = (from: string, version: string) => fileOperation({
       op: 'move', source: from, sourceDisplay: 'a.txt', sourceVersion: version, destination, destinationDisplay: 'b.txt',
-      content: 'a', crlf: false, expected: undefined, basisMaxBytes: 0,
+      content: 'a', crlf: false, bom: false, expected: undefined, basisMaxBytes: 0,
     }, env)
     // A source that fails validation is reported as such; the guard is asked only about a source the move would remove.
     await expect(move(path.join(dir, 'missing.txt'), 'v')).rejects.toMatchObject({ code: 'FS_STALE_VERSION' })
@@ -250,7 +250,7 @@ describe('fileOperation under an execution host file guard', () => {
     const { version } = await fileOperation({ op: 'stat', path: source }, env) as { version: string }
     expect(await fileOperation({
       op: 'move', source, sourceDisplay: source, sourceVersion: version, destination, destinationDisplay: destination,
-      content: 'a', crlf: false, expected: undefined, basisMaxBytes: 0,
+      content: 'a', crlf: false, bom: false, expected: undefined, basisMaxBytes: 0,
     }, env)).toMatchObject({ operation: 'create', sourceFailure: null })
     expect(await readdir(dir)).toEqual(['b.txt'])
     expect(await readFile(destination, 'utf8')).toBe('a')
@@ -308,5 +308,105 @@ describe('fileOperations', () => {
     expect(await files.readRegular('sub')).toMatchObject({
       status: 'not-file', info: { type: 'directory' },
     })
+  })
+})
+
+describe('text encodings', () => {
+  const nepali = '\u0928\u092E\u0938\u094D\u0924\u0947'
+  const bom = Buffer.from([0xEF, 0xBB, 0xBF])
+  const utf16 = (text: string, big = false): Buffer => {
+    const bytes = Buffer.from(`\uFEFF${text}`, 'utf16le')
+    return big ? bytes.swap16() : bytes
+  }
+  const step = (bytes: Uint8Array): FileOperationRequest =>
+    ({ op: 'text', bytes, tail: new Uint8Array(0), offset: 0, final: false, display: 'a.txt' })
+
+  it.for([['little-endian', false], ['big-endian', true]] as const)('reads whole %s UTF-16 that starts with a mark', async ([, big], context) => {
+    const dir = await testDirectory(context)
+    const file = path.join(dir, 'a.txt')
+    await writeFile(file, utf16(`${nepali}\r\ntwo\r\n`, big))
+    expect(await fileOperation({ op: 'read', path: file, display: file }, machine(dir))).toBe(`${nepali}\r\ntwo\r\n`)
+    expect(await fileOperation({ op: 'readRegular', path: 'a.txt', cwd: undefined }, machine(dir))).toMatchObject({ content: `${nepali}\r\ntwo\r\n` })
+  })
+
+  it('refuses UTF-16 for an edit, a patch and a streamed read, naming the conversion', async (context) => {
+    const dir = await testDirectory(context)
+    const file = path.join(dir, 'a.txt')
+    const stored = utf16('one\n')
+    await writeFile(file, stored)
+    const refused = (verb: string, display: string) =>
+      ({ code: 'FS_NOT_TEXT', message: `cannot ${verb} "${display}": UTF-16 text; convert it to UTF-8 first` })
+    const edit = { oldString: 'one', newString: 'two', replaceAll: false }
+    await expect(fileOperation({ op: 'edit', path: file, display: file, edit, expected: undefined }, machine(dir))).rejects.toMatchObject(refused('edit', file))
+    await expect(fileOperation({ op: 'load', path: file, display: file, verb: 'patch', expected: undefined }, machine(dir))).rejects.toMatchObject(refused('edit', file))
+    await expect(fileOperation(step(stored), machine(dir))).rejects.toMatchObject(refused('read', 'a.txt'))
+    // The step ends inside a surrogate pair.
+    await expect(fileOperation(step(utf16('a\u{1F600}').subarray(0, 6)), machine(dir))).rejects.toMatchObject(refused('read', 'a.txt'))
+    expect(await readFile(file)).toEqual(stored)
+  })
+
+  it.for([
+    ['a mark without a character', [0xFF, 0xFE], 'invalid UTF-8 text'],
+    ['an odd byte count', [0xFF, 0xFE, 0x61, 0x62, 0x63], 'invalid UTF-8 text'],
+    ['an unpaired surrogate', [0xFF, 0xFE, 0x01, 0xD8, 0x61, 0x62], 'invalid UTF-8 text'],
+    ['UTF-32', [0xFF, 0xFE, 0x00, 0x00, 0x61, 0x00, 0x00, 0x00], 'binary file'],
+    ['bytes with a NUL and no mark', [0x61, 0x00, 0x62], 'binary file'],
+  ] as const)('still reports %s by the UTF-8 rules', async ([, bytes, message], context) => {
+    const dir = await testDirectory(context)
+    const file = path.join(dir, 'a.bin')
+    await writeFile(file, Buffer.from(bytes))
+    await expect(fileOperation({ op: 'read', path: file, display: file }, machine(dir)))
+      .rejects.toMatchObject({ code: 'FS_NOT_TEXT', message: `cannot read "${file}": ${message}` })
+  })
+
+  const files = (dir: string) =>
+    fileOperations(runnerIn(dir), { keyOf: real => real, pathOf: target => target.targetKey, cwd: dir, basisMaxBytes: 1024 })
+
+  it('keeps the UTF-8 mark and CRLF of an edited, patched, moved and rewritten file', async (context) => {
+    const dir = await testDirectory(context)
+    const file = path.join(dir, 'a.csv')
+    await writeFile(file, Buffer.concat([bom, Buffer.from(`one,${nepali}\r\nend\r\n`)]))
+    const ops = files(dir)
+    const target = await ops.resolve('a.csv')
+    const raw = async (name = 'a.csv') => await readFile(path.join(dir, name))
+    const marked = (text: string) => Buffer.concat([bom, Buffer.from(text)])
+
+    expect(await ops.editText(target, { oldString: 'one,', newString: 'two,', replaceAll: false }))
+      .toMatchObject({ before: `one,${nepali}\nend\n`, after: `two,${nepali}\nend\n` })
+    expect(await raw()).toEqual(marked(`two,${nepali}\r\nend\r\n`))
+    expect(await ops.patchText(target, [
+      { lineNumber: 1, oldLines: [`two,${nepali}`], newLines: [`three,${nepali}`], isEndOfFile: false },
+    ])).toMatchObject({ after: `three,${nepali}\nend\n` })
+    expect(await raw()).toEqual(marked(`three,${nepali}\r\nend\r\n`))
+    expect(await ops.writeText(target, 'four\n')).toMatchObject({ before: `three,${nepali}\nend\n`, after: 'four\n' })
+    expect(await raw()).toEqual(marked('four\n'))
+    await ops.writeText(target, '\uFEFFfive\n')
+    expect(await raw()).toEqual(marked('five\n'))
+    await ops.moveFile(target, await ops.resolve('b.csv'), {})
+    expect(await raw('b.csv')).toEqual(marked('five\n'))
+  })
+
+  it('adds no mark to a new file, a file without one, and a byte write', async (context) => {
+    const dir = await testDirectory(context)
+    const ops = files(dir)
+    const target = await ops.resolve('a.txt')
+    await ops.writeText(target, 'one\n')
+    await ops.editText(target, { oldString: 'one', newString: 'two', replaceAll: false })
+    await ops.writeText(target, `${nepali}\n`)
+    expect(await readFile(path.join(dir, 'a.txt'))).toEqual(Buffer.from(`${nepali}\n`))
+    await writeFile(path.join(dir, 'a.txt'), Buffer.concat([bom, Buffer.from('x')]))
+    await ops.writeBytes(target, Buffer.from('raw'))
+    expect(await readFile(path.join(dir, 'a.txt'))).toEqual(Buffer.from('raw'))
+  })
+
+  it('overwrites a file whose first bytes cannot be read', async (context) => {
+    const dir = await testDirectory(context)
+    const file = path.join(dir, 'a.txt')
+    await writeFile(file, 'old')
+    const open = (target: string, flags: string, mode?: number): Promise<fs.FileHandle> =>
+      flags === 'r' ? Promise.reject(Object.assign(new Error('EACCES'), { code: 'EACCES' })) : fs.open(target, flags, mode)
+    const env = { ...machine(dir), fs: Object.assign({ ...fs }, { open }) }
+    await fileOperation({ op: 'write', path: file, display: file, content: 'new', expected: undefined, basisMaxBytes: 0 }, env)
+    expect(await readFile(file, 'utf8')).toBe('new')
   })
 })

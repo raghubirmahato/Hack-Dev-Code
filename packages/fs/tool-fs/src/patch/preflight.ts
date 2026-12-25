@@ -1,6 +1,6 @@
 /** Read-only simulation of patch effects; no internal read establishes model observation. */
 import type { Context } from '@hackdevcode/cordis'
-import { FsError } from '@hackdevcode/dsh-fs'
+import { FsError, refuseUtf16Rewrite } from '@hackdevcode/dsh-fs'
 import type { FsInfo, FsTarget, FsTargetKey } from '@hackdevcode/dsh-fs'
 import { applyHunks, nearestLines } from '@hackdevcode/dsh-fs-patch'
 import type { ToolExecution } from '@hackdevcode/dsh-tools'
@@ -68,6 +68,8 @@ class Preflight {
       const text = await this.files.fs.readText(target, this.exec.signal)
       // readText samples only a prefix for NUL bytes; the mutation path rejects any NUL.
       if (text.includes('\0')) throw new FsError(`cannot patch "${target.displayPath}": binary file`, 'FS_NOT_TEXT')
+      // The commit refuses UTF-16; refusing it here keeps the other files of the patch unwritten.
+      if (state.info !== undefined) await refuseUtf16Rewrite(this.files.fs, target, state.info, text, 'patch', this.exec.signal)
       state.content = text.replace(/\r\n/g, '\n')
     }
     return state.content

@@ -120,6 +120,8 @@ No direct invalidation; the named consumer owns any request-prefix changes.
 These limits define what a provider still owns. They are current package constraints, not a task backlog.
 
 - **No locking** — the methods of `fileOperations` hold no locks; a provider that needs ordered concurrent mutations of one target serializes them itself.
+- **UTF-16 is read-only and whole-file** — `read` and `readRegular` decode UTF-16 that starts with a byte order mark; the `text` step, `edit` and `load` fail with `FS_NOT_TEXT` and ask for a conversion to UTF-8. A consumer that stores text it read calls `refuseUtf16Rewrite` from `dsh-fs` first.
+- **A UTF-8 byte order mark cannot be removed by a text write** — `write` with string content keeps the mark of the file it replaces, because reads hide it; `writeBytes` stores exact bytes.
 - **Whole-file text** — `read`, `edit`, and `load` hold the whole file in memory; only the `text` step decodes a stream, and its caller owns reading the chunks.
 
 <a id="dev-note"></a>

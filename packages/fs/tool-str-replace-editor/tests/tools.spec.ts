@@ -689,4 +689,26 @@ describe('tool-str-replace-editor', () => {
       ToolStrReplaceEditor.apply(new Context(), { description: ' ' })
     }).toThrow('description must be non-empty')
   })
+
+  it('shows a UTF-16 file but refuses to rewrite it as UTF-8', async () => {
+    const { ctx, root, owner } = await setup()
+    const path = join(root, 'wide.txt')
+    const wide = Buffer.from('\uFEFFold\n', 'utf16le')
+    await writeFile(path, wide)
+    expect(text(await call(ctx, owner, { command: 'view', path }))).toContain('old')
+    for (const args of [{ command: 'str_replace', old_str: 'old', new_str: 'new' }, { command: 'insert', insert_line: 0, new_str: 'new' }]) {
+      const result = await call(ctx, owner, { ...args, path })
+      expect(result.error).toMatchObject({ info: { code: 'FS_NOT_TEXT' } })
+      expect(text(result)).toContain('UTF-16 text; convert it to UTF-8 first')
+    }
+    expect(await readFile(path)).toEqual(wide)
+  })
+
+  it('keeps the UTF-8 byte order mark of a file it edits', async () => {
+    const { ctx, root, owner } = await setup()
+    const path = join(root, 'marked.csv')
+    await writeFile(path, '\uFEFFold\r\n')
+    expect((await call(ctx, owner, { command: 'str_replace', path, old_str: 'old', new_str: 'new' })).isError).toBe(false)
+    expect(await readFile(path, 'utf8')).toBe('\uFEFFnew\r\n')
+  })
 })

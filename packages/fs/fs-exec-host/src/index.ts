@@ -42,7 +42,7 @@ const results: { readonly [K in keyof FileOperationResults]: z.ZodType<FileOpera
   bytes: z.instanceof(Uint8Array),
   write: z.object({ operation, version: z.string(), before: z.string().nullable() }),
   edit: z.object({ version: z.string(), before: z.string(), after: z.string() }),
-  load: z.object({ content: z.string(), crlf: z.boolean(), version: z.string() }),
+  load: z.object({ content: z.string(), crlf: z.boolean(), bom: z.boolean(), version: z.string() }),
   store: z.object({ version: z.string() }),
   delete: z.object({ before: z.string().nullable() }),
   move: z.object({

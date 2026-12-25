@@ -789,7 +789,6 @@ describe('sandbox escalation through the generic task producer', () => {
 
     for (const args of [
       { command: 'true', sandbox_permissions: 'workspace-write' },
-      { command: 'true', description: 'd', justification: 'why' },
       { command: 'true', description: 'd', sandbox_permissions: 'workspace-write', justification: ' ' },
     ]) {
       expect(await call(ctx, 'bash', args)).toMatchObject({

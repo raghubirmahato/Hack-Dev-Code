@@ -140,9 +140,19 @@ function validatePwshArgs(args: PwshToolArgs, advertised: AdvertisedArgs): void 
 }
 /* jscpd:ignore-end */
 
-function pwshDescription(windowsSandbox: boolean): string {
-  const base = 'Execute a PowerShell command (`pwsh -Command`) and return its stdout/stderr. '
-    + 'Each call runs in a fresh pwsh process; pass `workdir` instead of using `cd`. Paths use native Windows form (`C:\\...`); read environment '
+/** Whether an executable is Windows PowerShell 5.1, which keeps its own name beside PowerShell 7's `pwsh`. */
+function isWindowsPowerShell(executable: string | undefined): boolean {
+  return executable !== undefined && /(?:^|[\\/])powershell(?:\.exe)?$/iu.test(executable)
+}
+
+function pwshDescription(windowsSandbox: boolean, executable: string | undefined): string {
+  const program = isWindowsPowerShell(executable)
+    ? 'Execute a command in Windows PowerShell 5.1 (`powershell -Command`) and return its stdout/stderr. '
+      + 'It has no `&&`, `||`, `??` or ternary operator: chain commands with `;` and `if ($?) { ... }`. '
+      + 'Pass `-Encoding utf8` to Get-Content and Set-Content. Each call runs in a fresh powershell process; '
+    : 'Execute a PowerShell command (`pwsh -Command`) and return its stdout/stderr. Each call runs in a fresh pwsh process; '
+  const base = program
+    + 'pass `workdir` instead of using `cd`. Paths use native Windows form (`C:\\...`); read environment '
     + 'variables with `$env:NAME`. '
     + 'Managed `$env:DSH_*` variables expose current harness environment facts. '
     + 'Long output is truncated to its tail; the full output is saved to a file whose path is reported when available. '
@@ -421,7 +431,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     /* jscpd:ignore-end */
     return defineTool({
       name: 'pwsh',
-      description: pwshDescription(escalationModes.length > 0),
+      description: pwshDescription(escalationModes.length > 0, ctx.shell.program?.executable),
       /* jscpd:ignore-start -- deliberate mirror of dsh-tool-bash's parameter surface (pwsh-tool-and-executor Agent Note). */
       parameters: {
         description: {
