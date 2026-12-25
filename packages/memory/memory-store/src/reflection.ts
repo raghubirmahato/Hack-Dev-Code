@@ -11,7 +11,7 @@ import { createUserMessage } from '@hackdevcode/dsh-llm'
 import { extractTextContent } from '@hackdevcode/dsh-llm/message'
 import type { Session, SessionEvent } from '@hackdevcode/dsh-session'
 import { answeredObject, askModel } from './ask.ts'
-import { cut, folderDomain, parseLesson, RECORDED, taskRecord, type TaskRecord } from './lessons.ts'
+import { cut, folderDomain, followed, parseLesson, RECORDED, taskRecord, type TaskRecord } from './lessons.ts'
 import { mayHoldPreference, parsePreferences, PREFERENCE_TAG } from './preferences.ts'
 import type { EpisodicMemory, ProceduralPlaybook, StoreEpisodeInput, UpsertPlaybookInput } from './types.ts'
 
@@ -25,6 +25,8 @@ export interface ReflectionStore {
   storeEpisode(input: StoreEpisodeInput): Promise<EpisodicMemory>
   /** Read one playbook. */
   getPlaybook(name: string): Promise<ProceduralPlaybook | undefined>
+  /** Record what a finished task that followed a playbook cost. */
+  recordPlaybookRun(name: string, calls: number, counts: boolean): Promise<void>
   /** Remove a playbook. */
   deletePlaybook(name: string): Promise<boolean>
   /** Forget a fact. */
@@ -126,6 +128,7 @@ export class Reflector {
       }
       return
     }
+    if (this.options.lessons && event.data.reason.kind === 'completed') this.measure(session, state.events)
     const task = this.options.lessons ? taskRecord(state.events, this.options.minCalls) : undefined
     if (task !== undefined) state.tasks.push(event.data.reason.kind === 'completed' ? task : { ...task, unfinished: true })
     state.done = 0
@@ -144,6 +147,22 @@ export class Reflector {
     }
   }
 
+  /** Count a finished task towards the playbooks it followed, with what it cost. */
+  private measure(session: Session, events: readonly SessionEvent[]): void {
+    // A lookup or an outcome that the agent recorded is no work of the task.
+    const work = events.filter(event => event.type !== 'tool/call' || !event.data.name.startsWith('memory_'))
+    const task = taskRecord(work, 1)
+    if (task === undefined) return
+    const recorded = events.some(event => event.type === 'tool/call' && event.data.name === 'memory_store' && event.data.arguments.includes('"outcome"'))
+    const folder = folderDomain(session.header.cwd ?? '')
+    this.queue(session, async () => {
+      const known = await this.store.listPlaybooks({ query: `${task.request} ${task.actions.join(' ')}`.slice(0, 3_000), limit: 40 })
+      for (const { name, domain, steps } of known) {
+        if ((domain === 'general' || domain === folder) && followed(steps, task.actions)) await this.store.recordPlaybookRun(name, task.calls, !recorded)
+      }
+    })
+  }
+
   /** Keep what a long task found out so far, while it goes on. */
   private noteDown(session: Session, state: Pending): void {
     const task = taskRecord(state.events, this.options.minCalls)
@@ -160,8 +179,12 @@ export class Reflector {
   }
 
   private start(session: Session, state: Pending): void {
+    this.queue(session, () => this.reflect(session, state))
+  }
+
+  private queue(session: Session, step: () => Promise<void>): void {
     // One after the other: a note from the middle of a task must not arrive after the look back at its end.
-    const work = (this.latest.get(session) ?? Promise.resolve()).then(() => this.reflect(session, state))
+    const work = (this.latest.get(session) ?? Promise.resolve()).then(step)
       .catch((error: unknown) => {
         // Memory is a bonus: without it, the next conversation just starts as this one did.
         if (!this.stop.signal.aborted) this.ctx.logger.warn('memory-store: nothing learned from session %s: %s', session.id, error)
@@ -214,7 +237,16 @@ export class Reflector {
     for (const item of tasks.length > 0 && Array.isArray(found) ? found.slice(0, MAX_TASKS) : []) {
       const lesson = parseLesson(item, folder)
       if (lesson === undefined) continue
-      if (await this.store.getPlaybook(lesson.name) === undefined) fresh.add(lesson.name)
+      const known = await this.store.getPlaybook(lesson.name)
+      // A lesson that was followed in fewer calls than this conversation needed is not replaced by what this one did,
+      // unless something it says failed here.
+      const cost = Math.min(...tasks.map(task => task.calls))
+      const trouble = tasks.some(task => task.actions.some(action => !action.endsWith('-> ok')))
+      if (known?.bestCalls !== undefined && known.bestCalls < cost && !trouble) {
+        kept.add(lesson.name)
+        continue
+      }
+      if (known === undefined) fresh.add(lesson.name)
       await this.store.upsertPlaybook(lesson)
       kept.add(lesson.name)
       this.ctx.logger.info('memory-store: learned "%s" from session %s', lesson.name, session.id)

@@ -30,6 +30,8 @@ export interface TaskRecord {
   readonly request: string
   readonly actions: readonly string[]
   readonly answer: string
+  /** How many tool calls the task took. */
+  readonly calls: number
   /** Set while the task still runs or when it was broken off. */
   readonly unfinished?: true
 }
@@ -122,7 +124,26 @@ export function taskRecord(events: readonly SessionEvent[], minCalls: number): T
     }
   }
   if (request.trim() === '' || actions.length < minCalls) return undefined
-  return { request: cut(request, 1500), actions: actions.slice(-MAX_ACTIONS), answer: cut(answer, 1200) }
+  return { request: cut(request, 1500), actions: actions.slice(-MAX_ACTIONS), answer: cut(answer, 1200), calls: actions.length }
+}
+
+/** A word of a playbook's steps that is copied rather than said: a path, switch, value, file name or key chord. */
+const EXACT = /[\p{L}\p{N}_$%~@.:/\\+-]*[_./\\+$%\d-][\p{L}\p{N}_$%~@.:/\\+-]*/gu
+/** Share of a playbook's exact words that a task must have used to count as having followed it. */
+const FOLLOWED_SHARE = 0.6
+
+/**
+ * Whether a task did what a playbook says, judged by the exact words of its steps (paths, switches, values, chords).
+ * @param steps - the playbook's steps.
+ * @param actions - the task's tool calls with their outcome.
+ * @returns true when it did; false when it did not or the steps hold no exact words to judge by.
+ */
+export function followed(steps: readonly string[], actions: readonly string[]): boolean {
+  const words = new Set(steps.filter(step => !step.startsWith('Avoid: ')).join(' ').match(EXACT)
+    ?.map(word => word.replace(/^[.:]+|[.:]+$/gu, '').toLowerCase()).filter(word => word.length >= 3))
+  if (words.size < 2) return false
+  const done = actions.join(' ').toLowerCase().replaceAll('\\\\', '\\')
+  return [...words].filter(word => done.includes(word)).length >= words.size * FOLLOWED_SHARE
 }
 
 /**

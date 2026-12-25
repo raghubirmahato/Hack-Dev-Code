@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS procedural_playbooks (
   steps_json TEXT NOT NULL,
   success_count INTEGER NOT NULL DEFAULT 0,
   failure_count INTEGER NOT NULL DEFAULT 0,
+  best_calls INTEGER,
   last_used_at INTEGER,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL

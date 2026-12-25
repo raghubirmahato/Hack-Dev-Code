@@ -38,7 +38,7 @@ export function mayHoldPreference(text: string): boolean {
 }
 
 /** The person as the one who does, wants or cannot do something, not somebody or something of theirs. */
-const ABOUT_THE_PERSON = new RegExp(String.raw`\b(?:the )?user (?:(?:always|never|usually|only|also|really|strongly|generally) )?`
+const ABOUT_THE_PERSON = new RegExp(String.raw`\b(?:the )?(?:user|person) (?:(?:always|never|usually|only|also|really|strongly|generally) )?`
   + String.raw`(?:prefers?|wants?|likes?|dislikes?|hates?|loves?|needs?|avoids?|expects?|asked|asks|cannot|can't|does(?: not|n't)|must|rounds?|writes?|reads?|`
   + String.raw`speaks?|uses?|lives?|works?|studies|eats?|drinks?|is (?!called)\w+|has (?:an?|no) \w+)\b`, 'iu')
 /** A fact worded as a rule: "Always save reports as text". */

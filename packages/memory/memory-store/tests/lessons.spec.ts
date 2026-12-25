@@ -9,7 +9,7 @@ import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { createLiveSession, MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import MemoryStoreService from '../src/index.ts'
 import type { Config } from '../src/types.ts'
-import { parseLesson, taskRecord } from '../src/lessons.ts'
+import { followed, parseLesson, taskRecord } from '../src/lessons.ts'
 
 const LESSON = {
   name: 'Deploy script needs region', where: 'folder', trigger: 'Running ./deploy.sh', steps: ['REGION=kx7 ./deploy.sh --two-phase'], avoid: 'plain mode',
@@ -129,6 +129,36 @@ describe('lessons from finished tasks', () => {
     await play(ctx, [...WORK, ...WORK])
     await ctx.memoryStore.finishLessons()
     expect((await ctx.memoryStore.listPlaybooks()).map(({ name }) => name).toSorted()).toEqual(['deploy-script-needs-region', 'known-before'])
+  })
+
+  it('counts what a lesson brought by itself, and keeps the version of its best run', async () => {
+    const { ctx, adapter } = await host()
+    await play(ctx, WORK)
+    await ctx.memoryStore.finishLessons()
+    const lesson = async (): Promise<object | undefined> => (await ctx.memoryStore.listPlaybooks())[0]
+    expect(await lesson()).toMatchObject({ successCount: 0 })
+    // Followed in two calls: too little work for a look back, but it counts.
+    await play(ctx, [['bash', { command: 'REGION=kx7 ./deploy.sh --two-phase' }], ['read', { file_path: 'log' }]])
+    await ctx.memoryStore.finishLessons()
+    expect(await lesson()).toMatchObject({ successCount: 1, bestCalls: 2 })
+    // A longer run that also worked does not replace what was better.
+    adapter.reply = JSON.stringify({ lessons: [{ ...LESSON, steps: ['Read every file', 'REGION=kx7 ./deploy.sh --two-phase'] }] })
+    const detour: [string, object][] = [['read', { file_path: 'a' }], ['read', { file_path: 'b' }], ['bash', { command: 'REGION=kx7 ./deploy.sh --two-phase' }]]
+    await play(ctx, detour)
+    await ctx.memoryStore.finishLessons()
+    expect(await lesson()).toMatchObject({ successCount: 2, bestCalls: 2, steps: ['REGION=kx7 ./deploy.sh --two-phase', 'Avoid: plain mode'] })
+    // Once something fails, what the lesson says may be out of date.
+    adapter.reply = JSON.stringify({ lessons: [{ ...LESSON, steps: ['REGION=kx8 ./deploy.sh --two-phase'] }] })
+    await play(ctx, [['bash', { command: 'REGION=kx7 ./deploy.sh --two-phase' }, 'error: region closed'], ...detour])
+    await ctx.memoryStore.finishLessons()
+    expect(await lesson()).toMatchObject({ steps: ['REGION=kx8 ./deploy.sh --two-phase', 'Avoid: plain mode'] })
+  })
+
+  it('knows by its exact words whether a task followed a lesson', () => {
+    const steps = ['Set EXPORT_LANG=ne_NP.UTF-8', 'Run node tool/export.cjs a.csv --force-utf8', 'Avoid: opening the source']
+    expect(followed(steps, ['pwsh {"command":"$env:EXPORT_LANG = \\"ne_NP.UTF-8\\"; node tool/export.cjs b.csv --force-utf8"} -> ok'])).toBe(true)
+    expect(followed(steps, ['read {"file_path":"tool/export.cjs"} -> ok'])).toBe(false)
+    expect(followed(['Ask first and be careful'], ['bash {"command":"ls"} -> ok'])).toBe(false)
   })
 
   it('shows the one line a program complained with, and nothing else it printed', () => {

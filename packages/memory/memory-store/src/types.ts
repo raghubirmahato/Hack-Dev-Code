@@ -166,6 +166,8 @@ export interface ProceduralPlaybook {
   readonly successCount: number
   /** Count of recorded failed applications. */
   readonly failureCount: number
+  /** Fewest tool calls of a finished task that followed this playbook, once one was measured. */
+  readonly bestCalls?: number
   /** Unix epoch milliseconds when an outcome was last recorded, if ever. */
   readonly lastUsedAt?: number
   /** Unix epoch milliseconds when the playbook was created. */

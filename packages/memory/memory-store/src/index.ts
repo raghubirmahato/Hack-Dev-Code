@@ -193,7 +193,8 @@ this one learned:
 - Before a complex task, or one that looks like earlier work, call \`memory_recall\` with its key terms.
 - After you solve something non-obvious (a failure you had to diagnose, a workaround, a working procedure), store a
   playbook: a precise trigger, the steps that worked, and the pitfalls to avoid.
-- After applying a playbook, record its outcome (success or failure), so lessons that stop working are retired.
+- When a playbook works, that is counted for you. When following one fails, record it with \`memory_store\` kind
+  \`outcome\`, so lessons that stop working are retired.
 - Store durable facts the person tells you about themselves, their projects and their preferences, never secrets.
   A message that only tells you something asks for no work: store it if it lasts, answer in a sentence, and do not
   search the computer about it.
@@ -259,7 +260,7 @@ function rowToEpisode(row: SqlRow): EpisodicMemory {
 }
 
 function rowToPlaybook(row: SqlRow): ProceduralPlaybook {
-  const lastUsedAt = sqlNullableNumber(row, 'last_used_at')
+  const lastUsedAt = sqlNullableNumber(row, 'last_used_at'), bestCalls = sqlNullableNumber(row, 'best_calls')
   return {
     id: sqlString(row, 'id'),
     name: sqlString(row, 'name'),
@@ -268,6 +269,7 @@ function rowToPlaybook(row: SqlRow): ProceduralPlaybook {
     steps: parseJsonStringArray(sqlString(row, 'steps_json')),
     successCount: sqlNumber(row, 'success_count'),
     failureCount: sqlNumber(row, 'failure_count'),
+    ...bestCalls === undefined ? {} : { bestCalls },
     ...lastUsedAt === undefined ? {} : { lastUsedAt },
     createdAt: sqlNumber(row, 'created_at'),
     updatedAt: sqlNumber(row, 'updated_at'),
@@ -556,6 +558,10 @@ export class MemoryStoreService extends Service {
         // What is deleted is overwritten, in the table and in its search index.
         db.exec('PRAGMA secure_delete = ON;')
         db.exec(MEMORY_SCHEMA_SQL)
+        // Databases from before runs were measured.
+        if (!db.prepare('PRAGMA table_info(procedural_playbooks)').all().some(column => column['name'] === 'best_calls')) {
+          db.exec('ALTER TABLE procedural_playbooks ADD COLUMN best_calls INTEGER;')
+        }
         db.exec("INSERT INTO episodic_memories_fts(episodic_memories_fts, rank) VALUES('secure-delete', 1);")
         if (epoch !== this.openEpoch) {
           db.close()
@@ -1113,6 +1119,18 @@ export class MemoryStoreService extends Service {
       }
       return rowToPlaybook(row)
     })
+  }
+
+  /**
+   * Record what a finished task that followed a playbook cost, so later versions of it can be measured against its best.
+   * @param name - playbook identifier.
+   * @param calls - tool calls the task took.
+   * @param counts - whether this also counts as a success; false when the agent recorded the outcome itself.
+   */
+  async recordPlaybookRun(name: string, calls: number, counts: boolean): Promise<void> {
+    await this.runDb('recordPlaybookRun', db => db.prepare(
+      'UPDATE procedural_playbooks SET best_calls = MIN(COALESCE(best_calls, ?), ?), success_count = success_count + ?, last_used_at = ? WHERE name = ?',
+    ).run(calls, calls, counts ? 1 : 0, Date.now(), name))
   }
 
   /**
