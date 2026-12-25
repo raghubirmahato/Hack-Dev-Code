@@ -10,7 +10,7 @@ import { MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import { ToolCallId } from '@hackdevcode/dsh-llm'
 import {
   findOcrLine, formatOcr, launchScript, ocrScript, psQuote, parseOcrLines, parseTesseractTsv, registerDisplayTools, selectWindow,
-  waitForText,
+  waitForText, whatChanged,
 } from '../src/displays.ts'
 import type { DisplayBackend, ElementPatternAction, OcrLine, WindowInfo } from '../src/displays.ts'
 import { opCommand, opScript } from '../src/elevated.ts'
@@ -492,6 +492,23 @@ describe('launching apps and moving windows', () => {
     const op = { op: 'place', handle: 42, x: -10, y: 20, width: 800, height: 600 } as const
     expect(opScript(op)).toBe('[HackDev.Desk]::Place([IntPtr]42, -10, 20, 800, 600)')
     expect(opCommand(op)).toBe('place 42 -10 20 800 600')
+  })
+})
+
+describe('what changed in a window', () => {
+  const window = (paid: string, extra: string[] = []): string => [
+    ...Array.from({ length: 14 }, (_, at) => `[${String(at + 1)}] Button "Key ${String(at)}" @(10,${String(at)})`), `[15] CheckBox "Paid" (${paid})`, ...extra,
+  ].join('\n')
+
+  it('names only the new and changed lines and those that are gone', () => {
+    const changed = whatChanged(window('unchecked', ['[16] Text "Not saved"', '[17] Text "Tip"']), window('checked', ['[16] Text "Saved"']))
+    expect(changed).toBe('Changed since the last look (the other 14 lines are as before, with the same numbers):\n'
+      + '[15] CheckBox "Paid" (checked)\n[16] Text "Saved"\nNo longer there:\n[17] Text "Tip"')
+  })
+
+  it('leaves a small or mostly new window whole', () => {
+    expect(whatChanged('[1] Edit "a"', '[1] Edit "b"')).toBeUndefined()
+    expect(whatChanged(window('checked'), window('checked').replaceAll('Button', 'Link'))).toBeUndefined()
   })
 })
 

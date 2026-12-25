@@ -3433,11 +3433,14 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       description: 'After the action, also return what the window in front now shows (its numbered controls and text), so the result is checked in this call instead of a second one.',
     },
   } as const
-  /** What each window showed when a task last read it, so a later look can tell whether an action did anything. */
+  /** What each window showed when it was last read, for whatever reason. */
   const lastShown = new Map<number, string>()
+  /** What each task was last shown of each window, so its next look can tell what an action did. */
+  const seen = new Map<string, string>()
   /** The numbered controls and text of a window, cut to a size that fits a result. */
-  const showWindow = async (window: WindowInfo, signal: AbortSignal): Promise<string> => {
+  const showWindow = async (window: WindowInfo, signal: AbortSignal, owner: string | undefined): Promise<string> => {
     const text = await windowText(window, signal)
+    if (owner !== undefined) seen.set(`${owner} ${String(window.handle)}`, `${window.title}\n${cutShown(text)}`)
     return `${describeWindow(window)}\n${text.length > 0 ? cutShown(text) : '(no readable text; capture it with desktop_screenshot)'}`
   }
   /**
@@ -3445,9 +3448,10 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
    * call. A dialog takes longer to open than a letter to appear, so while the window in front still shows what it did
    * at the last look, this looks again for a moment. A window that cannot be read does not fail the action that
    * already happened.
+   * @param owner - the task it is for, whose last look this one is compared with; without one everything is shown.
    * @param opens - the action often opens a dialog, so one is waited for even when the window in front changed too.
    */
-  const observe = async (wanted: boolean | undefined, signal: AbortSignal, opens = false): Promise<string> => {
+  const observe = async (wanted: boolean | undefined, signal: AbortSignal, owner: string | undefined, opens = false): Promise<string> => {
     if (wanted !== true) return ''
     const first = opens ? await chosenWindow().then(window => window.handle, () => undefined) : undefined
     const deadline = Date.now() + OBSERVE_CHANGE_MS
@@ -3459,14 +3463,16 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       }
       for (;;) {
         const window = await chosenWindow()
-        const before = lastShown.get(window.handle)
-        const shown = await showWindow(window, signal)
+        const before = owner === undefined ? undefined : seen.get(`${owner} ${String(window.handle)}`)
+        const shown = await showWindow(window, signal, owner)
         const same = before !== undefined && before === `${window.title}\n${shown.slice(shown.indexOf('\n') + 1)}`
         if (same && Date.now() < deadline) {
           await pause(OBSERVE_SETTLE_MS, signal)
           continue
         }
-        return `\nNow in front: ${shown}${same ? '\n(Nothing in it has changed since the last look.)' : ''}`
+        if (same) return `\nNow in front: ${describeWindow(window)}\n(Nothing in it has changed since the last look.)`
+        const news = before === undefined ? undefined : whatChanged(before.slice(before.indexOf('\n') + 1), shown.slice(shown.indexOf('\n') + 1))
+        return `\nNow in front: ${news === undefined ? shown : `${describeWindow(window)}\n${news}`}`
       }
     } catch (error) {
       signal.throwIfAborted()
@@ -3737,7 +3743,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
               throw new CuaDriverError(
                 `${done}, but ${describeExpectation(expectation)} did not show via ${fallback.primaryLabel} `
                 + `(${misses.join('; ')}); could not switch to ${fallback.alternateLabel}: ${reason}. `
-                + `Check the window before repeating it.${hint === undefined ? '' : ` ${hint}`}${await observe(true, signal)}`,
+                + `Check the window before repeating it.${hint === undefined ? '' : ` ${hint}`}${await observe(true, signal, undefined)}`,
                 'CUA_DRIVER_TIMEOUT',
                 { cause: fallbackError },
               )
@@ -3752,7 +3758,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
               throw new CuaDriverError(
                 `${altDone}, but ${describeExpectation(expectation)} did not show after trying both `
                 + `${fallback.primaryLabel} (${misses.join('; ')}) and ${fallback.alternateLabel} (${altMissText}). `
-                + `Both actions were sent; check the window before repeating it.${hint === undefined ? '' : ` ${hint}`}${await observe(true, signal)}`,
+                + `Both actions were sent; check the window before repeating it.${hint === undefined ? '' : ` ${hint}`}${await observe(true, signal, undefined)}`,
                 'CUA_DRIVER_TIMEOUT',
                 { cause: altMiss },
               )
@@ -3761,7 +3767,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
           const hint = await backend.inputHint?.().catch(() => undefined)
           throw new CuaDriverError(
             `${done}, but ${describeExpectation(expectation)} did not show (${misses.join('; ')}). `
-            + `The action was sent; check the window before repeating it.${hint === undefined ? '' : ` ${hint}`}${await observe(true, signal)}`,
+            + `The action was sent; check the window before repeating it.${hint === undefined ? '' : ` ${hint}`}${await observe(true, signal, undefined)}`,
             'CUA_DRIVER_TIMEOUT',
             { cause: miss },
           )
@@ -3928,9 +3934,9 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     return `Moved; now ${describeWindow(now)}.${kept}${placed}`
   }
   /** What a window that just opened shows, for the result of opening it; nothing when it cannot be read. */
-  const contents = async (window: WindowInfo, signal: AbortSignal): Promise<string> => {
+  const contents = async (window: WindowInfo, signal: AbortSignal, owner: string): Promise<string> => {
     try {
-      const shown = (await showWindow(window, signal)).replace(LONG_VALUE, (_all, start: string, rest: string) => `${start}… (${String(rest.length)} more characters; read the window for them)"`)
+      const shown = (await showWindow(window, signal, owner)).replace(LONG_VALUE, (_all, start: string, rest: string) => `${start}… (${String(rest.length)} more characters; read the window for them)"`)
       return `\nIt shows:${shown.slice(shown.indexOf('\n'))}`
     } catch (error) {
       signal.throwIfAborted()
@@ -4295,7 +4301,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         await backend.pointer(x, y, pressed, count, held, execution.signal)
         return `${how} (${String(x)}, ${String(y)}) on display ${describe(on)}`
       })
-      return { done: `${done}${pressed === 'none' ? '' : await observe(args.then_read, execution.signal)}` }
+      return { done: `${done}${pressed === 'none' ? '' : await observe(args.then_read, execution.signal, ownerOf(execution))}` }
     },
   })), options)
 
@@ -4412,7 +4418,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         await backend.keys(Array.from({ length: repeat }, () => chords).flat(), execution.signal)
         return `Pressed ${args.keys}${repeat > 1 ? ` x${String(repeat)}` : ''} into ${receiver}`
       })
-      return { done: `${done}${await observe(args.then_read, execution.signal, OPENING_KEYS.test(args.keys))}` }
+      return { done: `${done}${await observe(args.then_read, execution.signal, ownerOf(execution), OPENING_KEYS.test(args.keys))}` }
     },
   })), options)
 
@@ -4443,7 +4449,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         await backend.type(args.text, paste, execution.signal)
         return `${paste ? 'Pasted' : 'Typed'} ${String(args.text.length)} characters into ${receiver}`
       })
-      return { done: `${done}${await observe(args.then_read, execution.signal)}` }
+      return { done: `${done}${await observe(args.then_read, execution.signal, ownerOf(execution))}` }
     },
   })), options)
 
@@ -4495,6 +4501,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
           : selectWindow(windows, args.handle, args.title)
         watchedBy.delete(ownerOf(execution))
         const text = await windowText(window, execution.signal)
+        seen.set(`${ownerOf(execution)} ${String(window.handle)}`, `${window.title}\n${cutShown(text)}`)
         return { done: `Text of ${describeWindow(window)}:\n${text.length > 0 ? text : '(no readable text; capture it with desktop_screenshot)'}` }
       }
       if (args.action === 'move') {
@@ -4537,7 +4544,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       if (args.app !== undefined && args.app.trim().length > 0) {
         let main: WindowInfo | undefined
         const started = await launchApp(args.app, execution.signal, (window) => { main = window })
-        return { done: `${started}${main === undefined ? '' : await contents(main, execution.signal)}` }
+        return { done: `${started}${main === undefined ? '' : await contents(main, execution.signal, ownerOf(execution))}` }
       }
       const raw = (args.target ?? '').trim()
       if (raw.length === 0) {
@@ -4557,7 +4564,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         const changed = (await backend.windows()).filter(window => window.foreground && before.get(window.handle) !== window.title)[0]
         if (changed === undefined) continue
         await pause(OBSERVE_SETTLE_MS, execution.signal)
-        return { done: `Opened ${opened} in ${describeWindow(changed)}${await contents(changed, execution.signal)}` }
+        return { done: `Opened ${opened} in ${describeWindow(changed)}${await contents(changed, execution.signal, ownerOf(execution))}` }
       }
       return { done: `Opened ${opened}. No window has come to the front for it yet; find it with desktop_window list.` }
     },
@@ -4595,7 +4602,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       const expectation = checkedExpectation(args.expect, elementRepeatable(args.action))
       const owner = ownerOf(execution)
       const done = await verifiedElement(args, expectation, execution.signal, owner)
-      return { done: `${done}${await observe(args.then_read, execution.signal)}` }
+      return { done: `${done}${await observe(args.then_read, execution.signal, ownerOf(execution))}` }
     },
   })), options)
 
@@ -4625,7 +4632,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     async execute(args: FillArgs, execution) {
       if (args.fields.length === 0) throw new CuaDriverError('fields is empty', 'CUA_DRIVER_INVALID_ARGUMENT')
       const { done, submitted } = await exclusive(execution.signal, () => fillForm(args, execution.signal, ownerOf(execution)))
-      return { done: `${done}${submitted ? await observe(true, execution.signal, true) : ''}` }
+      return { done: `${done}${submitted ? await observe(true, execution.signal, ownerOf(execution), true) : ''}` }
     },
   })), options)
 
@@ -5232,7 +5239,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         } else {
           result = await runStep(step, execution.signal, owner)
         }
-        done.push(`${String(index + 1)}. ${result}${await observe(step.then_read, execution.signal)}`)
+        done.push(`${String(index + 1)}. ${result}${await observe(step.then_read, execution.signal, ownerOf(execution))}`)
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error)
         // A cancelled call stops the sequence even on an optional step.
@@ -5635,6 +5642,29 @@ const MENU_SETTLE_MS = 350
 
 /** How long a list gets to open or close. */
 const OPTION_SETTLE_MS = 250
+
+/**
+ * What is different in a window since the last look, when most of it is as it was, numbers included.
+ * @param before - the numbered controls at the last look.
+ * @param after - those of now.
+ * @returns the new and changed lines with a note on the rest, or undefined when the whole says it better.
+ */
+export function whatChanged(before: string, after: string): string | undefined {
+  const old = before.split('\n'), now = after.split('\n')
+  const known = new Set(old), kept = new Set(now)
+  const fresh = now.filter(line => !known.has(line))
+  if (now.length < 12 || fresh.length > now.length / 3) return undefined
+  const numberOf = (line: string): string | undefined => /^\s*\[(\d+)\]/u.exec(line)?.[1]
+  const renewed = new Set(fresh.map(numberOf))
+  // A line whose number shows again is a change; only one that is gone altogether needs saying.
+  const gone = old.filter(line => !kept.has(line) && !renewed.has(numberOf(line)))
+  if (gone.length > 12) return undefined
+  return [
+    `Changed since the last look (the other ${String(now.length - fresh.length)} lines are as before, with the same numbers):`,
+    ...fresh,
+    ...gone.length === 0 ? [] : ['No longer there:', ...gone],
+  ].join('\n')
+}
 
 /** Whether an action is over and may have changed the screen. */
 function changesTheScreen(args: unknown): boolean {
