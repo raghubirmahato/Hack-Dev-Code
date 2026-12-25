@@ -628,6 +628,10 @@ describe('source-session sandbox', () => {
       ['read_image', { file_path: 2 }],
       ['glob', { pattern: 'x', path: '' }],
       ['grep', { pattern: 'x', path: 2 }],
+      // A file pattern with a folder of its own would leave the granted root, whatever the path says.
+      ...['C:/Users/owner/.ssh/*', 'c:\\\\keys\\\\*', '/etc/*', '~/**/*.pem', './~/.ssh/*', './C:/keys/*'].flatMap((glob): [string, unknown][] => [
+        ['glob', { pattern: glob }], ['grep', { pattern: 'x', include: glob, path: 'src' }],
+      ]),
       ['present', { files: [{ description: 'no path' }] }],
       ['present', { files: 'not a list' }],
     ]

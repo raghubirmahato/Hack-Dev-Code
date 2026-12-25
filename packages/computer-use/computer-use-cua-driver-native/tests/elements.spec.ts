@@ -704,6 +704,28 @@ describe('desktop_fill', () => {
     expect((await press()).isError).toBe(false)
   })
 
+  it('keeps the number of a control it found in a browser, where a read would number the window anew', async () => {
+    const { backend, actions } = fakeDesktop()
+    let numbered = ['Window "Shop - Google Chrome"']
+    const places: Record<string, { x: number; y: number }> = { 'Window "Shop - Google Chrome"': { x: 400, y: 300 }, 'Button "Submit"': { x: 700, y: 560 } }
+    backend.windows = async () => [{
+      handle: 9, pid: 9, process: 'chrome', title: 'Shop - Google Chrome', x: 0, y: 0, width: 800, height: 600, minimized: false, foreground: true,
+    }]
+    backend.findElements = async () => {
+      numbered = ['Button "Submit"']
+      return '=[1] Button "Submit" @(700,560)'
+    }
+    backend.readText = async () => {
+      numbered = ['Window "Shop - Google Chrome"', 'Button "Submit"']
+      return '[1] Window "Shop - Google Chrome" @(400,300)\n[2] Button "Submit" @(700,560)'
+    }
+    backend.elementLine = async (_handle, index) => numbered[index - 1] ?? ''
+    backend.elementPoint = async (_handle, index) => places[numbered[index - 1] ?? ''] ?? { x: 0, y: 0 }
+    await mount(backend)
+    expect((await call('desktop_element', { action: 'click', name: 'Submit' })).text).toContain('(700, 560)')
+    expect(actions.filter(action => action.startsWith('pointer'))).toEqual([expect.stringContaining('700,560')])
+  })
+
   it('never presses a control whose right-click showed nothing', async () => {
     const { backend, actions } = fakeDesktop({ find: '[8] Button "Delete all" @(700,560)' })
     await mount(backend)
@@ -731,6 +753,9 @@ describe('desktop_fill', () => {
     const missing = await call('desktop_sequence', { steps: [{ action: 'scroll', x: 300, y: 250, direction: 'down', until: 'Zone 99' }] })
     expect(missing.isError).toBe(true)
     expect(missing.text).toContain('at its end now')
+    // "Zone 1" is not "Zone 19", which comes into view first on the way up.
+    top = 12
+    expect((await call('desktop_scroll', { x: 300, y: 250, direction: 'up', until: 'Zone 1' })).text).toContain('ListItem \\"Zone 1\\"')
   }, 30_000)
 
   it('jumps to an entry whose distance the list tells, back as well when it went too far', async () => {
@@ -810,6 +835,22 @@ describe('desktop_fill', () => {
     await mount(backend)
     expect((await call('desktop_element', { action: 'set_value', name: 'Volume', value: '50' })).text).toContain('50% volume')
     expect(actions.filter(action => /^(?:right|up)/u.test(action))).toEqual(['up', 'up up up'])
+  })
+
+  it('leaves a slider at the step nearest to a value between two', async () => {
+    const { backend, actions } = fakeDesktop({ find: '[8] Slider "Size" = "30" @(300,560)' })
+    let size = 30
+    backend.readText = async () => `[8] Slider "Size" = "${String(size)}" @(300,560)`
+    backend.elementAction = async () => `Slider "Size" = "${String(size)}"`
+    backend.keys = async (chords) => {
+      for (const chord of chords) size += chord.names[0] === 'up' ? 10 : chord.names[0] === 'down' ? -10 : 0
+      actions.push(...chords.map(chord => chord.names.join('+')))
+    }
+    await mount(backend)
+    expect((await call('desktop_element', { action: 'set_value', name: 'Size', value: '33' })).text).toContain('= \\"30\\"')
+    expect(size).toBe(30)
+    await call('desktop_element', { action: 'set_value', name: 'Size', value: '38' })
+    expect(size).toBe(40)
   })
 
   it('takes a click on a name as a click on that control', async () => {

@@ -94,10 +94,10 @@ function isTransientError(error: unknown): boolean {
 }
 
 /**
- * Extract a positive provider reset delay when `error` is a rate-limit or quota
- * exhaustion failure carrying a reset hint; otherwise `undefined`.
+ * Extract a positive provider reset delay when `error` is a rate-limit, quota or
+ * outage failure carrying a reset hint; otherwise `undefined`.
  */
-function quotaResetDelayMs(error: unknown): number | undefined {
+function resetHintMs(error: unknown): number | undefined {
   if (!(error instanceof LlmError)) return undefined
   if (isFailoverFailure(error.failure) === undefined) return undefined
   const delay = error.failure.providerRetryAfterMs
@@ -410,13 +410,15 @@ export function apply(ctx: Context, config: Config = {}): void {
     ctx.on('agent/error', ({ agent, error }) => {
       const state = stateFor(agent)
       state.erroredTurn = true
-      const resetDelayMs = quotaResetDelayMs(error)
-      if (resetDelayMs !== undefined && !state.stopping && drivable(currentGoal(state))) {
+      const resetDelayMs = resetHintMs(error)
+      // Only a quota is known to be back at that time: a server that is down asks for seconds again and again.
+      const quota = error instanceof LlmError && isFailoverFailure(error.failure) === 'quota'
+      if (quota && resetDelayMs !== undefined && !state.stopping && drivable(currentGoal(state))) {
         state.attempt = undefined
         // The provider answers and names its time, so this is no outage of unknown length.
         resetOutage(state)
         ctx.logger.warn(
-          `goal-round-driver: agent "${agent.id}" hit quota/rate-limit with reset in ${resetDelayMs}ms; `
+          `goal-round-driver: agent "${agent.id}" hit its quota with reset in ${resetDelayMs}ms; `
           + 'keeping goal armed until reset',
         )
         scheduleQuotaSleep(state, Date.now() + resetDelayMs)
@@ -434,7 +436,8 @@ export function apply(ctx: Context, config: Config = {}): void {
           scheduleQuotaSleep(state, now)
           return
         }
-        const waitMs = Math.min(TRANSIENT_RETRY_MAX_MS, TRANSIENT_RETRY_INITIAL_MS * 2 ** state.transientFailures)
+        const growing = Math.min(TRANSIENT_RETRY_MAX_MS, TRANSIENT_RETRY_INITIAL_MS * 2 ** state.transientFailures)
+        const waitMs = Math.max(resetDelayMs ?? 0, growing)
         state.transientFailures += 1
         state.attempt = undefined
         ctx.logger.warn(

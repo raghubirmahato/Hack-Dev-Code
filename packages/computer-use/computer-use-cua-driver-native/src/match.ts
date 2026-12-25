@@ -87,8 +87,13 @@ function numbersOf(text: string): string {
   return (text.match(/\p{Nd}+/gu) ?? []).join(' ')
 }
 
-/** Whether a label holds the query without cutting through a number: "Part 40" is not in "Part 400". */
-function holdsWhole(label: string, query: string): boolean {
+/**
+ * Whether a label holds the query without cutting through a number: "Part 40" is not in "Part 400".
+ * @param label - the text to look in.
+ * @param query - the text to look for, in the same case.
+ * @returns whether it is there; an empty query never is.
+ */
+export function holdsWhole(label: string, query: string): boolean {
   const digit = /\p{Nd}/u
   for (let at = label.indexOf(query); query !== '' && at >= 0; at = label.indexOf(query, at + 1)) {
     const cutsStart = digit.test(query[0] ?? '') && digit.test(label[at - 1] ?? '')
@@ -202,7 +207,7 @@ function scoreCandidate(
   } else if (candidate.value !== undefined) {
     const cleanValue = cleanLabel(candidate.value)
     const plainValue = plainLabel(candidate.value)
-    if (cleanValue.includes(cleanQuery) || (plainQuery.length > 0 && plainValue.includes(plainQuery))) {
+    if (holdsWhole(cleanValue, cleanQuery) || holdsWhole(plainValue, plainQuery)) {
       // The cell that says exactly this, not the row around it that also holds the words.
       base = cleanValue === cleanQuery ? 46 : 42
       kind = 'contains'

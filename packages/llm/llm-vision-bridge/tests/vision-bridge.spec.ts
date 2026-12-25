@@ -185,6 +185,35 @@ describe('VisionDescriber', () => {
     expect(await describer.describe(image('a'), textOnly)).toBe('An orange cat with the word MEOW.')
   })
 
+  it('asks again after a slow route failed in the background, or never finished', async () => {
+    vi.useFakeTimers()
+    const slow = slowLlm({ 'slow/vl': [90_000, ''] })
+    const describer = new VisionDescriber(slow.llm, config())
+    const first = describer.describe(image('a'), textOnly)
+    await vi.advanceTimersByTimeAsync(20_500)
+    expect(await first).toBe(PICTURE_LATE)
+    await vi.advanceTimersByTimeAsync(75_000)
+    const second = describer.describe(image('a'), textOnly)
+    await vi.advanceTimersByTimeAsync(20_500)
+    await second
+    expect(slow.calls).toHaveLength(2)
+
+    const stuck = slowLlm({ 'stuck/vl': [900_000, 'Never.'] }), other = new VisionDescriber(stuck.llm, config())
+    const seen = other.describe(image('b'), textOnly)
+    await vi.advanceTimersByTimeAsync(20_500)
+    expect(await seen).toBe(PICTURE_LATE)
+    // While it still works on it, nobody asks a second time.
+    expect(await other.describe(image('b'), textOnly)).toBe(PICTURE_LATE)
+    expect(stuck.calls).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(185_000)
+    const again = other.describe(image('b'), textOnly)
+    await vi.advanceTimersByTimeAsync(20_500)
+    await again
+    expect(stuck.calls).toHaveLength(2)
+    other.close()
+    describer.close()
+  })
+
   it('uses what a slow route has written when the wait ends', async () => {
     vi.useFakeTimers()
     const start = 'A digital illustration of an orange cat, centred on a beige background, facing the viewer. '

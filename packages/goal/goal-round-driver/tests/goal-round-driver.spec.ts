@@ -281,6 +281,15 @@ describe('same-session goal driving', () => {
       expect(adapter.requests).toHaveLength(11)
     }, 60_000)
 
+    it('waits longer and longer although the provider asks for a few seconds each time', async () => {
+      const began = Date.now()
+      const hinted = Array.from({ length: 8 }, () => new LlmError('overloaded', 'SERVER', { status: 503, providerRetryAfterMs: 5_000 }))
+      const { goal, until } = await start([...hinted, textResponse('done')], 9)
+      await until(() => goal()?.phase === 'blocked')
+      expect(goal()).toMatchObject({ roundsStarted: 9, blockedReason: { code: 'round-limit' } })
+      expect(Date.now() - began).toBeGreaterThan(90 * 60_000)
+    }, 60_000)
+
     it('blocks with the reason after about a day, and starts afresh on resume', async () => {
       const began = Date.now()
       const { ctx, agent, adapter, goal, until } = await start(limited(120), 256)

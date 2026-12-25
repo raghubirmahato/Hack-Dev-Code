@@ -112,11 +112,15 @@ function filePathCall(args: Record<string, unknown>): SharedToolCall | undefined
 }
 
 /**
- * Read a search call whose optional `path` argument selects its root.
+ * Read a search call whose optional `path` argument selects its root. A file pattern that names a folder of its own
+ * (absolute or below the home folder) would search there whatever `path` says, so such a call is refused.
  * @param args - Parsed call arguments.
+ * @param globArgument - The argument that holds the file pattern.
  * @returns The call, with no declared path when it searches the workspace default.
  */
-function searchPathCall(args: Record<string, unknown>): SharedToolCall | undefined {
+function searchPathCall(args: Record<string, unknown>, globArgument: 'pattern' | 'include'): SharedToolCall | undefined {
+  const glob = args[globArgument]
+  if (typeof glob === 'string' && /^(?:~(?:\/|$)|\/|[A-Za-z]:)/u.test(glob.trim().replaceAll('\\', '/').replace(/^(?:\.\/+)+/u, ''))) return undefined
   const path = args.path
   if (path === undefined) return { paths: [], rewrite: canonical => ({ ...args, path: canonical[0] }) }
   if (typeof path !== 'string' || path === '') return undefined
@@ -162,8 +166,8 @@ function noFileCall(args: Record<string, unknown>): SharedToolCall {
 export const SHARED_TOOL_PROFILES: readonly SharedToolProfile[] = [
   { name: 'read', tier: 'view', noFileEffect: false, defaultsToWorkspace: false, call: filePathCall },
   { name: 'read_image', tier: 'view', noFileEffect: false, defaultsToWorkspace: false, call: filePathCall },
-  { name: 'glob', tier: 'view', noFileEffect: false, defaultsToWorkspace: true, call: searchPathCall },
-  { name: 'grep', tier: 'view', noFileEffect: false, defaultsToWorkspace: true, call: searchPathCall },
+  { name: 'glob', tier: 'view', noFileEffect: false, defaultsToWorkspace: true, call: args => searchPathCall(args, 'pattern') },
+  { name: 'grep', tier: 'view', noFileEffect: false, defaultsToWorkspace: true, call: args => searchPathCall(args, 'include') },
   { name: 'present', tier: 'view', noFileEffect: false, defaultsToWorkspace: false, call: presentedFilesCall },
   { name: 'todo_write', tier: 'view', noFileEffect: true, defaultsToWorkspace: false, call: noFileCall },
   { name: 'skill', tier: 'view', noFileEffect: true, defaultsToWorkspace: false, call: noFileCall },

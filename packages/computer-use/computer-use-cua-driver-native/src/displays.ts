@@ -20,7 +20,7 @@ import type { ToolDefinition, ToolExecution } from '@hackdevcode/dsh-tools'
 import { dateOrder, findField, formFields, isChosen, isoDate, isOn, shows, tellsDateOrder, wantsOn, type FormField } from './fill.ts'
 import { parseKeys } from './keys.ts'
 import type { Chord } from './keys.ts'
-import { formatMatchNote, parseControlLines, rankControlMatches, selectControlMatch } from './match.ts'
+import { holdsWhole, formatMatchNote, parseControlLines, rankControlMatches, selectControlMatch } from './match.ts'
 import { desktopApps, matchApps } from './desktop-apps.ts'
 import { menuArea, nameItems, unnamedItems, type NamedItem } from './menu-names.ts'
 import type { ScoredControlMatch } from './match.ts'
@@ -175,6 +175,11 @@ export interface DisplayBackend {
   findElements?(handle: number, query: ElementQuery): Promise<string>
   /** Operate a numbered element; returns its line afterwards, or `CLICK x y` / `TYPE x y` when real input is needed. */
   elementAction?(handle: number, index: number, action: ElementPatternAction, value?: string): Promise<string>
+  /**
+   * One numbered control as it is now, as `Button "Save" @(x,y)`, for a platform where another read of the window gives
+   * its controls new numbers.
+   */
+  elementLine?(handle: number, index: number): Promise<string>
   /**
    * `count` characters of a numbered element's text from character `from` on, with up to `margin` characters around
    * them; a password field is refused.
@@ -1037,6 +1042,11 @@ public static class Uia {
       throw new Exception("element [" + index + "] is unknown for this window; read the window or find the element first");
     return numbered[index];
   }
+  /** The line of a numbered control as it is now. A read would number the window anew, this does not. */
+  public static string Line(long handle, int index) {
+    bool useful;
+    return Describe(Fresh(Element(handle, index)), out useful);
+  }
   /**
    * Characters start to end of the text of a numbered control, a line each: the control's own line, the length of its
    * whole text (-1 when that is longer than was looked at) and the part as base64 of UTF-16, which keeps line ends.
@@ -1693,6 +1703,9 @@ export function windowsBackend(run?: ScriptRunner, options: WindowsBackendOption
     },
     async elementAction(handle, index, action, value) {
       return ps(`${UIA_CHECK}[HackDev.Uia]::Act(${int(handle)}, ${int(index)}, '${action}', ${psQuote(value ?? '')})`, 15_000)
+    },
+    async elementLine(handle, index) {
+      return (await ps(`${UIA_CHECK}[HackDev.Uia]::Line(${int(handle)}, ${int(index)})`, 15_000)).trim()
     },
     async elementText(handle, index, from, count, margin) {
       const start = Math.max(0, from - margin)
@@ -4342,10 +4355,18 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     ownTabs.set(owner, own)
   }
   /** The same for the close button of a tab, when a control is pressed by its name or number. */
+  /** A numbered control as it is now, with its number; undefined when it is gone. Its number stays the same. */
+  const controlLine = async (handle: number, index: number): Promise<string | undefined> => {
+    if (backend.elementLine !== undefined) {
+      const line = await backend.elementLine(handle, index).catch(() => '')
+      return line === '' ? undefined : `[${String(index)}] ${line}`
+    }
+    const text = await backend.readText(handle).catch(() => '')
+    return text.split('\n').find(one => one.trimStart().startsWith(`[${String(index)}] `))?.trim()
+  }
   const spareTabButton = async (window: WindowInfo, index: number, owner: string): Promise<void> => {
     if (!BROWSERS.test(window.process)) return
-    const line = (await backend.readText(window.handle).catch(() => '')).split('\n').find(one => one.trimStart().startsWith(`[${String(index)}] `))
-    const name = parseControlLines([line ?? ''])[0]?.name ?? ''
+    const name = parseControlLines([await controlLine(window.handle, index) ?? ''])[0]?.name ?? ''
     if (!/^close(?: the)?(?: current)? tab\b/iu.test(name.trim())) return
     const own = ownTabs.get(owner) ?? 0
     const asked = `button ${name}`
@@ -5391,7 +5412,8 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         return place === null ? [] : [[row.index, { label: `${row.role}\0${row.name}`, x: Number(place[1]), y: Number(place[2]) }] as const]
       }),
     )
-    const label = (await labelled()).get(index)?.label
+    const [own] = parseControlLines([await controlLine(window.handle, index) ?? ''])
+    const label = own === undefined ? undefined : `${own.role}\0${own.name}`
     // An open menu is a window of its own on Windows, and nothing in it is reached by scrolling the window below.
     if (label?.startsWith('MenuItem\0') === true) return at
     let point = at, stuck = 0
@@ -5681,12 +5703,11 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     if (Number.isNaN(wanted) || Number.isNaN(reading(shown)) || reading(shown) === wanted) return shown
     const look = async (): Promise<string> => {
       await pause(OPTION_SETTLE_MS, signal)
-      const line = (await backend.readText(window.handle)).split('\n').find(one => one.trimStart().startsWith(`[${String(index)}] `))
-      return line === undefined ? shown : line.trim().replace(/^\[\d+\] /u, '')
+      return (await controlLine(window.handle, index))?.replace(/^\[\d+\] /u, '') ?? shown
     }
     // Some show the new value a moment later.
     let now = await look()
-    if (reading(now) === wanted) return now
+    if (reading(now) === wanted || Number.isNaN(reading(now))) return now
     await bringForward(window, signal)
     await backend.elementAction?.(window.handle, index, 'focus').catch(() => '')
     const start = reading(now)
@@ -5701,6 +5722,11 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       const onward = Math.sign(change) === Math.sign(wanted - start) ? key : key === more ? less : more
       const presses = Math.min(MOST_SLIDER_STEPS, Math.round(Math.abs(wanted - reading(now)) / Math.abs(change)))
       const overshot = onward === key && Math.sign(wanted - reading(now)) !== Math.sign(wanted - start)
+      if (overshot && Math.abs(wanted - reading(now)) > Math.abs(wanted - start)) {
+        // Its steps pass the value by: the one before was nearer.
+        await backend.keys(parseKeys(key === more ? less : more), signal)
+        return look()
+      }
       if (presses < 1 || overshot) return now
       await backend.keys(Array.from({ length: presses }, () => parseKeys(onward)).flat(), signal)
       return look()
@@ -6044,7 +6070,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     /** The line that shows the text inside the window. */
     const shown = (text: string): string | undefined => text.split('\n').find((line) => {
       const place = /@\((-?\d+),(-?\d+)\)/u.exec(line)
-      if (place === null || !line.toLowerCase().includes(wanted)) return false
+      if (place === null || !holdsWhole(line.toLowerCase(), wanted)) return false
       const [x, y] = [Number(place[1]), Number(place[2])]
       return x >= window.x && x < window.x + window.width && y >= window.y && y < window.y + window.height
     })?.trim()
@@ -6064,7 +6090,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       const found = drawn ? await windowText(window, signal) : await backend.findElements?.(window.handle, { name: until, distance: cut }).catch(() => '') ?? ''
       const told = /^AWAY (-?\d+)$/mu.exec(found)?.[1]
       away = told === undefined ? undefined : Number(told)
-      const index = Number(/^[=~]?\[(\d+)\]/u.exec(found)?.[1])
+      const index = Number(/^[=~]?\[(\d+)\]/u.exec(found.split('\n').find(row => holdsWhole(row.toLowerCase(), wanted)) ?? '')?.[1])
       // An entry that is there but not in view: some apps bring it there themselves.
       if (!drawn && shown(found) === undefined && index > 0 && !asked) {
         asked = true

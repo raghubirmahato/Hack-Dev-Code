@@ -58,6 +58,7 @@ describe('scored control matching (src/match.ts)', () => {
     expect(rankControlMatches(parts, 'Part 400')).toEqual([])
     expect(rankControlMatches(parts, 'Prat 490').map(({ candidate, kind }) => [candidate.index, kind])).toEqual([[1, 'fuzzy']])
     expect(rankControlMatches(parts, 'part 1')).toEqual([])
+    expect(rankControlMatches(parseControlLines(['[4] DataItem "A3" = "Part 400" @(10,40)']), 'Part 40')).toEqual([])
     expect(rankControlMatches(parts, 'Part').map(({ candidate }) => candidate.index)).toEqual([1, 2, 3])
   })
 

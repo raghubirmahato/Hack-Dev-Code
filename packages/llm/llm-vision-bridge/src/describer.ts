@@ -180,6 +180,8 @@ interface RaceLimits {
   readonly limitMs: number
   /** Takes an answer that is finished only after the wait; without it, late routes are stopped. */
   readonly later?: (answer: VisionAnswer) => void
+  /** Called when the wait ended without a whole answer and none will come any more. */
+  readonly lost?: () => void
 }
 
 /** One question to a vision model about one or more images. */
@@ -573,6 +575,7 @@ export class VisionDescriber implements ImageDescriber {
         clearTimeout(end)
         this.finishing.delete(stop)
         stopAll()
+        if (longest === 0) limits.lost?.()
       }
       const end = setTimeout(stop, FINISH_MS)
       end.unref()
@@ -582,7 +585,9 @@ export class VisionDescriber implements ImageDescriber {
       clearTimeout(company)
       const route = waiting ? routes[next] : undefined
       if (route === undefined) {
-        if (live.size === 0 && waiting) settle({})
+        if (live.size > 0) return
+        if (waiting) settle({})
+        else if (longest === 0) limits.lost?.()
         return
       }
       next += 1
@@ -715,6 +720,8 @@ export class VisionDescriber implements ImageDescriber {
       this.describing.run(nested, () => this.describeWith(route, image, signal, heard)), {
       signal: request.signal, patienceMs: PATIENCE_MS, limitMs: DESCRIPTION_WAIT_MS,
       later: (whole) => { void this.replace(image, whole.text) },
+      // Nothing will take the place of what was used meanwhile, so the next request asks again.
+      lost: () => { this.cache.delete(key) },
     })
     if (answer !== undefined && late !== true) return { text: await this.withPalette(image, answer.text), fromVision: true }
     if (late === true) {
