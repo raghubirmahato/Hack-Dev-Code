@@ -17,13 +17,18 @@ import type { MemoryStoreService } from './index.ts'
 export function registerMemoryTools(ctx: Context, service: MemoryStoreService): () => void {
   const disposeStore = ctx.tools.register(defineTool({
     name: 'memory_store',
-    description: 'Persist an episodic fact, create or update a procedural playbook, or record whether applying a playbook succeeded.',
+    description: 'Persist an episodic fact, create or update a procedural playbook, record whether applying a playbook succeeded, or forget what the person wants forgotten.',
     parameters: {
       kind: {
         type: 'string',
         required: true,
-        enum: ['episode', 'playbook', 'outcome'],
-        description: 'Operation kind: "episode" saves a fact, "playbook" creates or updates a reusable procedure, "outcome" increments a playbook success or failure count.',
+        enum: ['episode', 'playbook', 'outcome', 'forget'],
+        description: 'Operation kind: "episode" saves a fact, "playbook" creates or updates a reusable procedure, "outcome" increments a playbook success or failure count, "forget" removes the memories in ids for good.',
+      },
+      ids: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'For kind "forget": ids of facts, or names of playbooks, from memory_recall. For kind "episode": ids of older facts that this one corrects; they are removed.',
       },
       content: {
         type: 'string',
@@ -69,16 +74,22 @@ export function registerMemoryTools(ctx: Context, service: MemoryStoreService): 
         type: 'object',
         additionalProperties: false,
         properties: {
-          kind: { type: 'string', required: true, enum: ['episode', 'playbook', 'outcome'] },
+          kind: { type: 'string', required: true, enum: ['episode', 'playbook', 'outcome', 'forget'] },
           id: { type: 'string', required: true },
           name: { type: 'string' },
           successCount: { type: 'integer' },
           failureCount: { type: 'integer' },
+          removed: { type: 'array', items: { type: 'string' } },
+          missing: { type: 'array', items: { type: 'string' } },
         },
       },
       render: (_args, record) => {
+        const removed = record.removed ?? []
+        const missing = record.missing ?? []
+        const gone = `${removed.length > 0 ? ` Removed for good: ${removed.join(', ')}.` : ''}${missing.length > 0 ? ` Not stored: ${missing.join(', ')}.` : ''}`
+        if (record.kind === 'forget') return [{ type: 'text', text: gone.trim() }]
         if (record.kind === 'episode') {
-          return [{ type: 'text', text: `Stored episodic memory ${record.id}.` }]
+          return [{ type: 'text', text: `Stored episodic memory ${record.id}.${gone}` }]
         }
         if (record.kind === 'playbook') {
           return [{ type: 'text', text: `Saved procedural playbook "${record.name ?? record.id}" (${record.successCount ?? 0} ok / ${record.failureCount ?? 0} fail).` }]
@@ -91,6 +102,13 @@ export function registerMemoryTools(ctx: Context, service: MemoryStoreService): 
       const sessionId = typeof (exec.agent?.session as { readonly id?: unknown } | undefined)?.id === 'string'
         ? (exec.agent?.session as { readonly id: string }).id
         : undefined
+
+      const ids = [...new Set((args.ids ?? []).map(id => id.trim()).filter(id => id.length > 0))]
+
+      if (args.kind === 'forget') {
+        if (ids.length === 0) throw new ToolArgsError(['ids is required when kind is "forget"; find them with memory_recall'])
+        return { kind: 'forget' as const, id: ids.join(', '), ...await service.forget(ids) }
+      }
 
       if (args.kind === 'episode') {
         if (args.content === undefined || args.content.trim().length === 0) {
@@ -106,7 +124,7 @@ export function registerMemoryTools(ctx: Context, service: MemoryStoreService): 
           ...sessionId === undefined ? {} : { sessionId },
           ...args.importance === undefined ? {} : { importance: args.importance },
         })
-        return { kind: 'episode' as const, id: episode.id }
+        return { kind: 'episode' as const, id: episode.id, ...ids.length === 0 ? {} : await service.forget(ids.filter(id => id !== episode.id)) }
       }
 
       if (args.kind === 'playbook') {

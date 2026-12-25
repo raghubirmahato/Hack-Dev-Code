@@ -87,6 +87,32 @@ afterEach(async () => {
 })
 
 describe('MemoryStoreService', () => {
+  it('forgets a fact for good and lets a new fact take the place of the one it corrects', async () => {
+    const dbPath = await makeTempDbPath()
+    const ctx = await createRuntimeHost(dbPath)
+    try {
+      const agent = stubAgent(await nextTestSession(ctx))
+      const call = async (args: Record<string, unknown>): Promise<string> => {
+        const result = await executeToolCall(ctx, 'call-forget', 'memory_store', args, agent)
+        return result.content.map(block => block.type === 'text' ? block.text : '').join('')
+      }
+      const sister = await ctx.memoryStore.storeEpisode({ content: 'The sister is called Sunita-Quillfeather.', tags: ['family'] })
+      const exam = await ctx.memoryStore.storeEpisode({ content: 'The exam is on 5 March.' })
+      await ctx.memoryStore.upsertPlaybook({ name: 'old-way', trigger: 'when deploying', steps: ['push'] })
+
+      expect(await call({ kind: 'forget', ids: [sister.id, 'old-way', 'nothing'] })).toBe(`Removed for good: ${sister.id}, old-way. Not stored: nothing.`)
+      expect(await ctx.memoryStore.recallEpisodes('sister Sunita-Quillfeather')).toEqual([])
+      expect(await ctx.memoryStore.getPlaybook('old-way')).toBeUndefined()
+      for (const file of [dbPath, `${dbPath}-wal`]) expect((await readFile(file)).toString('latin1').toLowerCase()).not.toContain('quillfeather')
+
+      expect(await call({ kind: 'episode', content: 'The exam is on 19 March.', ids: [exam.id] })).toContain(`Removed for good: ${exam.id}.`)
+      expect((await ctx.memoryStore.recallEpisodes('exam March')).map(hit => hit.memory.content)).toEqual(['The exam is on 19 March.'])
+      expect(await call({ kind: 'forget' })).toContain('ids is required')
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('stores a fact via memory_store in Session A and recalls it via memory_recall (FTS5) in Session B', async () => {
     const dbPath = await makeTempDbPath()
     const ctx = await createRuntimeHost(dbPath)

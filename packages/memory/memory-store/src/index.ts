@@ -192,6 +192,12 @@ this one learned:
   playbook: a precise trigger, the steps that worked, and the pitfalls to avoid.
 - After applying a playbook, record its outcome (success or failure), so lessons that stop working are retired.
 - Store durable facts the person tells you about themselves, their projects and their preferences, never secrets.
+  A message that only tells you something asks for no work: store it if it lasts, answer in a sentence, and do not
+  search the computer about it.
+- When something the person says makes a stored fact wrong, store the new fact with the old one's id in \`ids\`.
+- When the person asks you to forget something, find it with \`memory_recall\`, remove it with \`memory_store\` kind
+  \`forget\`, and say so without repeating it. Never edit the memory files yourself.
+- One \`memory_recall\` finds a fact in any wording. When it returns nothing, the fact is not stored: say so.
 - Learn the person's choices without being asked: when they state a preference or correct how you did something
   (another app, browser, site, music service, folder, wording), store it with importance 0.9 or more, so every new
   Session starts knowing it, and follow it from then on.
@@ -544,7 +550,10 @@ export class MemoryStoreService extends Service {
         db.exec('PRAGMA busy_timeout = 5000;')
         db.exec('PRAGMA journal_mode = WAL;')
         db.exec('PRAGMA synchronous = NORMAL;')
+        // What is deleted is overwritten, in the table and in its search index.
+        db.exec('PRAGMA secure_delete = ON;')
         db.exec(MEMORY_SCHEMA_SQL)
+        db.exec("INSERT INTO episodic_memories_fts(episodic_memories_fts, rank) VALUES('secure-delete', 1);")
         if (epoch !== this.openEpoch) {
           db.close()
           throw new MemoryStoreError('Memory store was closed while initializing SQLite database', 'MEMORY_DB_ERROR')
@@ -843,6 +852,29 @@ export class MemoryStoreService extends Service {
     return this.runDb('deleteEpisode', (db) => {
       const info = db.prepare('DELETE FROM episodic_memories WHERE id = ?').run(id)
       return Number(info.changes) > 0
+    })
+  }
+
+  /**
+   * Remove facts and playbooks for good: their text is overwritten in the database file, not only unlisted.
+   * @param ids - ids of facts, or names or ids of playbooks.
+   * @returns which were removed and which were not stored.
+   */
+  async forget(ids: readonly string[]): Promise<{ removed: string[]; missing: string[] }> {
+    return this.runDb('forget', (db) => {
+      const removed: string[] = []
+      const missing: string[] = []
+      runInTransaction(db, () => {
+        const fact = db.prepare('DELETE FROM episodic_memories WHERE id = ?')
+        const playbook = db.prepare('DELETE FROM procedural_playbooks WHERE id = ? OR name = ?')
+        for (const id of ids) {
+          const gone = Number(fact.run(id).changes) + Number(playbook.run(id, id).changes) > 0
+          ;(gone ? removed : missing).push(id)
+        }
+      })
+      // The write-ahead log still holds the text until it is folded into the file and emptied.
+      if (removed.length > 0) db.exec('PRAGMA wal_checkpoint(TRUNCATE);')
+      return { removed, missing }
     })
   }
 
