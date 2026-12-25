@@ -3434,9 +3434,9 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     },
   } as const
   /** What each window showed when it was last read, for whatever reason. */
-  const lastShown = new Map<number, string>()
+  const lastShown = new RecentMap<number, string>(REMEMBERED_WINDOWS)
   /** What each task was last shown of each window, so its next look can tell what an action did. */
-  const seen = new Map<string, string>()
+  const seen = new RecentMap<string, string>(REMEMBERED_WINDOWS)
   /** The numbered controls and text of a window, cut to a size that fits a result. */
   const showWindow = async (window: WindowInfo, signal: AbortSignal, owner: string | undefined): Promise<string> => {
     const text = await windowText(window, signal)
@@ -3495,7 +3495,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
    */
   let inputTurn: Promise<void> = Promise.resolve()
   /** The app each task follows by pictures: the process of the window it last looked at through a screenshot. */
-  const watchedBy = new Map<string, number>()
+  const watchedBy = new RecentMap<string, number>(REMEMBERED_WINDOWS)
   /** When the last input action ended. */
   let lastActionAt = 0
   /**
@@ -5625,6 +5625,21 @@ const OBSERVE_CHANGE_MS = 1200
 
 /** Longest window text `then_read` returns. */
 const OBSERVE_MAX_CHARS = 6000
+
+/** How many windows and tasks the tools remember something about; a Host can run for weeks. */
+const REMEMBERED_WINDOWS = 200
+
+/** A map that drops what was set longest ago once it holds more than its limit. */
+class RecentMap<K, V> extends Map<K, V> {
+  constructor(private readonly limit: number) { super() }
+
+  override set(key: K, value: V): this {
+    this.delete(key)
+    super.set(key, value)
+    if (this.size > this.limit) this.delete(this.keys().next().value as K)
+    return this
+  }
+}
 
 /** What `desktop_fill` takes. */
 interface FillArgs {
