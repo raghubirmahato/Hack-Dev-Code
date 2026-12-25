@@ -6,7 +6,7 @@ import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
-import { sessionEnded } from '../src/index.ts'
+import { asksForDesktop, sessionEnded } from '../src/index.ts'
 import ComputerUseRegistry from '@hackdevcode/dsh-computer-use'
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { ComputerUseProviderName } from '@hackdevcode/dsh-computer-use/types'
@@ -315,5 +315,14 @@ describe('an ended Cua Driver session', () => {
     expect(sessionEnded({ ...refusal, structuredContent: undefined })).toBe(true)
     expect(sessionEnded({ ...refusal, isError: false })).toBe(false)
     expect(sessionEnded({ content: [{ type: 'text', text: 'window not found' }], isError: true })).toBe(false)
+  })
+})
+
+describe('a request for the screen', () => {
+  it('is told from requests for code, which must not pay for the desktop tools', () => {
+    for (const text of ['Open the Calculator app and work out 348 times 27.', 'The window "Shop ledger" is open on this desktop.', 'open notepad and write a poem',
+      'What is on my screen?', 'Use the Settings app to turn on dark mode', 'close Spotify']) expect(asksForDesktop(text), text).toBe(true)
+    for (const text of ['Add a click handler to the button in window.ts', 'Build a calculator app in React', 'Open the file src/app.ts and fix the window size bug',
+      'Start the dev server', 'Use the sliding window algorithm', 'Write a desktop entry file for the package']) expect(asksForDesktop(text), text).toBe(false)
   })
 })

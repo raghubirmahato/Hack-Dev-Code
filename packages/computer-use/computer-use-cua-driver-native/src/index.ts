@@ -10,6 +10,8 @@ import type { Context } from '@hackdevcode/cordis'
 import Schema from '@hackdevcode/schemastery'
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { ComputerUseProviderName } from '@hackdevcode/dsh-computer-use/types'
+import type {} from '@hackdevcode/dsh-agent'
+import { extractTextContent } from '@hackdevcode/dsh-llm/message'
 import { createMcpToolDefinition } from '@hackdevcode/dsh-mcp-client'
 import { z } from 'zod'
 import type { CuaDriver as NativeDriver } from '@trycua/cua-driver'
@@ -88,6 +90,25 @@ export const DESKTOP_GROUP = {
 export const DESKTOP_MORE_GROUP = {
   name: 'desktop-more',
   description: 'rarely needed desktop tools; load only when the desktop group cannot do the job: background clicks, typing, key presses, hotkeys, scrolling, drags and double or right clicks delivered to one window without moving the real pointer, application menus, exact window frames, bringing a window forward, killing a process, verifying window state, zooming into a window, full-screen capture at native size, browser page automation through DevTools, and permission checks.',
+}
+
+/** Programs that are only ever used on the screen, so that opening one is desktop work. */
+const SCREEN_PROGRAMS = 'calculator|notepad|mousepad|text editor|paint|file explorer|file manager|control panel|task manager|system settings|settings app|spotify|vlc|whatsapp|telegram'
+/** What people say when something is to be done on the screen; narrow, since a wrong guess adds the tools to other work. */
+const ON_SCREEN_WORK = [
+  /\bon (?:this|my|the) (?:desktop|screen)\b/iu,
+  /\b(?:the )?window (?:"|\u201c)|(?:"|\u201d) window\b/iu,
+  new RegExp(String.raw`\b(?:open|start|launch|use|close|switch to)\s+(?:up\s+)?(?:the\s+|my\s+)?(?:${SCREEN_PROGRAMS})\b`, 'iu'),
+  /\b(?:[Oo]pen|[Uu]se|[Ss]tart|[Ll]aunch|[Cc]lose|[Ii]n) the [A-Z][\w-]*(?: [A-Z][\w-]*)? app\b/u,
+]
+
+/**
+ * Whether a request plainly asks for work on the screen.
+ * @param text - what the person wrote.
+ * @returns true when the desktop tools will be needed.
+ */
+export function asksForDesktop(text: string): boolean {
+  return ON_SCREEN_WORK.some(pattern => pattern.test(text))
 }
 
 /** Driver tools in the `desktop` group on every platform; most others wait in `desktop-more`. */
@@ -315,6 +336,17 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
     if (displays !== undefined) {
       inner.effect(() => () => { displays.close() }, 'computer-use-cua-driver-native.desktop-helper')
       registerDisplayTools(inner, displays, onDemand ? DESKTOP_GROUP : undefined)
+      // Loading the group is a model step of its own; a request that plainly is for the screen starts with it loaded.
+      if (onDemand) {
+        inner.on('agent/pre-step', async ({ agent }, next) => {
+          const decision = await next()
+          if (decision.kind !== 'reject' && !inner.tools.groups.isLoaded(agent, DESKTOP_GROUP.name)
+            && decision.messages.some(message => message.source.kind === 'user' && asksForDesktop(extractTextContent(message.content, { separator: ' ' })))) {
+            inner.tools.loadGroups(agent, [DESKTOP_GROUP.name])
+          }
+          return decision
+        })
+      }
       inner.systemPrompt.section({
         name: 'computer-use:displays',
         order: inner.systemPrompt.getSectionOrder('TOOL_COMPUTER_USE'),
