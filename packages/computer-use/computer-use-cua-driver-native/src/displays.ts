@@ -3392,6 +3392,8 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
    * input cannot land in between. Waiting for an outcome and reading windows happen outside it.
    */
   let inputTurn: Promise<void> = Promise.resolve()
+  /** When the last input action ended. */
+  let lastActionAt = 0
   /**
    * Run one input action in its turn, after every earlier one has finished.
    * @param signal - cancels the wait for the turn (an action already running is not cut short).
@@ -3424,6 +3426,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       })
       return await run()
     } finally {
+      lastActionAt = Date.now()
       release()
     }
   }
@@ -3735,7 +3738,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       if (backend.ocr === undefined) throw error
       return ''
     })).trimEnd()
-    if (text.split('\n').filter(line => line.trim().length > 0).length >= 3 || backend.ocr === undefined) {
+    if (text.split('\n').filter(line => line.trim().length > 0 && !isFrameLine(line, window.title)).length >= 2 || backend.ocr === undefined) {
       lastShown.set(window.handle, `${window.title}\n${cutShown(text)}`)
       return text
     }
@@ -3954,6 +3957,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     name: 'desktop_screenshot',
     rawName: 'desktop_screenshot',
     description: 'Capture one window, one display, or the whole virtual desktop and return the image, scaled to max_dimension, with how image points map to desktop coordinates. '
+      + 'To see what a click, drag or key did, send this in the same step right after it: the calls run in order and this one waits for the screen to settle. '
       + 'Capture just the window you are working in when you can; it is smaller and clearer. To read a window\'s text, desktop_window with action read is cheaper than an image.',
     inputSchema: {
       type: 'object',
@@ -3985,6 +3989,9 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       if (!Number.isFinite(maxDimension) || maxDimension < 200 || maxDimension > 4096) {
         throw new CuaDriverError('max_dimension must be between 200 and 4096', 'CUA_DRIVER_INVALID_ARGUMENT')
       }
+      // Sent right after an action, the picture must show its effect and not the moment before it.
+      const settling = SCREEN_SETTLE_MS - (Date.now() - lastActionAt)
+      if (settling > 0) await pause(settling, execution.signal)
       const displays = await backend.list()
       let area: CaptureArea | undefined
       let captured: WindowInfo | undefined
@@ -5262,11 +5269,23 @@ const OBSERVE_SETTLE_MS = 300
 /** Key chords that menus use for commands with a dialog, such as ctrl+s, alt+f or f2; copy, paste and undo open none. */
 const OPENING_KEYS = /(?:^|\s)(?:(?:ctrl|alt|cmd|shift)\+)*(?:(?:ctrl|alt|cmd)\+(?![acvxyz](?:\s|$))\S+|f\d+)(?:\s|$)/iu
 
+/** How long the screen gets to show an action before it is captured. */
+const SCREEN_SETTLE_MS = 500
+
 /** How long a result waits for an action to show an effect before it says that nothing changed. */
 const OBSERVE_CHANGE_MS = 1200
 
 /** Longest window text `then_read` returns. */
 const OBSERVE_MAX_CHARS = 6000
+
+/** Whether a line of a window's controls only describes its frame: the title and the buttons that every window has. */
+function isFrameLine(line: string, title: string): boolean {
+  const control = /^\s*\[\d+\] (\w+) "(.*?)"(?: @|\s|$)/u.exec(line)
+  if (control === null) return /^\s*\[\d+\] (?:Window|TitleBar|Pane|MenuBar|MenuItem "System")\b/u.test(line)
+  const [, role = '', name = ''] = control
+  if (role === 'Button') return /^(?:Minimi[sz]e|Maximi[sz]e|Restore|Close)$/u.test(name)
+  return name === title || role === 'TitleBar' || (role === 'MenuItem' && name === 'System')
+}
 
 /** Window text cut to {@link OBSERVE_MAX_CHARS}. */
 function cutShown(text: string): string {

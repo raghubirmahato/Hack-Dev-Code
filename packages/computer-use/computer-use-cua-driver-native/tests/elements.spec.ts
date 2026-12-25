@@ -176,6 +176,28 @@ describe('acting and checking in one call', () => {
     expect(opened.text).not.toContain('Nothing in it has changed')
   })
 
+  it('reads the text on screen when a window exposes only its frame', async () => {
+    const { backend } = fakeDesktop()
+    backend.readText = async () => '[1] Text "Canvas"\n  [2] Button "Minimize"\n  [3] Button "Maximize"\n  [4] Button "Close"'
+    await mount(backend)
+    const read = await call('desktop_window', { action: 'read', handle: 20 })
+    expect(read.text).toContain('text recognized on screen')
+    expect(read.text).toContain('Start game')
+  })
+
+  it('captures the screen only once an action before it has had time to show', async () => {
+    const { backend } = fakeDesktop()
+    let clicked = 0
+    let captured = 0
+    backend.pointer = async () => { clicked = Date.now() }
+    const capture = backend.capture.bind(backend)
+    backend.capture = async (path, area, size) => { captured = Date.now(); return await capture(path, area, size) }
+    await mount(backend)
+    await call('desktop_pointer', { x: 10, y: 10 })
+    await call('desktop_screenshot', { display: 0 })
+    expect(captured - clicked).toBeGreaterThanOrEqual(480)
+  })
+
   it('shows the controls of the window that opening an app or a file brings up', async () => {
     const { backend } = fakeDesktop()
     const plain = backend.windows.bind(backend)
