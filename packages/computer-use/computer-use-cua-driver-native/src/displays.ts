@@ -15,7 +15,7 @@ import { join } from 'node:path'
 import type { Context } from '@hackdevcode/cordis'
 import { createMcpToolDefinition } from '@hackdevcode/dsh-mcp-client'
 import { defineTool } from '@hackdevcode/dsh-tools'
-import type { ToolExecution } from '@hackdevcode/dsh-tools'
+import type { ToolDefinition, ToolExecution } from '@hackdevcode/dsh-tools'
 import { parseKeys } from './keys.ts'
 import type { Chord } from './keys.ts'
 import { formatMatchNote, parseControlLines, rankControlMatches, selectControlMatch } from './match.ts'
@@ -3392,6 +3392,8 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
    * input cannot land in between. Waiting for an outcome and reading windows happen outside it.
    */
   let inputTurn: Promise<void> = Promise.resolve()
+  /** The app each task follows by pictures: the process of the window it last looked at through a screenshot. */
+  const watchedBy = new Map<string, number>()
   /** When the last input action ended. */
   let lastActionAt = 0
   /**
@@ -3953,7 +3955,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
 
   // Registered through the MCP result adapter, which stores the PNG as a durable attachment and shows it to models
   // that accept images, so seeing the screen takes one call instead of a capture plus a separate read.
-  ctx.tools.register(createMcpToolDefinition(ctx, {
+  const screenshot = createMcpToolDefinition(ctx, {
     name: 'desktop_screenshot',
     rawName: 'desktop_screenshot',
     description: 'Capture one window, one display, or the whole virtual desktop and return the image, scaled to max_dimension, with how image points map to desktop coordinates. '
@@ -4052,6 +4054,9 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         ? `desktop x = ${String(originX)} + image x, desktop y = ${String(originY)} + image y`
         : `desktop x = ${String(originX)} + image x / ${size.scale.toFixed(4)}, desktop y = ${String(originY)} + image y / ${size.scale.toFixed(4)}`
       lastCapture = { originX, originY, scale: size.scale, width: size.width, height: size.height }
+      const viewer = ownerOf(execution)
+      if (captured !== undefined && !await isTextOnlyRoute(ctx, execution)) watchedBy.set(viewer, captured.pid)
+      else watchedBy.delete(viewer)
       let text = `${label}, image ${String(size.width)}x${String(size.height)}. To act on a point in this image: ${mapping}, `
         + 'or pass the image point as image_x and image_y to desktop_pointer and it is converted for you.'
       const extraParts: string[] = []
@@ -4080,9 +4085,45 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       if (extraParts.length > 0) text += capScreenshotExtra(extraParts.join(''))
       return { content: [{ type: 'text', text }, { type: 'image', data, mimeType: 'image/png' }] }
     },
-  }), options)
+  })
+  ctx.tools.register(screenshot, options)
 
-  ctx.tools.register(defineTool({
+  /**
+   * An action tool whose result also shows the window, for a task that follows it by pictures. Somebody who watches a
+   * window sees what a click did without asking; a task that last looked at a window through a screenshot gets the new
+   * picture of it, or of the dialog its app opened, with the action's result.
+   */
+  const watched = (definition: ToolDefinition): ToolDefinition => {
+    const pictures = new WeakMap<object, NonNullable<ReturnType<NonNullable<ToolDefinition['projectContent']>>>>()
+    return {
+      ...definition,
+      async execute(args, execution) {
+        const value = await definition.execute(args, execution)
+        const watching = watchedBy.get(ownerOf(execution))
+        if (watching === undefined || !changesTheScreen(args)) return value
+        try {
+          await pause(SCREEN_SETTLE_MS, execution.signal)
+          const front = (await backend.windows()).find(window => window.foreground)
+          if (front === undefined || front.minimized || front.pid !== watching) return value
+          const taken = await screenshot.execute({ window: front.handle }, execution)
+          const shown = screenshot.projectContent?.(execution, { isError: false, value: taken } as never)
+          if (shown !== undefined) pictures.set(execution, shown)
+        } catch (error) {
+          // The action happened; a picture that could not be taken must not make it look failed.
+          execution.signal.throwIfAborted()
+          ctx.logger.debug('no picture after %s: %s', definition.name, error)
+        }
+        return value
+      },
+      projectContent(execution, result) {
+        const shown = pictures.get(execution)
+        pictures.delete(execution)
+        return shown === undefined || result.isError ? undefined : [...result.content, ...shown]
+      },
+    }
+  }
+
+  ctx.tools.register(watched(defineTool({
     name: 'desktop_pointer',
     description: 'Move the real mouse pointer to virtual-desktop coordinates on any display and optionally click. Coordinates of a display start at its x and y from desktop_list_displays.',
     parameters: {
@@ -4149,9 +4190,9 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       })
       return { done: `${done}${pressed === 'none' ? '' : await observe(args.then_read, execution.signal)}` }
     },
-  }), options)
+  })), options)
 
-  ctx.tools.register(defineTool({
+  ctx.tools.register(watched(defineTool({
     name: 'desktop_drag',
     description: 'Press a mouse button at one virtual-desktop point, move smoothly to another (also across displays) and release: drag files, windows, sliders, selections or drawings.',
     parameters: {
@@ -4180,9 +4221,9 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         return `Dragged with ${pressed} from (${String(args.from_x)}, ${String(args.from_y)}) to (${String(args.to_x)}, ${String(args.to_y)})${plan}`
       }) }
     },
-  }), options)
+  })), options)
 
-  ctx.tools.register(defineTool({
+  ctx.tools.register(watched(defineTool({
     name: 'desktop_scroll',
     description: 'Turn the real mouse wheel over a virtual-desktop point, scrolling whatever is under it.',
     parameters: {
@@ -4210,9 +4251,9 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         return `Scrolled ${args.direction} ${String(amount)} notches at (${String(args.x)}, ${String(args.y)})`
       }) }
     },
-  }), options)
+  })), options)
 
-  ctx.tools.register(defineTool({
+  ctx.tools.register(watched(defineTool({
     name: 'desktop_keys',
     description: 'Press key chords with the real keyboard into the foreground window or the shell: "ctrl+s", "win+r", "alt+f4", "ctrl+shift+esc", or several in order such as "alt+tab enter". Names: ctrl, shift, alt, win, enter, tab, esc, space, backspace, delete, home, end, pageup, pagedown, up, down, left, right, f1-f24, a-z, 0-9, punctuation, volumeup, volumedown, volumemute, playpause; write + as plus.',
     parameters: {
@@ -4266,9 +4307,9 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       })
       return { done: `${done}${await observe(args.then_read, execution.signal, OPENING_KEYS.test(args.keys))}` }
     },
-  }), options)
+  })), options)
 
-  ctx.tools.register(defineTool({
+  ctx.tools.register(watched(defineTool({
     name: 'desktop_type',
     description: 'Type text with the real keyboard into the focused control of the foreground window. Any characters and languages work; a newline presses Enter. Focus the right field first (click it or pass window or title).',
     parameters: {
@@ -4297,7 +4338,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       })
       return { done: `${done}${await observe(args.then_read, execution.signal)}` }
     },
-  }), options)
+  })), options)
 
   ctx.tools.register(defineTool({
     name: 'desktop_window',
@@ -4345,6 +4386,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         const window = args.handle === undefined && args.title === undefined
           ? await chosenWindow()
           : selectWindow(windows, args.handle, args.title)
+        watchedBy.delete(ownerOf(execution))
         const text = await windowText(window, execution.signal)
         return { done: `Text of ${describeWindow(window)}:\n${text.length > 0 ? text : '(no readable text; capture it with desktop_screenshot)'}` }
       }
@@ -4414,7 +4456,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     },
   }), options)
 
-  ctx.tools.register(defineTool({
+  ctx.tools.register(watched(defineTool({
     name: 'desktop_element',
     description: 'Act on one control of a window by its number [n] from desktop_window read, or by its visible name, type or automation id: find, click, double_click, right_click, invoke (press a button or menu item), toggle (a check box), expand or collapse (a tree item, combo box or menu), select (a list item, tab or radio button), set_value (fill a text box) or focus. '
       + 'Exact points come from the app, so no coordinates are guessed. When no control matches a name, click actions fall back to text recognized on screen.',
@@ -4448,7 +4490,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       const done = await verifiedElement(args, expectation, execution.signal, owner)
       return { done: `${done}${await observe(args.then_read, execution.signal)}` }
     },
-  }), options)
+  })), options)
 
   ctx.tools.register(defineTool({
     name: 'desktop_ocr',
@@ -4908,7 +4950,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     return { done: `${done.join('\n')}\nForeground now: ${front === undefined ? 'the desktop or shell' : describeWindow(front)}` }
   }
 
-  ctx.tools.register(defineTool({
+  ctx.tools.register(watched(defineTool({
     name: 'desktop_sequence',
     description: 'Run several whole-desktop actions in order in one call, stopping at the first failure: launch, open, keys, type, wait, read, ocr, element, focus, minimize, maximize, restore, close, move, click, drag, scroll, sleep, reserve, release. '
       + 'Use it for steps whose outcome you can predict, such as launch an app, wait for its window, press a control by name, type, and end with read to check the result in the same call. '
@@ -4925,7 +4967,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     async execute(args: { steps: SequenceStep[] }, execution) {
       return runSequence(args.steps, execution)
     },
-  }), options)
+  })), options)
 
   ctx.tools.register(defineTool({
     name: 'desktop_playbook',
@@ -5277,6 +5319,12 @@ const OBSERVE_CHANGE_MS = 1200
 
 /** Longest window text `then_read` returns. */
 const OBSERVE_MAX_CHARS = 6000
+
+/** Whether an action is over and may have changed the screen, and its result does not already say what it shows. */
+function changesTheScreen(args: unknown): boolean {
+  const { button, press, hold, action, then_read: read } = (typeof args === 'object' && args !== null ? args : {}) as Readonly<Record<string, unknown>>
+  return button !== 'none' && press !== 'down' && hold === undefined && action !== 'find' && read !== true
+}
 
 /** Whether a line of a window's controls only describes its frame: the title and the buttons that every window has. */
 function isFrameLine(line: string, title: string): boolean {

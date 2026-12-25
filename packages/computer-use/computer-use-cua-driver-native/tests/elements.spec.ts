@@ -185,6 +185,24 @@ describe('acting and checking in one call', () => {
     expect(read.text).toContain('Start game')
   })
 
+  it('brings back the new picture of a window that the task follows by pictures', async () => {
+    const { backend, actions } = fakeDesktop()
+    await mount(backend)
+    const captures = (): number => actions.filter(action => action.startsWith('capture')).length
+    await call('desktop_pointer', { x: 10, y: 10 })
+    expect(captures()).toBe(0)
+    await call('desktop_screenshot', { window: 10, ocr: false, controls: false })
+    const click = await call('desktop_pointer', { x: 10, y: 10 })
+    expect(captures()).toBe(2)
+    expect(click.text).toContain('left click x1')
+    expect(click.text).toContain('To act on a point in this image')
+    // Hovering changes nothing, and once the task reads the window as text, pictures would only cost.
+    await call('desktop_pointer', { x: 10, y: 10, button: 'none' })
+    await call('desktop_window', { action: 'read', handle: 10 })
+    await call('desktop_keys', { keys: 'enter' })
+    expect(captures()).toBe(2)
+  })
+
   it('captures the screen only once an action before it has had time to show', async () => {
     const { backend } = fakeDesktop()
     let clicked = 0
