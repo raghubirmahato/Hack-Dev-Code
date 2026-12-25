@@ -186,6 +186,23 @@ describe('desktop_sequence', () => {
     expect((await call('desktop_keys', { keys: 'ctrl+shift+w' })).isError).toBe(false)
   })
 
+  it('waits for a dialog that is drawn inside the window in front', async () => {
+    const { backend } = fakeDesktop()
+    backend.readText = async () => '[1] Dialog "Add Custom Shortcut" @(400,300)\n[2] Edit "Name" @(400,340)'
+    await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+    const result = await run([{ action: 'wait', title: 'Add Custom Shortcut' }])
+    expect(result.isError).toBe(false)
+    expect(text(result)).toContain('inside the window in front')
+    expect((await run([{ action: 'wait', title: 'Something else', timeout_ms: 600 }])).isError).toBe(true)
+  }, 30_000)
+
+  it.runIf(process.platform === 'linux')('starts a program that is given with its arguments as something to open', async () => {
+    const { backend, actions } = fakeDesktop()
+    await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+    await run([{ action: 'open', target: 'gnome-control-center keyboard' }])
+    expect(actions).toEqual(['launch gnome-control-center keyboard'])
+  }, 30_000)
+
   it('launches an app by name, moves its window and waits for text in one call', async () => {
     const { backend, actions } = fakeDesktop()
     backend.readText = async handle => handle === 4 ? 'Text: Display is 12\n' : ''

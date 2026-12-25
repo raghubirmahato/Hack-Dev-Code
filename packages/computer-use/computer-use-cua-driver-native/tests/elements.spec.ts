@@ -694,6 +694,21 @@ describe('desktop_fill', () => {
     expect((await press()).isError).toBe(false)
   })
 
+  it('brings a slider that ignores its new value there with the arrow keys', async () => {
+    const { backend, actions } = fakeDesktop({ find: '[8] Slider "Volume" = "30% volume" @(300,560)' })
+    let volume = 30
+    backend.readText = async () => `[1] Window "Save As"\n[8] Slider "Volume" = "${String(volume)}% volume" @(300,560)`
+    backend.elementAction = async () => `Slider "Volume" = "${String(volume)}% volume" (focused)`
+    backend.keys = async (chords) => {
+      // The player seeks with left and right; up and down change the volume by five.
+      for (const chord of chords) volume += chord.names[0] === 'up' ? 5 : chord.names[0] === 'down' ? -5 : 0
+      actions.push(chords.map(chord => chord.names.join('+')).join(' '))
+    }
+    await mount(backend)
+    expect((await call('desktop_element', { action: 'set_value', name: 'Volume', value: '50' })).text).toContain('50% volume')
+    expect(actions.filter(action => /^(?:right|up)/u.test(action))).toEqual(['up', 'up up up'])
+  })
+
   it('takes a click on a name as a click on that control', async () => {
     const { backend, actions } = fakeDesktop({ find: '[8] Button "Save" @(700,560)' })
     await mount(backend)

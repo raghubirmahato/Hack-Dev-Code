@@ -8,7 +8,7 @@
 
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { rmSync } from 'node:fs'
+import { existsSync, rmSync } from 'node:fs'
 import { mkdtemp, readFile, readlink, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -4777,6 +4777,11 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         throw new CuaDriverError('pass app (an app name) or target (a path, URL or URI)', 'CUA_DRIVER_INVALID_ARGUMENT')
       }
       const opened = assertSafeOpenTarget(raw)
+      if (isCommandLine(opened)) {
+        let main: WindowInfo | undefined
+        const started = await launchApp(opened, execution.signal, (window) => { main = window })
+        return { done: `${started}${main === undefined ? '' : await contents(main, execution.signal, ownerOf(execution))}` }
+      }
       if (isWebAddress(opened)) {
         await backend.open(opened)
         ownTabs.set(ownerOf(execution), (ownTabs.get(ownerOf(execution)) ?? 0) + 1)
@@ -5307,7 +5312,8 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     const fallback = /^(CLICK|TYPE) (-?\d+) (-?\d+)$/u.exec(out)
     if (fallback === null) {
       if (action === 'invoke') onAttempt?.({ route: 'invoke', windowHandle: window.handle })
-      return withNote(`${action} [${String(index)}] done; now ${out}`)
+      const moved = action === 'set_value' && out.startsWith('Slider ') ? await moveSlider(window, index, args.value ?? '', out, signal) : out
+      return withNote(`${action} [${String(index)}] done; now ${moved}`)
     }
     await front()
     const { x, y } = await intoView(window, index, { x: Number(fallback[2]), y: Number(fallback[3]) }, signal)
@@ -5324,6 +5330,43 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     await backend.type(args.value ?? '', (args.value ?? '').length > PASTE_THRESHOLD, signal)
     const how = focused ? 'focused' : `clicked at (${String(x)}, ${String(y)})`
     return withNote(`[${String(index)}] takes no direct value or belongs to a dialog that reads only typed input, so it was ${how}, its text selected and "${(args.value ?? '').slice(0, 80)}" typed.`)
+  }
+
+  /**
+   * Bring a slider that did not take its value there with the arrow keys, as sliders of web pages need it.
+   * @returns the slider as it is then.
+   */
+  async function moveSlider(window: WindowInfo, index: number, value: string, shown: string, signal: AbortSignal): Promise<string> {
+    const wanted = Number(/^\s*(-?\d+(?:\.\d+)?)\s*%?\s*$/u.exec(value)?.[1] ?? Number.NaN)
+    const reading = (line: string): number => Number(/ = "\D*?(-?\d+(?:\.\d+)?)/u.exec(line)?.[1] ?? Number.NaN)
+    if (Number.isNaN(wanted) || Number.isNaN(reading(shown)) || reading(shown) === wanted) return shown
+    const look = async (): Promise<string> => {
+      await pause(OPTION_SETTLE_MS, signal)
+      const line = (await backend.readText(window.handle)).split('\n').find(one => one.trimStart().startsWith(`[${String(index)}] `))
+      return line === undefined ? shown : line.trim().replace(/^\[\d+\] /u, '')
+    }
+    // Some show the new value a moment later.
+    let now = await look()
+    if (reading(now) === wanted) return now
+    await bringForward(window, signal)
+    await backend.elementAction?.(window.handle, index, 'focus').catch(() => '')
+    const start = reading(now)
+    // Up and down first: in a video player left and right would jump in the video.
+    for (const [more, less] of [['up', 'down'], ['right', 'left']] as const) {
+      const key = wanted > start ? more : less
+      await backend.keys(parseKeys(key), signal)
+      now = await look()
+      const change = reading(now) - start
+      if (!(Math.abs(change) > 0)) continue
+      // Some sliders count the other way round.
+      const onward = Math.sign(change) === Math.sign(wanted - start) ? key : key === more ? less : more
+      const presses = Math.min(MOST_SLIDER_STEPS, Math.round(Math.abs(wanted - reading(now)) / Math.abs(change)))
+      const overshot = onward === key && Math.sign(wanted - reading(now)) !== Math.sign(wanted - start)
+      if (presses < 1 || overshot) return now
+      await backend.keys(Array.from({ length: presses }, () => parseKeys(onward)).flat(), signal)
+      return look()
+    }
+    return now
   }
 
   /** Give one control of a form its value, the way a person would operate that kind of control; returns what is left to check. */
@@ -5743,6 +5786,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         const raw = (step.target ?? '').trim()
         if (raw.length === 0) throw new CuaDriverError('open needs target', 'CUA_DRIVER_INVALID_ARGUMENT')
         const opened = assertSafeOpenTarget(raw)
+        if (isCommandLine(opened)) return launchApp(opened, signal)
         if (isWebAddress(opened)) ownTabs.set(owner, (ownTabs.get(owner) ?? 0) + 1)
         return openStep(opened, signal)
       }
@@ -5775,7 +5819,21 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
           }
           return waitForStable(() => fingerprint(step.handle, step.title, signal), step.quiet_ms ?? 1000, step.timeout_ms ?? 15_000, signal)
         }
-        if (step.text === undefined) return waitForWindow(backend, step.title, step.gone === true, step.timeout_ms ?? 15_000, signal)
+        if (step.text === undefined) {
+          const limit = step.timeout_ms ?? 15_000
+          if (step.title === undefined || step.gone === true) return waitForWindow(backend, step.title, step.gone === true, limit, signal)
+          // A dialog may be drawn inside its window instead of being one, as in the settings of GNOME.
+          const wanted = step.title, first = Math.min(limit, STEP_WINDOW_MS)
+          try {
+            return await waitForWindow(backend, wanted, false, first, signal)
+          } catch (error) {
+            signal.throwIfAborted()
+            const inside = await dialogInside({ action: 'read', title: wanted }, wanted)
+            if (inside.handle !== undefined) return `Appeared: "${wanted}" inside the window in front`
+            if (limit <= first) throw error
+            return waitForWindow(backend, wanted, false, Math.max(500, limit - first), signal)
+          }
+        }
         const window = await chosenWindow(step.handle, step.title)
         return waitForText(() => windowText(window, signal), step.text, step.gone === true, step.timeout_ms ?? 15_000, signal)
       }
@@ -6023,6 +6081,17 @@ const NEW_TAB: ReadonlySet<string> = new Set(['ctrl+t', 'ctrl+n', 'ctrl+shift+n'
 const TAB_REPLACING: ReadonlySet<string> = new Set(['ctrl+l', 'alt+d', 'f6', 'alt+left', 'alt+home'])
 const TAB_CLOSING: ReadonlySet<string> = new Set(['ctrl+w', 'ctrl+f4'])
 const CLOSES_ALL_TABS = 'ctrl+shift+w'
+
+/**
+ * Whether a target to open is a program with arguments, such as `gnome-control-center keyboard`, rather than something
+ * to show: on Linux, where a name without a path that is no file is a command.
+ */
+function isCommandLine(target: string): boolean {
+  return process.platform === 'linux' && /^[a-z][\w.-]*(?: [\w./=-]+)+$/u.test(target) && !existsSync(target)
+}
+
+/** Most arrow presses that bring a slider to its value. */
+const MOST_SLIDER_STEPS = 100
 
 /** How long a menu gets to open. */
 const MENU_SETTLE_MS = 350
