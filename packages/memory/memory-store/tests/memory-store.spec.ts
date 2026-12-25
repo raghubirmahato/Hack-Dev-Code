@@ -119,6 +119,81 @@ describe('MemoryStoreService', () => {
     }
   })
 
+  it('keeps coming dates out of what always holds, and passed ones out of the prompt', async () => {
+    const ctx = await createRuntimeHost(await makeTempDbPath())
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2027, 2, 1, 12) })
+    try {
+      const agent = stubAgent(await nextTestSession(ctx))
+      const call = (name: string, args: Record<string, unknown>) => executeToolCall(ctx, 'call-until', name, args, agent)
+      const text = (result: ToolExecutionResult): string => result.content.map(block => block.type === 'text' ? block.text : '').join('')
+      await ctx.memoryStore.storeEpisode({ content: 'The person is allergic to peanuts.', tags: ['preference'], importance: 0.9 })
+      for (let day = 1; day <= 29; day++) {
+        vi.setSystemTime(new Date(2027, 2, 1, 12, day))
+        await call('memory_store', {
+          kind: 'episode', content: `The person has a visit number ${String(day)} in February.`, importance: 0.9, until: '2027-02-28',
+        })
+      }
+      await call('memory_store', {
+        kind: 'episode', content: 'The person has a dentist appointment today.', importance: 0.9, until: '2027-03-01',
+      })
+      const digest = await ctx.memoryStore.getSessionDigest('dated')
+      const [person = '', others = ''] = digest.split('### Key Facts')
+      expect(person).toContain('allergic to peanuts')
+      expect(person).not.toContain('dentist')
+      expect(others).toContain('dentist appointment today')
+      expect(digest).not.toContain('visit number')
+      expect((await ctx.memoryStore.aboutPerson(12, new Set())).map(fact => fact.content).toSorted())
+        .toEqual(['The person has a dentist appointment today.', 'The person is allergic to peanuts.'])
+      // When the last visit was can still be asked.
+      expect((await ctx.memoryStore.recallEpisodes('visit number 7'))[0]?.memory.content).toContain('visit number 7 ')
+      expect(text(await call('memory_store', { kind: 'episode', content: 'An exam.', until: '5 March' }))).toContain('YYYY-MM-DD')
+      expect(text(await call('memory_store', { kind: 'episode', content: 'A cat.', until: '' }))).toContain('Stored')
+    } finally {
+      vi.useRealTimers()
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('finds playbooks by telling whole words, and shows only the first with their steps', async () => {
+    const ctx = await createRuntimeHost(await makeTempDbPath())
+    try {
+      const agent = stubAgent(await nextTestSession(ctx))
+      const sequence = `desktop_sequence ${JSON.stringify({ steps: Array.from({ length: 20 }, () => (
+        { action: 'element', element_action: 'click', name: 'Entry' })) })}`
+      for (let index = 0; index < 200; index++) {
+        const id = String(index)
+        await ctx.memoryStore.upsertPlaybook(index < 40
+          ? { name: `window-${id}`, trigger: `When filling the ledger form ${id}`, steps: [sequence, sequence] }
+          : {
+            name: `chore-${id}`, trigger: `When it is about the chore ${id} and what to do for it`,
+            steps: ['Rename the thing', `tool${id}.js --mode-${id}`],
+          })
+      }
+      await ctx.memoryStore.upsertPlaybook({ name: 'print-invoices', trigger: 'When printing invoices', steps: ['Use tray 2'] })
+      const names = async (query: string, limit = 10): Promise<string[]> =>
+        (await ctx.memoryStore.listPlaybooks({ query, limit })).map(playbook => playbook.name)
+      // Neither the argument key "name" nor a part of "rename" is the word asked for.
+      expect(await names('landlord name')).toEqual([])
+      expect(await names('what is it that I should do about the invoice')).toEqual(['print-invoices'])
+      // What a task did finds the lesson whose steps hold it.
+      expect((await names('Tidy up bash {"command":"node tool77.js --mode-77"} -> ok', 40))[0]).toBe('chore-77')
+      expect((await names('window-7'))[0]).toBe('window-7')
+
+      const recall = async (query: string): Promise<string> => (await executeToolCall(ctx, 'call-books', 'memory_recall', { query }, agent))
+        .content.map(block => block.type === 'text' ? block.text : '').join('')
+      const many = await recall('ledger form')
+      expect(many.match(/- \*\*window-/gu)).toHaveLength(10)
+      expect(many.match(/desktop_sequence/gu)).toHaveLength(6)
+      expect(many.length).toBeLessThan(6 * sequence.length + 1_500)
+      expect(many).toContain('recall it by its name')
+      const one = await recall('window-39')
+      expect(one.indexOf('**window-39**')).toBeLessThan(one.indexOf('desktop_sequence'))
+      expect(one.indexOf('desktop_sequence')).toBeGreaterThan(0)
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('keeps room in a full digest for playbooks and other facts', async () => {
     const ctx = await createRuntimeHost(await makeTempDbPath())
     try {

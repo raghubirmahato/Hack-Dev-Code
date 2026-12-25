@@ -56,6 +56,7 @@ The parts follow what is known about human memory.
 - **Notes on request.** `study` with `deep: true` has the Session's model write, from the gist of each section, questions in everyday words that it answers. They are searched beside the text with their own ranking. Nothing is sent to a model otherwise.
 - **Connecting.** `connect` finds the passage that holds both ideas, or the chain of shared concepts that leads from one to the other, also across sources.
 - **Knowing what is not there.** Recall names words of the question that a source never uses, so an agent stops searching early.
+- **Subagents** get up to two lessons (at most 2,400 characters) that fit the task they were started with, once; no facts and no passages, which are their parent's to pass on.
 - **Certainty.** Recall speaks up only when a passage holds at least three telling words of a sentence and most of their weight. On 40 questions about a Python book and 15 unrelated requests, no unrelated request brought anything up.
 - **Measured** on 70 questions about a 332-page book: asked as a person says it, the right passage came first for 25 and among five for 49; asked again in the agent's own words, 54 and 65; with notes, 58 and 64 for about 190,000 tokens, which is why notes are not made by default. The shown gist held the answer in 90% of cases at 39% of the length.
 
@@ -97,7 +98,7 @@ The text is fixed for the Session, so it stays in the cached prefix.
 
 #### What the model sees
 
-Behind a person's request that surely fits something studied, stored as a fact or kept as a playbook, one reminder. A passage is shown once per Session:
+Behind a person's request that surely fits something studied, stored as a fact or kept as a playbook, one reminder. A passage is shown once per Session. Behind the task a subagent was started with, only the first part, with lessons:
 
 ##### Recalled knowledge
 
@@ -115,7 +116,7 @@ This request brought to mind the following from sources the person had you study
 
 #### Token effect
 
-At most about 700 tokens (`recallChars`), 1,700 more when lessons with ready calls fit the request, and nothing for most requests.
+At most about 700 tokens (`recallChars`), 1,700 more when lessons with ready calls fit the request, and nothing for most requests. A subagent gets at most about 600 tokens, once.
 
 #### KV Cache effect
 

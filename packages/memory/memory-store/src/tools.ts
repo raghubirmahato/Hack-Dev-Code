@@ -7,6 +7,7 @@ import type { Context } from '@hackdevcode/cordis'
 import { defineTool, ToolArgsError } from '@hackdevcode/dsh-tools'
 import type {} from '@hackdevcode/dsh-tools'
 import type { MemoryStoreService } from './index.ts'
+import { untilTag } from './preferences.ts'
 
 /** Share of the shorter fact's words that a longer one must hold to say much the same. */
 const ALIKE_SHARE = 0.6
@@ -21,6 +22,8 @@ function muchAlike(one: string, other: string): boolean {
 
 /** Facts about the person that a recall adds to what it found. */
 const RELATED_FACTS = 12
+/** Playbooks a recall shows with their steps; these can be long, and the text stays in the conversation. */
+const PLAYBOOKS_IN_FULL = 3
 
 /**
  * Register the `memory_store` and `memory_recall` tools on `ctx.tools`.
@@ -46,12 +49,16 @@ export function registerMemoryTools(ctx: Context, service: MemoryStoreService): 
       },
       content: {
         type: 'string',
-        description: 'Required for kind "episode". Concise fact, user preference, or observation to remember across sessions.',
+        description: 'Required for kind "episode". Concise fact, user preference, or observation to remember across sessions, in English whatever language the person uses: facts about them as "The person ...", names unchanged.',
       },
       tags: {
         type: 'array',
         items: { type: 'string' },
         description: 'Optional keyword tags for kind "episode".',
+      },
+      until: {
+        type: 'string',
+        description: 'Optional for kind "episode": last day, as YYYY-MM-DD, of something that is over after it, such as an appointment. Not for lasting facts or yearly dates.',
       },
       scope: {
         type: 'string',
@@ -138,9 +145,14 @@ export function registerMemoryTools(ctx: Context, service: MemoryStoreService): 
         if (args.importance !== undefined && (!Number.isFinite(args.importance) || args.importance < 0 || args.importance > 1)) {
           throw new ToolArgsError(['importance must be a finite number between 0 and 1'])
         }
+        // Models often fill in an optional text they do not need with nothing.
+        const day = args.until?.trim() ?? ''
+        const until = untilTag(day)
+        if (day !== '' && until === undefined) throw new ToolArgsError(['until must be a date written as YYYY-MM-DD'])
+        const tags = [...args.tags ?? [], ...until === undefined ? [] : [until]]
         const episode = await service.storeEpisode({
           content: args.content,
-          ...args.tags === undefined ? {} : { tags: args.tags },
+          tags,
           ...args.scope === undefined ? {} : { scope: args.scope },
           ...sessionId === undefined ? {} : { sessionId },
           ...args.importance === undefined ? {} : { importance: args.importance },
@@ -200,7 +212,7 @@ export function registerMemoryTools(ctx: Context, service: MemoryStoreService): 
       query: {
         type: 'string',
         required: true,
-        description: 'Keywords or phrase describing the fact or procedure to look up.',
+        description: 'Keywords or phrase describing the fact or procedure to look up, in English whatever language the person uses, names unchanged.',
       },
       kind: {
         type: 'string',
@@ -289,11 +301,15 @@ export function registerMemoryTools(ctx: Context, service: MemoryStoreService): 
         if (result.playbooks.length > 0) {
           if (lines.length > 0) lines.push('')
           lines.push('### Procedural Playbooks')
-          for (const playbook of result.playbooks) {
+          for (const [index, playbook] of result.playbooks.entries()) {
             lines.push(`- **${playbook.name}** (${playbook.domain}, ${playbook.successCount} ok / ${playbook.failureCount} fail) — ${playbook.trigger}`)
+            if (index >= PLAYBOOKS_IN_FULL) continue
             for (let i = 0; i < playbook.steps.length; i += 1) {
               lines.push(`  ${i + 1}. ${playbook.steps[i]}`)
             }
+          }
+          if (result.playbooks.length > PLAYBOOKS_IN_FULL) {
+            lines.push(`Steps are shown for the first ${String(PLAYBOOKS_IN_FULL)} only. To see those of another one, recall it by its name.`)
           }
         }
         return [{ type: 'text', text: lines.join('\n') }]

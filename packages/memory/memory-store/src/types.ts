@@ -192,7 +192,7 @@ export interface UpsertPlaybookInput {
 export interface PlaybookFilter {
   /** Restrict results to playbooks in this exact domain. */
   readonly domain?: string
-  /** Optional substring/token query matching name, domain, trigger, or steps. */
+  /** Optional query whose telling words are looked for, as whole words, in name, domain, trigger and steps. */
   readonly query?: string
   /** Maximum number of playbooks to return (default 20). */
   readonly limit?: number

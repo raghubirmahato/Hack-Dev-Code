@@ -296,13 +296,13 @@ async storeEpisode(input: StoreEpisodeInput): Promise<EpisodicMemory>
 async recallEpisodes(query: string, options: RecallEpisodesOptions = {}): Promise<EpisodicRecallHit[]>
 
 /**
- * Every remembered preference, the latest first, also those an agent stored without the tag.
- * @returns episodic memories tagged as preferences or stored as important as one.
+ * Every remembered preference, the latest first, also those an agent stored without the tag, and what is still to come.
+ * @returns episodic memories tagged as preferences, stored as important as one, or with a last day; none that has passed.
  */
 async preferences(): Promise<EpisodicMemory[]>
 
 /**
- * Facts about the person, their people and their things, the most important and latest first.
+ * Facts about the person, their people and their things, the most important and latest first, without what has passed.
  * @param limit - most facts.
  * @param except - ids to leave out.
  * @returns the facts.

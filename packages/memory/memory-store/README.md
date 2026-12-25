@@ -11,11 +11,13 @@ Persistent episodic memory (SQLite FTS5 with optional cosine vector blending) an
 - **Procedural playbooks**: unique named playbooks persist `domain`, `trigger`, `steps`, `successCount`, and `failureCount` across restarts.
 - **Prompt-cache-safe Session digest**: `getSessionDigest(sessionId)` builds a bounded Markdown snapshot once per Session and keeps it in a bounded cache (512 Sessions) that survives the Session's release for idleness, so a resumed Session reads the same prompt prefix; it is injected through `system-prompt/assemble` without mutating mid-session.
 - **Retired lessons**: a playbook whose failures reach its successes plus two leaves the digest, so a lesson that stopped working stops spreading; `memory_recall` still finds it.
-- **Reflection**: when a conversation has rested for `reflectAfterSeconds` (default 45), or after four finished tasks, one short call to the Session's own model, at its lowest reasoning effort, looks back and keeps what makes later work go better. It takes in turns that completed with at least `lessonMinToolCalls` tool calls (default 3) and messages that state something lasting ("always", "I prefer", "no, use", "call me"); a conversation with neither costs nothing.
-- **Lessons** are stored as playbooks. The call sees the request, the tool calls with typed text and file contents replaced by their length, the messages of failed calls and the answer. What tools returned stays out, so a web page or file cannot plant a lesson, and a lesson that looks like it holds a credential is dropped. Known lessons go along, so the same thing is not written down twice. Lessons about one folder show up only in that folder's Sessions, first in the digest and with their steps. Subagents, and turns whose agent stored something itself, are skipped. `finishLessons()` waits for a reflection under way; `learnFromTasks: false` turns lessons off.
+- **Reflection**: when a conversation has rested for `reflectAfterSeconds` (default 45), or after four finished tasks, one short call to the Session's own model, at its lowest reasoning effort, looks back and keeps what makes later work go better. It takes in turns that completed with at least `lessonMinToolCalls` tool calls (default 3) and messages that state something lasting ("always", "I prefer", "no, use", "call me", and clear forms of the same in Nepali and Hindi, in Latin letters or Devanagari); a conversation with neither costs nothing.
+- **Lessons** are stored as playbooks. The call sees the request, the tool calls with typed text and file contents replaced by their length, the messages of failed calls and the answer. What tools returned stays out, so a web page or file cannot plant a lesson, and a lesson that looks like it holds a credential is dropped. Known lessons go along, so the same thing is not written down twice. Lessons about one folder show up only in that folder's Sessions, first in the digest and with their steps. Subagents, and turns whose agent stored a playbook itself, are skipped; other calls of the memory tools are neither shown nor counted. A lesson of the same folder, or a general one, that the agent recorded as failed goes along as `failedLessons` and may be replaced whatever its best run was. `finishLessons()` waits for a reflection under way; `learnFromTasks: false` turns lessons off.
 - **Unfinished tasks teach too**: a running task is looked back on after its 6th, 14th, 30th, 70th, 150th and 300th tool call, and once more when it ends or is broken off, so a crash or a stop loses little. What it noted on the way is replaced by what it knows at the end.
-- **Preferences** are stored tagged `preference` with importance 0.9. The call also names known facts that a message makes wrong; those are forgotten, so a changed mind leaves no contradiction. `learnPreferences: false` turns them off.
-- **Learning guidance**: a fixed `# Learning from experience` section (`MEMORY_GUIDANCE_SECTION`, about 200 tokens) tells every agent to recall before complex or familiar work, store a playbook after solving something non-obvious, record outcomes, and store durable facts but never secrets.
+- **Playbook search** goes by whole words without filler words, common English endings aside; a word in the name or trigger counts twice as much as one in the steps, argument keys and tool names of spelled-out calls do not count, and the very name comes first.
+- **Dates** of something that is over after a day carry a tag `until:YYYY-MM-DD` (the `until` parameter of `memory_store`, or `until` in a reflection). They stand under "Key Facts", never among what always holds, and once the day has passed they leave the digest and the related facts of a recall. Nothing is deleted: `memory_recall` still finds them, and the same fact told again loses a day that has passed.
+- **Preferences** are stored tagged `preference` with importance 0.9. The call also names known facts, coming dates included, that a message makes wrong; those are forgotten, so a changed mind leaves no contradiction. `learnPreferences: false` turns them off.
+- **Learning guidance**: a fixed `# Learning from experience` section (`MEMORY_GUIDANCE_SECTION`, about 600 tokens) tells every agent to recall before complex or familiar work, store a playbook after solving something non-obvious, record outcomes, and store durable facts but never secrets.
 - **On by default**: the base bundle mounts it; data stays in `<DSH_HOME>/memory/memory-store.sqlite`.
 - **Scheduled tidy**: Every `tidyIntervalHours` (default 24, first run ten minutes after start; 0 turns it off) the store tidies itself through `tidyMemory()`: exact duplicates in one scope (same text once case and spacing are ignored) merge into the most important, most recently used copy; memories below importance 0.5 not recalled for `staleDays` (default 180) are dropped; and the least important beyond `maxEpisodes` (default 5000) go.
 
@@ -38,19 +40,31 @@ this one learned:
 - Before a complex task, or one that looks like earlier work, call `memory_recall` with its key terms.
 - After you solve something non-obvious (a failure you had to diagnose, a workaround, a working procedure), store a
   playbook: a precise trigger, the steps that worked, and the pitfalls to avoid.
-- After applying a playbook, record its outcome (success or failure), so lessons that stop working are retired.
+- When a playbook holds a ready call, such as a `desktop_sequence`, make that call as a whole with this task's values
+  instead of its steps one by one, and look only at what it reports.
+- When a playbook works, that is counted for you. When following one fails, record it with `memory_store` kind
+  `outcome`, so lessons that stop working are retired.
 - Store durable facts the person tells you about themselves, their projects and their preferences, never secrets.
+  A message that only tells you something asks for no work: store it if it lasts, answer in a sentence, and do not
+  search the computer about it.
+- When something the person says makes a stored fact wrong, store the new fact with the old one's id in `ids`.
+- When the person asks you to forget something, find it with `memory_recall`, remove it with `memory_store` kind
+  `forget`, and say so without repeating it. Never edit the memory files yourself.
+- For a question about the person, their people, things or arrangements, call `memory_recall` first and nothing beside
+  it: one call finds a fact in any wording. When it returns nothing, the fact is not stored; search files only when one
+  is likely to hold it, otherwise say that you do not know.
 - Learn the person's choices without being asked: when they state a preference or correct how you did something
   (another app, browser, site, music service, folder, wording), store it with importance 0.9 or more, so every new
   Session starts knowing it, and follow it from then on.
-- A date, appointment or arrangement of theirs that they mention in passing lasts too: store it with its full date.
+- A date, appointment or arrangement of theirs that they mention in passing lasts too: store it with its full date, and
+  with its last day in `until` when it is over then. Yearly dates such as birthdays get no `until`.
 - Never search the person's files, calendar or the memory databases for something they did not ask you to look for.
 - Keep entries short, specific and verified; do not store guesses.
 ```
 
 #### Token effect
 
-About 200 tokens on every request.
+About 600 tokens on every request.
 
 #### KV Cache effect
 
@@ -65,7 +79,7 @@ A separate request (purpose `reflection`), outside the conversation: a fixed sys
 ##### Reflection request
 
 ```markdown
-{"folder": "<working directory>", "knownLessons": [{"name": "...", "trigger": "...", "steps": "..."}], "tasks": [{"request": "...", "actions": ["<tool> <arguments> -> ok"], "answer": "..."}], "knownFacts": [{"id": "<8 characters>", "fact": "..."}], "said": ["<message>"]}
+{"folder": "<working directory>", "knownLessons": [{"name": "...", "trigger": "...", "steps": "..."}], "tasks": [{"request": "...", "actions": ["<tool> <arguments> -> ok"], "answer": "...", "calls": 4, "failedLessons": ["<name>"]}], "today": "<date>", "knownFacts": [{"id": "<8 characters>", "fact": "..."}], "said": ["<message>"]}
 ```
 
 #### Token effect
@@ -111,7 +125,7 @@ Built once per Session and cached across idle release, so it never changes mid-S
 
 #### What the model sees
 
-The `memory_store` and `memory_recall` tools (see the [generated schemas](../../../docs/tool-catalog.md#hackdevcodedsh-memory-store)); recall returns the matching facts and playbooks as text.
+The `memory_store` and `memory_recall` tools (see the [generated schemas](../../../docs/tool-catalog.md#hackdevcodedsh-memory-store)); recall returns the matching facts and playbooks as text: the first three playbooks with their steps, the others with name and trigger, and a line saying that a recall by name shows the steps.
 
 #### Token effect
 

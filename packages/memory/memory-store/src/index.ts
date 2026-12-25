@@ -14,9 +14,9 @@ import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
 import type {} from '@hackdevcode/dsh-system-prompt'
 import type {} from '@hackdevcode/dsh-tools'
 import { formatMemoryDigest, MEMORY_DIGEST_SECTION } from './digest.ts'
-import { folderDomain } from './lessons.ts'
+import { CALL_WORDS, folderDomain } from './lessons.ts'
 import { MemoryStoreError } from './errors.ts'
-import { isStanding, PREFERENCE_TAG } from './preferences.ts'
+import { hasPassed, isStanding, mergeTags, PREFERENCE_TAG } from './preferences.ts'
 import { Reflector } from './reflection.ts'
 import type { MemoryStoreErrorCode } from './errors.ts'
 import {
@@ -25,6 +25,7 @@ import {
   normalizeBm25Score,
   normalizedCosineSimilarity,
   normalizeTags,
+  tellingTerms,
   tokenizeSearchTerms,
   validateEmbeddingVector,
 } from './schema.ts'
@@ -212,7 +213,8 @@ this one learned:
 - Learn the person's choices without being asked: when they state a preference or correct how you did something
   (another app, browser, site, music service, folder, wording), store it with importance 0.9 or more, so every new
   Session starts knowing it, and follow it from then on.
-- A date, appointment or arrangement of theirs that they mention in passing lasts too: store it with its full date.
+- A date, appointment or arrangement of theirs that they mention in passing lasts too: store it with its full date, and
+  with its last day in \`until\` when it is over then. Yearly dates such as birthdays get no \`until\`.
 - Never search the person's files, calendar or the memory databases for something they did not ask you to look for.
 - Keep entries short, specific and verified; do not store guesses.`
 
@@ -285,14 +287,24 @@ function rowToPlaybook(row: SqlRow): ProceduralPlaybook {
   }
 }
 
+/** A word without its common English ending, so "invoice" finds "invoices" and "deploy" finds "deploying". */
+function wordForm(word: string): string {
+  return /^[a-z]+$/u.test(word) ? word.replace(/(?<=^.{4,})(?:ing|ed|es|s|e)$/u, '') : word
+}
+
+/**
+ * How well a playbook fits the words of a query: whole words count, not parts of others, and one in its name or trigger
+ * counts twice as much as one in its steps. The very name comes before everything else.
+ */
 function playbookMatchScore(playbook: ProceduralPlaybook, terms: readonly string[]): number {
   if (terms.length === 0) return 1
-  const haystack = `${playbook.name} ${playbook.domain} ${playbook.trigger} ${playbook.steps.join(' ')}`.normalize('NFC').toLowerCase()
+  const forms = (text: string): Set<string> => new Set(tokenizeSearchTerms(text).map(wordForm))
+  const about = forms(`${playbook.name} ${playbook.trigger}`)
+  // Every spelled-out call holds the same argument keys and tool names, so they fit any request that uses such a word.
+  const rest = forms(`${playbook.domain} ${playbook.steps.join(' ').replace(CALL_WORDS, ' ')}`)
   let hits = 0
-  for (const term of terms) {
-    if (haystack.includes(term)) hits += 1
-  }
-  return hits / terms.length
+  for (const form of terms.map(wordForm)) hits += about.has(form) ? 2 : rest.has(form) ? 1 : 0
+  return hits / terms.length + (tellingTerms(playbook.name).join(' ') === terms.join(' ') ? 1 : 0)
 }
 
 /** The fact that holds exactly this sentence in a scope, if one does. */
@@ -646,7 +658,7 @@ export class MemoryStoreService extends Service {
       embedding = validateEmbeddingVector(input.embedding, 'episode embedding')
     } else if (this.vectorsEnabled && this.embedder !== undefined) {
       const known = given === '' ? await this.runDb('storeEpisode', db => sameEpisode(db, content, scope)) : undefined
-      const computed = await this.embedder(`${content} ${normalizeTags([...known?.tags ?? [], ...tags]).join(' ')}`.trim())
+      const computed = await this.embedder(`${content} ${normalizeTags(mergeTags(known?.tags ?? [], tags)).join(' ')}`.trim())
       embedding = validateEmbeddingVector(computed, 'computed episode embedding')
     }
     const embeddingJson = embedding === undefined ? null : JSON.stringify(embedding)
@@ -656,7 +668,7 @@ export class MemoryStoreService extends Service {
       // The same sentence again is the same fact: it keeps its tags and importance and gains what is new.
       const same = given === '' ? sameEpisode(db, content, scope) : undefined
       const id = given !== '' ? given : same?.id ?? randomUUID()
-      const allTags = normalizeTags([...same?.tags ?? [], ...tags])
+      const allTags = normalizeTags(mergeTags(same?.tags ?? [], tags))
       const weight = Math.max(importance, same?.importance ?? 0)
       db.prepare(
         `INSERT INTO episodic_memories (
@@ -861,18 +873,19 @@ export class MemoryStoreService extends Service {
   }
 
   /**
-   * Every remembered preference, the latest first, also those an agent stored without the tag.
-   * @returns episodic memories tagged as preferences or stored as important as one.
+   * Every remembered preference, the latest first, also those an agent stored without the tag, and what is still to come.
+   * @returns episodic memories tagged as preferences, stored as important as one, or with a last day; none that has passed.
    */
   async preferences(): Promise<EpisodicMemory[]> {
     return this.runDb('preferences', db => db.prepare(
-      `SELECT m.* FROM episodic_memories AS m WHERE m.importance >= 0.9 OR EXISTS (SELECT 1 FROM json_each(m.tags_json) WHERE value = ?)
+      `SELECT m.* FROM episodic_memories AS m WHERE m.importance >= 0.9
+       OR EXISTS (SELECT 1 FROM json_each(m.tags_json) WHERE value = ? OR value LIKE 'until:%')
        ORDER BY m.updated_at DESC, m.id ASC`,
-    ).all(PREFERENCE_TAG).map(rowToEpisode))
+    ).all(PREFERENCE_TAG).map(rowToEpisode).filter(fact => !hasPassed(fact)))
   }
 
   /**
-   * Facts about the person, their people and their things, the most important and latest first.
+   * Facts about the person, their people and their things, the most important and latest first, without what has passed.
    * @param limit - most facts.
    * @param except - ids to leave out.
    * @returns the facts.
@@ -881,7 +894,8 @@ export class MemoryStoreService extends Service {
     const rows = await this.runDb('aboutPerson', db => db.prepare(
       "SELECT * FROM episodic_memories WHERE content LIKE '%user%' OR content LIKE '%person%' ORDER BY importance DESC, updated_at DESC, id ASC LIMIT 500",
     ).all().map(rowToEpisode))
-    return rows.filter(({ id, content }) => !except.has(id) && /\b(?:user|person)(?:'s)?\b/iu.test(content)).slice(0, limit)
+    const about = /\b(?:user|person)(?:'s)?\b/iu
+    return rows.filter(fact => !hasPassed(fact) && !except.has(fact.id) && about.test(fact.content)).slice(0, limit)
   }
 
   /**
@@ -1110,7 +1124,7 @@ export class MemoryStoreService extends Service {
         ).all(domain)
 
       const playbooks = rows.map(rowToPlaybook)
-      const terms = filter.query === undefined ? [] : tokenizeSearchTerms(filter.query)
+      const terms = filter.query === undefined ? [] : tellingTerms(filter.query)
       if (terms.length === 0) return playbooks.slice(0, limit)
 
       return playbooks
@@ -1220,10 +1234,12 @@ export class MemoryStoreService extends Service {
       const cachedAfterOpen = this.sessionDigests.get(key)
       if (cachedAfterOpen !== undefined) return cachedAfterOpen
 
-      // What holds for every request comes first; the most important of the others keep a little room and take what is left.
+      // What has passed stays out, though memory_recall still finds it. What holds for every request comes first; the most
+      // important of the others keep a little room and take what is left.
       const episodes = this.digestMaxEpisodes === 0
         ? []
         : db.prepare('SELECT * FROM episodic_memories ORDER BY importance DESC, updated_at DESC, id ASC').all().map(rowToEpisode)
+          .filter(episode => !hasPassed(episode))
       const rest = episodes.filter(episode => !isStanding(episode))
       const kept = Math.min(KEPT_OTHER_FACTS, rest.length, Math.floor(this.digestMaxEpisodes / 4))
       const standing = episodes.filter(isStanding).slice(0, this.digestMaxEpisodes - kept)

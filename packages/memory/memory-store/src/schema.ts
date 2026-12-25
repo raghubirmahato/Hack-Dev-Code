@@ -97,6 +97,18 @@ const FILLER_WORDS: ReadonlySet<string> = new Set((
 ).split(' '))
 
 /**
+ * The words of a query that say something about its subject.
+ * @param query - raw search query.
+ * @returns its tokens without filler words, or all of them when it holds nothing else.
+ */
+export function tellingTerms(query: string): string[] {
+  const all = tokenizeSearchTerms(query)
+  // "the" in a request and in a lesson says nothing about either; a query of filler words alone is searched as it is.
+  const telling = all.filter(token => !FILLER_WORDS.has(token))
+  return telling.length > 0 ? telling : all
+}
+
+/**
  * Build a sanitized SQLite FTS5 `MATCH` expression from free-form text.
  * Uses `OR` across quoted terms so BM25 naturally rewards rows matching more terms
  * without failing on punctuation, FTS5 syntax operators, or excessive token counts.
@@ -104,10 +116,7 @@ const FILLER_WORDS: ReadonlySet<string> = new Set((
  * @returns FTS5 `MATCH` expression, or `undefined` when no searchable tokens exist.
  */
 export function buildFts5Query(query: string): string | undefined {
-  const all = tokenizeSearchTerms(query)
-  // "the" in a request and in a lesson says nothing about either; a query of filler words alone is searched as it is.
-  const telling = all.filter(token => !FILLER_WORDS.has(token))
-  const tokens = (telling.length > 0 ? telling : all).slice(0, MAX_FTS5_TOKENS)
+  const tokens = tellingTerms(query).slice(0, MAX_FTS5_TOKENS)
   if (tokens.length === 0) return undefined
   return tokens.map(token => `"${token.replace(/"/gu, '""')}"`).join(' OR ')
 }

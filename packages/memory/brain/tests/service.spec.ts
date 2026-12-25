@@ -13,6 +13,7 @@ import type { GenerateOptions, StreamChunk } from '@hackdevcode/dsh-llm'
 import MemoryStoreService from '@hackdevcode/dsh-memory-store'
 import type { SessionId } from '@hackdevcode/dsh-session'
 import BrainService, { DIGEST_SECTION, studiedDigest } from '../src/index.ts'
+import { createAgentMessage, withResultDeliveryGuidance } from '../../../subagent/subagent/src/continuation-messages.ts'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 
 const BOOK = `# Couplings
@@ -104,6 +105,39 @@ it('stays quiet on requests that have nothing to do with what was studied, and r
   expect(sent(adapter.requests[0])).not.toContain('brought to mind')
   await ask(agent, 'File the bakery invoices')
   expect(sent(adapter.requests[1])).toContain('You remember from earlier work')
+})
+
+it('gives a subagent the lessons that fit its task, once, and no facts', async () => {
+  const { ctx, adapter, folder, open } = await harness(Array.from({ length: 4 }, () => textResponse('ok')))
+  await ctx.memoryStore.upsertPlaybook({
+    name: 'courier-letter', domain: `folder:${folder}`, trigger: 'When a letter goes out',
+    steps: ['Set COURIER_MODE=signed and run: node courier.js letter.txt'],
+  })
+  // Shares its words only with what the runtime adds to a task.
+  await ctx.memoryStore.upsertPlaybook({
+    name: 'evidence', trigger: 'When a parent wants relevant evidence and a transcript', steps: ['Print it'],
+  })
+  await ctx.memoryStore.storeEpisode({ content: 'The parcel for the bakery goes to Mr. Thapa.', importance: 0.2 })
+  const parent = await open()
+  let children = 0
+  const child = async (): Promise<Agent> => (await ctx.agents.create({
+    sessionId: brandString<SessionId>(`child-${String(++children)}`), agentOptions: { provider: 'mock', model: 'mock' },
+    meta: { cwd: folder, origin: 'subagent', parentSession: parent.id },
+  })).agent
+  const task = async (agent: Agent, text: string): Promise<string> => {
+    const message = createAgentMessage(parent, 'main', [{ type: 'text', text }])
+    agent.followup({ ...message, content: withResultDeliveryGuidance([...message.content]) })
+    await agent.whenIdle()
+    // The digest in the system prompt names facts and lessons too, which is not what is tested here.
+    return JSON.stringify(adapter.requests.at(-1)?.messages.filter(one => one.role === 'user'))
+  }
+  const courier = await child()
+  const first = await task(courier, 'Send the parcel for the bakery with courier.js')
+  expect(first.split('Set COURIER_MODE=signed').length).toBe(2)
+  expect(first).toContain('You remember from earlier work')
+  expect(first).not.toContain('Thapa')
+  expect((await task(courier, 'Now use courier.js for the letter')).split('You remember from earlier work').length).toBe(2)
+  expect(await task(await child(), 'Paint the fence green')).not.toContain('You remember from earlier work')
 })
 
 it('names what was studied and how much more there is', () => {

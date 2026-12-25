@@ -3796,7 +3796,7 @@ Search stored episodic facts and procedural playbooks relevant to a query.
   "properties": {
     "query": {
       "type": "string",
-      "description": "Keywords or phrase describing the fact or procedure to look up."
+      "description": "Keywords or phrase describing the fact or procedure to look up, in English whatever language the person uses, names unchanged."
     },
     "kind": {
       "type": "string",
@@ -3855,7 +3855,7 @@ Persist an episodic fact, create or update a procedural playbook, record whether
     },
     "content": {
       "type": "string",
-      "description": "Required for kind \"episode\". Concise fact, user preference, or observation to remember across sessions."
+      "description": "Required for kind \"episode\". Concise fact, user preference, or observation to remember across sessions, in English whatever language the person uses: facts about them as \"The person ...\", names unchanged."
     },
     "tags": {
       "type": "array",
@@ -3863,6 +3863,10 @@ Persist an episodic fact, create or update a procedural playbook, record whether
       "items": {
         "type": "string"
       }
+    },
+    "until": {
+      "type": "string",
+      "description": "Optional for kind \"episode\": last day, as YYYY-MM-DD, of something that is over after it, such as an appointment. Not for lasting facts or yearly dates."
     },
     "scope": {
       "type": "string",

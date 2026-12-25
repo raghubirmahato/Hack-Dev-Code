@@ -10,6 +10,48 @@ import { holdsSecret } from './lessons.ts'
 
 /** Tag of a remembered preference. */
 export const PREFERENCE_TAG = 'preference'
+/** Start of the tag that holds the last day of something that is over after it. */
+const UNTIL = 'until:'
+const DAY = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/u
+
+/**
+ * The tag of a fact about something that is over after a day, such as an appointment.
+ * @param day - its last day.
+ * @returns the tag, or undefined when the day is not written as YYYY-MM-DD.
+ */
+export function untilTag(day: string): string | undefined {
+  return DAY.test(day.trim()) ? `${UNTIL}${day.trim()}` : undefined
+}
+
+/** The last day of what a fact is about, or undefined for one that lasts. A free tag that names no day counts for nothing. */
+function lastDay(tags: readonly string[]): string | undefined {
+  return tags.filter(tag => tag.startsWith(UNTIL)).map(tag => tag.slice(UNTIL.length)).findLast(day => DAY.test(day))
+}
+
+/**
+ * Whether what a fact is about is over: its last day lies before today where the person is.
+ * @param fact - its tags.
+ * @returns true when it is; false for a fact without a last day.
+ */
+export function hasPassed(fact: { readonly tags: readonly string[] }): boolean {
+  const day = lastDay(fact.tags)
+  if (day === undefined) return false
+  const now = new Date()
+  const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(part => String(part).padStart(2, '0')).join('-')
+  return day < today
+}
+
+/**
+ * The tags of a fact that is told again: it keeps the old ones and gains the new. An old last day goes when a new one is
+ * given or it has passed, since the fact would otherwise stay hidden although the person just said it.
+ * @param old - its tags so far.
+ * @param told - the tags it comes with now.
+ * @returns all that hold now.
+ */
+export function mergeTags(old: readonly string[], told: readonly string[]): string[] {
+  const given = lastDay(told) !== undefined
+  return [...old.filter(tag => lastDay([tag]) === undefined || !(given || hasPassed({ tags: [tag] }))), ...told]
+}
 
 /**
  * Words a lasting preference, a correction or a personal fact is told with. A wish for the task at hand ("make sure it
@@ -26,6 +68,8 @@ const SOUNDS_LIKE = new RegExp([
 export interface LearnedPreference {
   readonly fact: string
   readonly topic: string
+  /** Tag with the last day of something that is over after it; a preference and a lasting fact have none. */
+  readonly until?: string
 }
 
 /** Something of the person's with a day or time: "my exam is on 5 March", "they moved my appointment to Friday". */
@@ -35,13 +79,103 @@ const THEIR_DATE = new RegExp(String.raw`\b(?:my|our)\b[^.?!\n]{1,80}\b(?:on|at|
   + String.raw`|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}[./]\d{1,2}[./]\d{2,4}\b|\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b`
   + String.raw`|\b(?:tomorrow|tonight)\b|\b\d{1,2}(?::\d{2}|\s?[ap]m)\b)`, 'iu')
 
+/** Devanagari words by how they sound, as parts of patterns. */
+const DEVANAGARI = {
+  // From now on, always.
+  abaDekhi: '\u0905\u092C ?\u0926\u0947\u0916[\u093F\u0940]',
+  abSe: '\u0905\u092C ?\u0938\u0947',
+  sadhai: '\u0938\u0927[\u0948\u0947][\u0902\u0901]',
+  hamesha: '\u0939\u092E\u0947\u0936\u093E',
+  // To me, I, my.
+  malai: '\u092E\u0932\u093E\u0908',
+  mujhe: '\u092E\u0941\u091D\u0947|\u092E\u0941\u091D\u0915\u094B',
+  ma: '\u092E|\u0939\u093E\u092E\u0940',
+  main: '\u092E\u0948\u0902',
+  mero: '\u092E\u0947\u0930\u094B|\u092E\u0947\u0930\u093E|\u092E\u0947\u0930\u0940',
+  hamro: '\u0939\u093E\u092E\u094D\u0930\u094B|\u0939\u092E\u093E\u0930\u093E',
+  // Liking, allergy.
+  manPar: '\u092E\u0928 ?\u092A\u0930',
+  pasand: '\u092A\u0938(?:\u0928\u094D|\u0902)\u0926',
+  accha: '\u0905\u091A\u094D\u091B\u093E (?:\u0928\u0939\u0940\u0902 )?\u0932\u0917\u0924\u093E',
+  allergy: '\u090F\u0932\u0930\u094D\u091C\u0940',
+  // Name, is.
+  naam: '\u0928\u093E\u092E',
+  ho: '\u0939\u094B|\u0939\u0948',
+  // I live, speak, eat, drink; I work, use; I do not eat, drink.
+  baschu: '(?:\u092C\u0938\u094D|\u092C\u094B\u0932\u094D|\u0916\u093E\u0928\u094D|\u092A\u093F\u0909\u0901)\u091B[\u0941\u094C]',
+  garchu: '(?:\u0915\u093E\u092E|\u092A\u094D\u0930\u092F\u094B\u0917) \u0917\u0930\u094D\u091B[\u0941\u094C]',
+  khanna: '\u0916\u093E\u0928\u094D\u0928[\u0901]?|\u0916\u093E\u0901\u0926\u093F\u0928'
+    + '|\u092A\u093F\u0909\u0901\u0926\u093F\u0928',
+  // The same in Hindi.
+  rehta: '(?:\u0930\u0939\u0924|\u092C\u094B\u0932\u0924|\u0916\u093E\u0924'
+    + '|\u092A\u0940\u0924)[\u093E\u0940\u0947] \u0939\u0942[\u0901\u0902]',
+  karta: '(?:\u0915\u093E\u092E'
+    + '|\u0907\u0938\u094D\u0924\u0947\u092E\u093E\u0932) \u0915\u0930\u0924[\u093E\u0940\u0947] \u0939\u0942[\u0901\u0902]',
+  nahiKhata: '\u0928\u0939\u0940\u0902 (?:\u0916\u093E\u0924|\u092A\u0940\u0924)[\u093E\u0940\u0947]',
+  // Tomorrow, the day after, weekdays; by a day.
+  bholi: '\u092D\u094B\u0932\u093F|\u092A\u0930\u094D\u0938\u093F',
+  bar: '(?:\u0906\u0907\u0924|\u0938\u094B\u092E|\u092E\u0902\u0917\u0932|\u092E\u0919\u094D\u0917\u0932'
+    + '|\u092C\u0941\u0927|\u092C\u093F\u0939[\u0940\u093F]|\u0936\u0941\u0915\u094D\u0930|\u0936\u0928\u093F)\u092C\u093E\u0930',
+  var: '(?:\u0930\u0935\u093F|\u0907\u0924|\u0938\u094B\u092E|\u092E\u0902\u0917\u0932|\u092C\u0941\u0927'
+    + '|\u0917\u0941\u0930\u0941|\u0936\u0941\u0915\u094D\u0930|\u0936\u0928\u093F)\u0935\u093E\u0930',
+  samma: '\u0938\u092E\u094D\u092E|\u0924\u0915',
+  // Particles and words after "my name" that ask to do something with it.
+  ko: '\u0915\u094B|\u0915\u093E|\u0915\u0940|\u0915\u0947|\u0932\u0947|\u0938\u0947|\u0932\u093E\u0908'
+    + '|\u092E\u0947\u0902|\u0915\u094D\u092F\u093E'
+    + '|\u092C\u0926\u0932|\u092C\u0926\u0932\u094B'
+    + '|\u0939\u091F\u093E|\u0939\u091F\u093E\u090A|\u0939\u091F\u093E\u0913|\u0930\u093E\u0916|\u0930\u0916|\u0930\u0916\u094B',
+} as const
+
+/** Whole words: \b knows only ASCII letters, and in Devanagari vowel signs are marks. */
+const LETTER = String.raw`[\p{L}\p{M}\p{N}_]`
+const words = (...forms: string[]): string => `(?<!${LETTER})(?:${forms.join('|')})(?!${LETTER})`
+const startOf = (...forms: string[]): string => `(?<!${LETTER})(?:${forms.join('|')})`
+/** A few words of the same sentence. */
+const NEAR = String.raw`[^.?!\u0964\n]{0,40}?`
+const MY = words('mero|mera|meri|hamro', DEVANAGARI.mero, DEVANAGARI.hamro)
+/** A name that is told, not one that is asked for or to be changed. */
+const NAME = `${words('na+m', DEVANAGARI.naam)}(?!\\s+${
+  words('ko|ka|ki|ke|k|le|se|lai|ma|mein|kya|change|badal|hata|rakh', DEVANAGARI.ko)})`
+/** Not "by tomorrow", which is said of the task at hand. */
+const NOT_BY = String.raw`(?!\s*(?:samma|tak|${DEVANAGARI.samma}))`
+/** Nepali "I ..." as people type it: baschu, baschhu, basxu. */
+const CHU = 'n?(?:chh?|x)a?u'
+const LATIN_DAYS = 'bholi|parsi|(?:a+ita|som|mangal|budha?|bihi|sh?ukra|sh?ani)bar|(?:ravi|it|som|mangal|budh|guru|sh?ukra|sh?ani)[vw]ar'
+  + '|(?:mon|tues|wednes|thurs|fri|satur|sun)day'
+
+/**
+ * The same in Nepali and Hindi, in Latin letters and in Devanagari, by clear forms only. "ma", "main" and "kal" alone
+ * are common in requests and in code, so they count only together with a word of liking, habit, name or living.
+ */
+const NEPALI_OR_HINDI = new RegExp([
+  // From now on; always.
+  words('aba ?(?:dekhi|bata)|ab ?se|sadhain?|(?:ha|hu)mesha', DEVANAGARI.abaDekhi, DEVANAGARI.abSe, DEVANAGARI.sadhai, DEVANAGARI.hamesha),
+  // I like; I am allergic to.
+  words('malai|mujhe|mujhko', DEVANAGARI.malai, DEVANAGARI.mujhe) + NEAR + startOf(
+    'man ?par|pasand|ramro lag(?:chh?a|xa|dain)|achh?a (?:nahin? )?lagta|allerg',
+    DEVANAGARI.manPar, DEVANAGARI.pasand, DEVANAGARI.accha, DEVANAGARI.allergy),
+  // My name; my sister's name is.
+  `${words('mero|mera', DEVANAGARI.mero)} ${NAME}`,
+  MY + NEAR + NAME + NEAR + words('ho|hai', DEVANAGARI.ho),
+  // I live, work, speak, use, eat; I do not eat.
+  words('ma|hami') + NEAR + words(`(?:bas|bol|kha+n|piu|(?:kaam|kam|use|prayog) gar)${CHU}|kha+(?:n|d|nd)i?na|piu(?:n|d|nd)ina`),
+  words(DEVANAGARI.ma) + NEAR + words(DEVANAGARI.baschu, DEVANAGARI.garchu, DEVANAGARI.khanna),
+  words('main?') + NEAR + words(
+    '(?:reh?t|raht|bolt|khat|peet|(?:kaam|kam|use|istemal) kart)[aei] h(?:u|un|oo|oon)', 'nahin? (?:khat|peet)[aei]'),
+  words(DEVANAGARI.main) + NEAR + words(DEVANAGARI.rehta, DEVANAGARI.karta, DEVANAGARI.nahiKhata),
+  // Something of mine tomorrow, the day after or on a weekday; Devanagari case endings are written onto the word.
+  MY + NEAR + words(LATIN_DAYS) + NOT_BY,
+  MY + NEAR + startOf(DEVANAGARI.bholi, DEVANAGARI.bar, DEVANAGARI.var) + NOT_BY,
+].join('|'), 'iu')
+
 /**
  * Whether a message may hold a preference or a date of the person's, so it is worth one short call.
  * @param text - what the person said.
  * @returns true when it sounds like one.
  */
 export function mayHoldPreference(text: string): boolean {
-  return text.trim().length >= 6 && (SOUNDS_LIKE.test(text) || THEIR_DATE.test(text))
+  return text.trim().length >= 6
+    && (SOUNDS_LIKE.test(text) || THEIR_DATE.test(text) || NEPALI_OR_HINDI.test(text.normalize('NFC')))
 }
 
 /** The person as the one who does, wants or cannot do something, not somebody or something of theirs. */
@@ -53,12 +187,14 @@ const RULE = /^(?:always|never|do not|don't|prefer|use|avoid|when|whenever|for (
 
 /**
  * Whether a fact holds for whatever the person asks for next: how they want things, what they cannot have, who they
- * are. Such a fact is needed exactly when nobody mentions it, so it cannot wait until somebody asks.
+ * are. Such a fact is needed exactly when nobody mentions it, so it cannot wait until somebody asks. Something that is
+ * over after a day never is one.
  * @param fact - its text and tags.
  * @returns whether it is a standing one.
  */
 export function isStanding(fact: { readonly content: string; readonly tags: readonly string[] }): boolean {
-  return fact.tags.includes(PREFERENCE_TAG) || ABOUT_THE_PERSON.test(fact.content) || RULE.test(fact.content)
+  return lastDay(fact.tags) === undefined
+    && (fact.tags.includes(PREFERENCE_TAG) || ABOUT_THE_PERSON.test(fact.content) || RULE.test(fact.content))
 }
 
 /**
@@ -75,7 +211,11 @@ export function parsePreferences(
     if (typeof item !== 'object' || item === null) return []
     const fact = 'fact' in item && typeof item.fact === 'string' ? item.fact.replace(/\s+/gu, ' ').trim().slice(0, 300) : ''
     if (fact.length < 8 || holdsSecret(fact)) return []
-    return [{ fact, topic: 'topic' in item && typeof item.topic === 'string' ? item.topic.trim().toLowerCase().slice(0, 40) : '' }]
+    const until = 'until' in item && typeof item.until === 'string' ? untilTag(item.until) : undefined
+    return [{
+      fact, topic: 'topic' in item && typeof item.topic === 'string' ? item.topic.trim().toLowerCase().slice(0, 40) : '',
+      ...until === undefined ? {} : { until },
+    }]
   })
   return { remember, outdated: (Array.isArray(gone) ? gone : []).filter((id): id is string => typeof id === 'string' && known.has(id)).slice(0, 4) }
 }

@@ -90,12 +90,136 @@ describe('preferences from what a person says', () => {
     }
   })
 
+  it('hears lasting statements in Nepali and Hindi, in either script', () => {
+    for (const said of [
+      'malai Firefox man parcha',
+      'malai dark theme man pardaina',
+      'aba dekhi Chrome use gara',
+      'ma aba Pokhara ma baschu',
+      'mero naam Raghu ho',
+      'mero bahini ko naam Sunita ho',
+      'sadhai Nepali ma jawaf deu',
+      'mero dentist ko appointment bholi cha',
+      'mero exam sukrabar ma cha',
+      'ma masu khanna',
+      'ma bank ma kaam garchu',
+      'mujhe chai pasand hai',
+      'mujhe mungfali se allergy hai',
+      'ab se Firefox use karo',
+      'hamesha PDF me save karo',
+      'main Delhi me rehta hu',
+      'mera naam Amit hai',
+      'meri flight somvar ko hai',
+      'main nahi khata pyaz',
+      '\u092E\u0932\u093E\u0908 \u091A\u093F\u092F\u093E \u092E\u0928 \u092A\u0930\u094D\u091B',
+      '\u092E\u0932\u093E\u0908 \u092C\u0926\u093E\u092E\u0915\u094B \u090F\u0932\u0930\u094D\u091C\u0940 \u091B',
+      '\u0905\u092C\u0926\u0947\u0916\u093F \u0928\u0947\u092A\u093E\u0932\u0940\u092E\u093E \u091C\u0935\u093E\u092B \u0926\u0947\u090A',
+      '\u0938\u0927\u0948\u0902 PDF \u092E\u093E \u0938\u0947\u092D \u0917\u0930',
+      '\u092E \u0905\u092C \u092A\u094B\u0916\u0930\u093E\u092E\u093E \u092C\u0938\u094D\u091B\u0941',
+      '\u092E \u092E\u093E\u0938\u0941 \u0916\u093E\u0928\u094D\u0928',
+      '\u092E\u0947\u0930\u094B \u0928\u093E\u092E \u0930\u093E\u092E \u0939\u094B',
+      '\u092E\u0947\u0930\u094B \u091C\u093E\u0901\u091A \u0936\u0941\u0915\u094D\u0930\u092C\u093E\u0930\u092E\u093E \u091B',
+      '\u092E\u0947\u0930\u094B \u0921\u093E\u0915\u094D\u091F\u0930\u0915\u094B \u0938\u092E\u092F \u092D\u094B\u0932\u093F \u091B',
+      '\u092E\u0941\u091D\u0947 \u091A\u093E\u092F \u092A\u0938\u0902\u0926 \u0939\u0948',
+      '\u0905\u092C \u0938\u0947 Firefox \u0907\u0938\u094D\u0924\u0947\u092E\u093E\u0932 \u0915\u0930\u094B',
+      '\u0939\u092E\u0947\u0936\u093E \u0939\u093F\u0902\u0926\u0940 \u092E\u0947\u0902 \u091C\u0935\u093E\u092C \u0926\u094B',
+      '\u092E\u0948\u0902 \u0926\u093F\u0932\u094D\u0932\u0940 \u092E\u0947\u0902 \u0930\u0939\u0924\u093E \u0939\u0942\u0901',
+      '\u092E\u0947\u0930\u093E \u0928\u093E\u092E \u0905\u092E\u093F\u0924 \u0939\u0948',
+      '\u092E\u0947\u0930\u0940 \u092A\u0930\u0940\u0915\u094D\u0937\u093E \u0938\u094B\u092E\u0935\u093E\u0930 \u0915\u094B \u0939\u0948',
+      '\u092E\u0948\u0902 \u092A\u094D\u092F\u093E\u091C \u0928\u0939\u0940\u0902 \u0916\u093E\u0924\u093E',
+      '\u092E\u0947\u0930\u094B \u0928\u093E\u092E \u0915\u093E\u091C\u0932 \u0939\u094B',
+      '\u092E\u0947\u0930\u093E \u0928\u093E\u092E \u0930\u093E\u0916\u0940 \u0939\u0948',
+    ]) expect(mayHoldPreference(said), said).toBe(true)
+  })
+
+  it('takes no request in Nepali or Hindi for a lasting statement', () => {
+    for (const wish of [
+      'yo file kholdeu',
+      'website banaideu',
+      'main.py kholo',
+      'main function thik gara',
+      'main branch ma push gara',
+      'malai euta website banaideu',
+      'malai yo code bujhaideu',
+      'mero report bholi samma banaideu',
+      'mero website ko color change gara',
+      'mero naam ko logo banaideu',
+      'mera naam hata do',
+      'mero project ko naam ke ho?',
+      'desktop ma folder banau',
+      'ma yo file kholna sakdina',
+      'kal wala file kholo',
+      'kal tak report bana do',
+      'mujhe ye error samjhao',
+      'mujhe ek script chahiye',
+      'mera code nahi chal raha',
+      'meri photo ka size kam karo',
+      'tab se error aa raha hai',
+      'jo main file use karta hai usko fix karo',
+      'aba yo test chalau',
+      'ab batao kya hua',
+      'bholi ko mausam kasto cha',
+      'file ma name column thapa',
+      'main server restart karo',
+      '\u092F\u094B \u092B\u093E\u0907\u0932 \u0916\u094B\u0932',
+      '\u092E\u0932\u093E\u0908 \u0935\u0947\u092C\u0938\u093E\u0907\u091F \u092C\u0928\u093E\u0907\u0926\u0947\u090A',
+      '\u092E\u0947\u0930\u094B \u0930\u093F\u092A\u094B\u0930\u094D\u091F \u092D\u094B\u0932\u093F\u0938\u092E\u094D\u092E \u092C\u0928\u093E\u0907\u0926\u0947\u090A',
+      '\u092E\u0947\u0930\u094B \u0928\u093E\u092E \u0939\u091F\u093E',
+      '\u092F\u0939 \u092B\u093E\u0907\u0932 \u0916\u094B\u0932\u094B',
+      '\u092E\u0941\u091D\u0947 \u090F\u0915 \u0938\u094D\u0915\u094D\u0930\u093F\u092A\u094D\u091F \u091A\u093E\u0939\u093F\u090F',
+      '\u092E\u0947\u0930\u0940 \u0930\u093F\u092A\u094B\u0930\u094D\u091F \u0938\u094B\u092E\u0935\u093E\u0930 \u0924\u0915 \u092C\u0928\u093E \u0926\u094B',
+      '\u092E\u0947\u0930\u0947 \u0915\u094B\u0921 \u092E\u0947\u0902 \u0917\u0932\u0924\u0940 \u0939\u0948',
+      '\u092D\u094B\u0932\u093F\u0915\u094B \u092E\u094C\u0938\u092E \u0915\u0938\u094D\u0924\u094B \u091B',
+      '\u0915\u0932 \u0915\u0940 \u092B\u093E\u0907\u0932 \u0916\u094B\u0932\u094B',
+      '\u0905\u092C \u092C\u0924\u093E\u0913 \u0915\u094D\u092F\u093E \u0939\u0941\u0906',
+      '\u092E\u0947\u0930\u093E \u0928\u093E\u092E \u092C\u0926\u0932 \u0926\u094B',
+      '\u092E\u0947\u0930\u094B \u0928\u093E\u092E \u0915\u0947 \u0939\u094B',
+    ]) expect(mayHoldPreference(wish), wish).toBe(false)
+  })
+
+  it('replaces an appointment that was moved, and keeps a birthday for good', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2027, 2, 1, 12) })
+    onTestFinished(() => { vi.useRealTimers() })
+    const { ctx, adapter, say } = await host()
+    adapter.reply = JSON.stringify({ remember: [
+      { fact: 'The person has a dentist appointment on 5 March 2027.', topic: 'dentist', until: '2027-03-05' },
+      { fact: 'The person has their birthday on 2 February.', topic: 'birthday' },
+    ] })
+    await say('My dentist appointment is on 5 March, and my birthday is on 2 February')
+    const known = await ctx.memoryStore.preferences()
+    const dentist = known.find(fact => fact.content.includes('dentist'))
+    expect(dentist?.tags).toEqual(['dentist', 'until:2027-03-05'])
+    expect(known.find(fact => fact.content.includes('birthday'))?.tags).toEqual(['birthday', 'preference'])
+    adapter.reply = JSON.stringify({
+      remember: [{ fact: 'The person has a dentist appointment on 12 March 2027.', topic: 'dentist', until: '2027-03-12' }],
+      outdated: [dentist?.id.slice(0, 8)],
+    })
+    await say('They moved my dentist appointment to Friday')
+    expect(JSON.stringify(adapter.requests[1]?.messages)).toContain('5 March 2027')
+    expect((await ctx.memoryStore.preferences()).map(fact => fact.content).toSorted()).toEqual([
+      'The person has a dentist appointment on 12 March 2027.', 'The person has their birthday on 2 February.',
+    ])
+    // Once it has passed, nothing offers it any more; a birthday comes back.
+    vi.setSystemTime(new Date(2027, 2, 13, 0, 1))
+    expect((await ctx.memoryStore.preferences()).map(fact => fact.content)).toEqual(['The person has their birthday on 2 February.'])
+    // The same words again mean a new one, with a new last day or none.
+    const again = 'The person has a dentist appointment on 12 March 2027.'
+    expect((await ctx.memoryStore.storeEpisode({ content: again })).tags).toEqual(['dentist'])
+    await ctx.memoryStore.storeEpisode({ content: again, tags: ['until:2027-04-20'] })
+    expect((await ctx.memoryStore.storeEpisode({ content: again, tags: ['until:2027-04-10'] })).tags).toEqual(['dentist', 'until:2027-04-10'])
+    expect((await ctx.memoryStore.storeEpisode({ content: again })).tags).toEqual(['dentist', 'until:2027-04-10'])
+  })
+
   it('keeps no credentials and nothing malformed', () => {
     const reply = (fact: unknown) => ({ remember: [{ fact, topic: 'x' }] })
     expect(parsePreferences(reply('The person uses the password: hunter2'), new Set()).remember).toEqual([])
     expect(parsePreferences(reply(7), new Set()).remember).toEqual([])
     expect(parsePreferences(undefined, new Set()).remember).toEqual([])
     expect(parsePreferences(reply('The person lives in Kathmandu.'), new Set()).remember).toEqual([{ fact: 'The person lives in Kathmandu.', topic: 'x' }])
+    const until = (day: unknown) =>
+      parsePreferences({ remember: [{ fact: 'The person has an exam.', until: day }] }, new Set()).remember[0]?.until
+    expect(until('2027-03-05')).toBe('until:2027-03-05')
+    for (const day of ['5 March', '2027-13-01', '2027-3-5', 7, '']) expect(until(day), String(day)).toBeUndefined()
   })
 
   it('looks back once on a whole conversation when it rests, not after every message', async () => {
@@ -127,5 +251,8 @@ describe('isStanding', () => {
     for (const content of ['The user\'s sister is called Sunita.', 'Kiran prefers tea without sugar.', 'Backups run on Karnali at 02:30.',
       'The user is called Raj.']) expect(fact(content), content).toBe(false)
     expect(fact('Two spaces of indentation', ['preference'])).toBe(true)
+    expect(fact('The person has a dentist appointment.', ['preference', 'until:2027-03-05'])).toBe(false)
+    // A free tag that names no day is no last day.
+    expect(fact('Two spaces of indentation', ['preference', 'until:friday'])).toBe(true)
   })
 })

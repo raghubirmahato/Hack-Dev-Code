@@ -4159,13 +4159,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async preferences(): Promise<EpisodicMemory[]>',
-        description: 'Every remembered preference, the latest first, also those an agent stored without the tag.',
+        description: 'Every remembered preference, the latest first, also those an agent stored without the tag, and what is still to come.',
         parameters: [],
-        returns: 'episodic memories tagged as preferences or stored as important as one.',
+        returns: 'episodic memories tagged as preferences, stored as important as one, or with a last day; none that has passed.',
       },
       {
         signature: 'async aboutPerson(limit: number, except: ReadonlySet<string>): Promise<EpisodicMemory[]>',
-        description: 'Facts about the person, their people and their things, the most important and latest first.',
+        description: 'Facts about the person, their people and their things, the most important and latest first, without what has passed.',
         parameters: [{ name: 'limit', description: 'most facts.' }, { name: 'except', description: 'ids to leave out.' }],
         returns: 'the facts.',
       },
@@ -13691,7 +13691,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ResolvedNormalRetryPolicy',
-    declaration: 'export interface ResolvedNormalRetryPolicy extends ResolvedRetryBackoff {\n    readonly mode: \'normal\';\n    readonly maxRetries: number;\n    readonly networkRetries: number;\n    readonly retryableCodes: readonly string[];\n}',
+    declaration: 'export interface ResolvedNormalRetryPolicy extends ResolvedRetryBackoff {\n    readonly mode: \'normal\';\n    readonly maxRetries: number;\n    readonly networkRetries: number;\n    readonly outageRetries: number;\n    readonly retryableCodes: readonly string[];\n}',
   },
   {
     name: 'ResolvedRetryBackoff',

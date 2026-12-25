@@ -61,3 +61,25 @@ it('shows a lesson that holds a long call whole', async () => {
   expect(text).toContain(`${call}; ${call}`)
   await ctx.fiber.dispose()
 })
+
+it('finds the one lesson that fits among many that share a word, and says that it is from another folder', async () => {
+  const ctx = new Context()
+  provideWorkingDirectoryFixture(ctx, tmpdir())
+  await ctx.plugin(LocalFileSystem, { cwd: tmpdir() })
+  await ctx.plugin(MemoryStoreService, { dbPath: ':memory:' })
+  await ctx.plugin(BrainService, { dbPath: ':memory:' })
+  for (let index = 0; index < 30; index++) {
+    const id = String(index)
+    await ctx.memoryStore.upsertPlaybook({ name: `oven-${id}`, trigger: 'When somebody says please, printed or not', steps: ['Ask first'] })
+    await ctx.memoryStore.recordPlaybookOutcome(`oven-${id}`, true)
+  }
+  await ctx.memoryStore.upsertPlaybook({
+    name: 'summer-poster', domain: 'folder:/elsewhere', trigger: 'When the poster of the bakery is due', steps: ['Use tray 2'],
+  })
+  const session = { header: { cwd: '/here' } } as unknown as Session
+  const text = await ctx.brain.bringToMind(session, 'Could you please do this for me: the bakery wants its poster printed')
+  expect(text).toContain('Use tray 2')
+  expect(text).toContain('learned in another folder')
+  expect(text).not.toContain('Ask first')
+  await ctx.fiber.dispose()
+})

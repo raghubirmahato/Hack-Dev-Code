@@ -34,6 +34,8 @@ export interface TaskRecord {
   readonly calls: number
   /** Set while the task still runs or when it was broken off. */
   readonly unfinished?: true
+  /** Playbooks that the agent followed and recorded as failed. */
+  readonly failedLessons?: readonly string[]
 }
 
 /** Arguments that hold what was typed or written, which belongs to the person. */
@@ -97,11 +99,40 @@ function publicArguments(raw: string): string {
   }
 }
 
+/** The arguments of a call, or undefined when they cannot be read. */
+function readArguments(raw: string): Readonly<Record<string, unknown>> | undefined {
+  try {
+    const args: unknown = JSON.parse(raw)
+    return typeof args === 'object' && args !== null ? Object.fromEntries(Object.entries(args)) : undefined
+  } catch (_notJson) {
+    // The tool cannot read such arguments either, so the call did nothing.
+    return undefined
+  }
+}
+
 /**
- * Put one finished turn into a record.
+ * Which playbooks the agent itself said worked or failed; one failure outweighs a success.
+ * @param events - the turn's events.
+ * @returns the outcome by playbook name.
+ */
+export function recordedOutcomes(events: readonly SessionEvent[]): ReadonlyMap<string, boolean> {
+  const outcomes = new Map<string, boolean>()
+  for (const event of events) {
+    if (event.type !== 'tool/call' || event.data.name !== 'memory_store') continue
+    const args = readArguments(event.data.arguments)
+    if (args?.['kind'] !== 'outcome' || typeof args['name'] !== 'string' || typeof args['succeeded'] !== 'boolean') continue
+    const name = args['name'].trim()
+    outcomes.set(name, args['succeeded'] && outcomes.get(name) !== false)
+  }
+  return outcomes
+}
+
+/**
+ * Put one finished turn into a record. Calls of the memory tools are no work of the task, so they are neither shown nor
+ * counted; playbooks that one of them recorded as failed are named.
  * @param events - the turn's events.
  * @param minCalls - tool calls a turn needs to be worth a lesson.
- * @returns the record, or undefined for a turn without enough work or one whose agent stored a lesson itself.
+ * @returns the record, or undefined for a turn without enough work or one whose agent stored a playbook itself.
  */
 export function taskRecord(events: readonly SessionEvent[], minCalls: number): TaskRecord | undefined {
   const calls = new Map<string, string>()
@@ -111,7 +142,8 @@ export function taskRecord(events: readonly SessionEvent[], minCalls: number): T
     if (event.type === 'user/message' && event.data.source.kind === 'user') {
       request = `${request}\n${extractTextContent(event.data.content, { separator: ' ' })}`
     } else if (event.type === 'tool/call') {
-      if (event.data.name === 'memory_store') return undefined
+      if (event.data.name === 'memory_store' && readArguments(event.data.arguments)?.['kind'] === 'playbook') return undefined
+      if (event.data.name.startsWith('memory_')) continue
       calls.set(event.data.callId, `${event.data.name} ${cut(publicArguments(event.data.arguments), event.data.name === 'desktop_sequence' ? CALL_CHARS : 400)}`)
     } else if (event.type === 'tool/result') {
       const call = calls.get(event.data.message.toolCallId)
@@ -127,7 +159,11 @@ export function taskRecord(events: readonly SessionEvent[], minCalls: number): T
     }
   }
   if (request.trim() === '' || actions.length < minCalls) return undefined
-  return { request: cut(request, 1500), actions: actions.slice(-MAX_ACTIONS), answer: cut(answer, 1200), calls: actions.length }
+  const failedLessons = [...recordedOutcomes(events)].filter(([, succeeded]) => !succeeded).map(([name]) => name)
+  return {
+    request: cut(request, 1500), actions: actions.slice(-MAX_ACTIONS), answer: cut(answer, 1200), calls: actions.length,
+    ...failedLessons.length === 0 ? {} : { failedLessons },
+  }
 }
 
 /** A word of a playbook's steps that is copied rather than said: a path, switch, value, file name or key chord. */
@@ -135,7 +171,7 @@ const EXACT = /[\p{L}\p{N}_$%~@.:/\\+-]*[_./\\+$%\d-][\p{L}\p{N}_$%~@.:/\\+-]*/g
 /** Share of a playbook's exact words that a task must have used to count as having followed it. */
 const FOLLOWED_SHARE = 0.6
 /** Tool names and argument keys: every call of a tool holds them, so they tell nothing about what it did. */
-const CALL_WORDS = /(?<!\\)"[\w-]+"\s*:|(?<![\w./\\-])[a-z]\w*(?=\s+\{")/giu
+export const CALL_WORDS = /(?<!\\)"[\w-]+"\s*:|(?<![\w./\\-])[a-z]\w*(?=\s+\{")/giu
 const TOOL_NAME = /^(?:desktop|browser|memory|mcp)_\w+$/u
 /** A step that spells out a call for work in windows. */
 const WINDOW_CALL = /\bdesktop_\w+\s*\{/u

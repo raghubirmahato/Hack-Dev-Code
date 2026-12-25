@@ -106,6 +106,46 @@ describe('lessons from finished tasks', () => {
     expect(off.adapter.requests).toHaveLength(0)
   })
 
+  it('learns from a task whose agent stored a fact, and shows no call of the memory tools', async () => {
+    const { ctx, adapter } = await host()
+    const stored: [string, object] = ['memory_store', { kind: 'episode', content: 'The person has a cat.' }]
+    await play(ctx, [['memory_recall', { query: 'deploy' }], ...WORK, stored])
+    await ctx.memoryStore.finishLessons()
+    expect(adapter.requests).toHaveLength(1)
+    const sent = JSON.stringify(adapter.requests[0]?.messages)
+    expect(sent).not.toContain('memory_')
+    expect(sent).toContain('\\"calls\\":4')
+    expect(await ctx.memoryStore.listPlaybooks()).toHaveLength(1)
+    // Such calls alone are no work.
+    await play(ctx, [...WORK.slice(0, 2), stored])
+    await ctx.memoryStore.finishLessons()
+    expect(adapter.requests).toHaveLength(1)
+  })
+
+  it('replaces a lesson that the agent recorded as failed, although every call ended well and it once took fewer', async () => {
+    const { ctx, adapter } = await host()
+    await ctx.memoryStore.upsertPlaybook({ name: 'print-badge', trigger: 'Making a badge', steps: ['Choose the old layout'] })
+    await ctx.memoryStore.recordPlaybookRun('print-badge', 2, true)
+    adapter.reply = JSON.stringify({ lessons: [{ ...LESSON, name: 'print-badge', steps: ['Choose the new layout'] }] })
+    const reads: [string, object][] = [['read', { file_path: 'a' }], ['read', { file_path: 'b' }], ['read', { file_path: 'c' }]]
+    await play(ctx, reads)
+    await ctx.memoryStore.finishLessons()
+    expect((await ctx.memoryStore.getPlaybook('print-badge'))?.steps).toEqual(['Choose the old layout'])
+    await play(ctx, [...reads, ['memory_store', { kind: 'outcome', name: 'print-badge', succeeded: false }]])
+    await ctx.memoryStore.finishLessons()
+    // The lesson shares no word with the task; it is shown because it failed.
+    expect(JSON.stringify(adapter.requests[1]?.messages)).toContain('Choose the old layout')
+    const corrected = await ctx.memoryStore.getPlaybook('print-badge')
+    expect(corrected?.steps).toEqual(['Choose the new layout', 'Avoid: plain mode'])
+    expect(corrected?.bestCalls).toBeUndefined()
+    // One of another folder is not offered for correction here.
+    await ctx.memoryStore.upsertPlaybook({ name: 'seal-letter', domain: 'folder:/elsewhere', trigger: 'Sealing', steps: ['Press hard'] })
+    await play(ctx, [...reads, ['memory_store', { kind: 'outcome', name: 'seal-letter', succeeded: false }]])
+    await ctx.memoryStore.finishLessons()
+    expect(adapter.requests).toHaveLength(3)
+    expect(JSON.stringify(adapter.requests[2]?.messages)).not.toContain('seal-letter')
+  })
+
   it('learns from a task that was broken off, and from a long one while it runs', async () => {
     const { ctx, adapter } = await host()
     await play(ctx, WORK, { kind: 'aborted' })
@@ -134,8 +174,10 @@ describe('lessons from finished tasks', () => {
       adapter.reply = JSON.stringify({ lessons: JSON.stringify(options.messages).includes('unfinished') ? guesses : [LESSON] })
       return scripted(options)
     }
-    await play(ctx, [...WORK, ...WORK], { kind: 'completed' }, 50)
+    // A fact that the agent stored on the way changes nothing about that.
+    await play(ctx, [...WORK, ...WORK, ['memory_store', { kind: 'episode', content: 'The person has a cat.' }]], { kind: 'completed' }, 50)
     await ctx.memoryStore.finishLessons()
+    expect(adapter.requests).toHaveLength(2)
     expect((await ctx.memoryStore.listPlaybooks()).map(({ name }) => name).toSorted()).toEqual(['deploy-script-needs-region', 'known-before'])
   })
 
