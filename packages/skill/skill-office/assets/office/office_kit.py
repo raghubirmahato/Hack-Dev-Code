@@ -36,6 +36,11 @@ LETTERS AND REPORTS (Latin, Devanagari and other scripts get a font that has the
     t.chart('column', ['Jan', 'Feb'], {'Tea': [3, 5]}, 15, 6.5)   # bar, column, line, pie; width and height in cm
     t.save()                                              # then document_convert for a PDF
 
+HOW SURE IS IT (df is a pandas table; well under a second, so write no random tests of your own)
+    from office_kit import sure
+    r = sure(df, 'product', 'revenue')                    # prints and returns one line per product: count, total, share and average, each with its 95 % range,
+                                                          # and says whether the products differ or whether chance alone would do that
+
 Every object is plain python-pptx, openpyxl or python-docx underneath: s.page, b.wb, t.doc. Then look at the result once with document_render.
 """
 import datetime
@@ -326,6 +331,8 @@ class Page:
             ink, page = self._rgb('ink'), self._rgb('page')
             c.value_axis.major_gridlines.format.line.color.rgb = RGBColor(*(round(p + (i - p) * .18) for i, p in zip(ink, page)))
             c.value_axis.major_gridlines.format.line.width = Pt(.5)
+            if kind != 'line' and min((v for vs in series.values() for v in vs if v is not None), default=0) >= 0:
+                c.value_axis.minimum_scale = 0   # Bars that do not start at zero lie.
             if kind == 'bar':   # The first name on top, the scale still below.
                 from pptx.oxml.ns import qn
                 c.category_axis.reverse_order = True
@@ -339,6 +346,42 @@ class Page:
 
     def notes(self, text):
         self.page.notes_slide.notes_text_frame.text = text
+
+
+def sure(df, by, value, tries=4000, seed=1):
+    """How much of a difference between groups is more than chance: ranges from resampling, a verdict from shuffling."""
+    import numpy as np
+    import pandas as pd
+    d = df[[by, value]].dropna()
+    codes, names = pd.factorize(d[by], sort=True)
+    v, k, n = d[value].to_numpy(float), len(names), len(d)
+    if k < 2 or n < 5:
+        print(f'{value} by {by}: {n} rows in {k} groups are too few to compare.')
+        return None
+    rng, count = np.random.default_rng(seed), np.bincount(codes, minlength=k)
+    tries = max(200, min(tries, 40_000_000 // n))
+
+    def spread(sums, counts):
+        """Variation between the groups' averages."""
+        return (counts * (sums / np.maximum(counts, 1) - v.mean()) ** 2).sum(-1)
+
+    totals, counts, chance = np.empty((tries, k)), np.empty((tries, k)), np.empty(tries)
+    for t in range(tries):
+        i = rng.integers(0, n, n)
+        totals[t], counts[t] = np.bincount(codes[i], v[i], k), np.bincount(codes[i], minlength=k)
+        chance[t] = spread(np.bincount(codes, rng.permutation(v), k), count)
+    total = np.bincount(codes, v, k)
+    p = (1 + (chance >= spread(total, count) * (1 - 1e-9)).sum()) / (tries + 1)
+    low, high = np.nanpercentile(totals / totals.sum(1, keepdims=True) * 100, [2.5, 97.5], axis=0)
+    with np.errstate(invalid='ignore', divide='ignore'):
+        alow, ahigh = np.nanpercentile(totals / counts, [2.5, 97.5], axis=0)
+    out = pd.DataFrame({'count': count, 'total': total, 'share %': total / total.sum() * 100, 'share from': low, 'share to': high,
+                        'average': total / count, 'average from': alow, 'average to': ahigh}, index=pd.Index(names, name=by))
+    out = out.sort_values('total', ascending=False)
+    says = ('clearly more than chance' if p < .01 else 'probably more than chance' if p < .05 else 'may well be chance')
+    out.attrs.update(p=float(p), verdict=says)
+    print(f'{value} by {by}, {n} rows, 95 % ranges\n{out.round(1).to_string()}\nDifferences between the averages: {says} (p = {p:.3f}).')
+    return out
 
 
 class Deck:

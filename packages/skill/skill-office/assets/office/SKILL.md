@@ -9,7 +9,7 @@ description: Create, read, edit, and validate Word, PowerPoint, and Excel files 
 
 ## A new presentation, workbook, letter, report or PDF
 
-A PDF is made here too: write it with `Doc`, charts and tables included, turn it into a PDF with `document_convert`, and copy that to its place. Install no PDF or chart library. For statistics, `pandas` and `numpy` are there; a few plain figures, such as counts, shares and ranges, say how sure a finding is.
+A PDF is made here too: write it with `Doc`, charts and tables included, turn it into a PDF with `document_convert`, and copy that to its place. Install no PDF, chart or statistics library. To analyse a table, one script with `pandas` and the kit's `sure` prints all the figures a report needs and how sure they are; then write the report. The charts are finished as they come: do not try them out first.
 
 Use the kit below. Write one short script that holds only the content, usually 20 to 60 lines, run it, mend what `save()` prints, look at the result once with `document_render`, and deliver. Do not write helpers of your own for text boxes, shapes, tables, charts, totals or fonts, do not plan coordinates in your thinking, and do not look for other libraries: place things roughly, look, and move what sits badly. The objects of python-pptx, openpyxl and python-docx are there for anything the kit lacks.
 
