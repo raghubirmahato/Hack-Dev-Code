@@ -63,8 +63,8 @@ describe('Cua Driver native provider', () => {
     const displayTools = process.platform === 'win32' || process.platform === 'linux'
       ? [
         'desktop_setup', 'desktop_list_displays', 'desktop_screenshot', 'desktop_pointer', 'desktop_drag', 'desktop_scroll',
-        'desktop_keys', 'desktop_type', 'desktop_window', 'desktop_open', 'desktop_element', 'desktop_ocr', 'desktop_sequence',
-        'desktop_playbook',
+        'desktop_keys', 'desktop_type', 'desktop_window', 'desktop_open', 'desktop_element', 'desktop_fill', 'desktop_ocr',
+        'desktop_sequence', 'desktop_playbook',
       ]
       : []
     expect(ctx.tools.getAll().map(tool => tool.name)).toEqual([...catalog.tools.map(tool => `cua_driver_native__${tool.name}`), ...displayTools])

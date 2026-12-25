@@ -494,3 +494,57 @@ describe('launching apps and moving windows', () => {
     expect(opCommand(op)).toBe('place 42 -10 20 800 600')
   })
 })
+
+describe('desktop_fill', () => {
+  /** A dialog that keeps what is done to it. */
+  function form(options: { deaf?: string } = {}): { backend: DisplayBackend; state: Record<string, string>; actions: string[] } {
+    const { backend, actions } = fakeDesktop()
+    const state: Record<string, string> = { Item: '', Kind: 'Sale', Paid: 'unchecked', open: 'collapsed' }
+    backend.readText = async () => `[1] Window "Save As"
+[2] Text "Item" @(110,200)
+[3] Edit "Item" = "${state['Item'] ?? ''}" @(300,200)
+[4] ComboBox "Kind" = "${state['Kind'] ?? ''}" @(300,240) (${state['open'] ?? ''})
+[5] ListItem "Sale"
+[6] ListItem "Refund"
+[7] CheckBox "Paid" @(300,280) (${state['Paid'] ?? ''})
+[8] Button "Save" @(700,560)`
+    backend.elementPoint = async (_handle, index) => ({ x: 300, y: 100 + index * 40 })
+    backend.elementAction = async (_handle, index, action, value) => {
+      actions.push(`${action} [${String(index)}]${value === undefined ? '' : ` ${value}`}`)
+      if (options.deaf === `[${String(index)}]`) return 'done'
+      if (action === 'set_value') state['Item'] = value ?? ''
+      if (action === 'expand' || action === 'collapse') state['open'] = `${action}ed`.replace('eed', 'ed')
+      if (action === 'select') state['Kind'] = index === 6 ? 'Refund' : 'Sale'
+      if (action === 'toggle') state['Paid'] = 'checked'
+      return 'done'
+    }
+    return { backend, state, actions }
+  }
+  const fields = [{ field: 'item', value: 'Glue sticks' }, { field: 'Kind', value: 'refund' }, { field: 'Paid', value: 'yes' }]
+
+  it('operates every kind of field, reads the form back and presses the button', async () => {
+    const { backend, state, actions } = form()
+    await mount(backend)
+    const result = await call('desktop_fill', { fields, submit: 'Save' })
+    expect(result.isError).toBe(false)
+    expect(state).toEqual({ Item: 'Glue sticks', Kind: 'Refund', Paid: 'checked', open: 'collapsed' })
+    expect(result.text).toContain('Filled 3 of 3 fields')
+    expect(result.text).toContain('Now in front')
+    expect(actions.some(action => action.startsWith('pointer'))).toBe(true)
+    // What is right already stays as it is.
+    actions.length = 0
+    await call('desktop_fill', { fields: [{ field: 'Paid', value: 'yes' }] })
+    expect(actions.filter(action => action.startsWith('toggle'))).toEqual([])
+  })
+
+  it('does not press the button when a field did not take its value or is not there', async () => {
+    const { backend, actions } = form({ deaf: '[3]' })
+    await mount(backend)
+    const result = await call('desktop_fill', { fields: [...fields, { field: 'Phone', value: '1' }], submit: 'Save' })
+    expect(result.text).toContain('Filled 2 of 4 fields')
+    expect(result.text).toContain('- item: NOT set')
+    expect(result.text).toContain('- Phone: NOT set (no single field has this label)')
+    expect(result.text).toContain('was not pressed')
+    expect(actions.filter(action => action.startsWith('pointer'))).toEqual([])
+  })
+})

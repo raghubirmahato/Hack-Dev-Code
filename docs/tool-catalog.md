@@ -3830,7 +3830,7 @@ Source: [`packages/memory/memory-store/src/tools.ts`](../packages/memory/memory-
 
 ### `memory_store`
 
-Persist an episodic fact, create or update a procedural playbook, or record whether applying a playbook succeeded.
+Persist an episodic fact, create or update a procedural playbook, record whether applying a playbook succeeded, or forget what the person wants forgotten.
 
 ```json
 {
@@ -3838,12 +3838,20 @@ Persist an episodic fact, create or update a procedural playbook, or record whet
   "properties": {
     "kind": {
       "type": "string",
-      "description": "Operation kind: \"episode\" saves a fact, \"playbook\" creates or updates a reusable procedure, \"outcome\" increments a playbook success or failure count.",
+      "description": "Operation kind: \"episode\" saves a fact, \"playbook\" creates or updates a reusable procedure, \"outcome\" increments a playbook success or failure count, \"forget\" removes the memories in ids for good.",
       "enum": [
         "episode",
         "playbook",
-        "outcome"
+        "outcome",
+        "forget"
       ]
+    },
+    "ids": {
+      "type": "array",
+      "description": "For kind \"forget\": ids of facts, or names of playbooks, from memory_recall. For kind \"episode\": ids of older facts that this one corrects; they are removed.",
+      "items": {
+        "type": "string"
+      }
     },
     "content": {
       "type": "string",

@@ -17,6 +17,7 @@ import { createMcpToolDefinition } from '@hackdevcode/dsh-mcp-client'
 import { defineTool } from '@hackdevcode/dsh-tools'
 import { holdsKey } from '@hackdevcode/dsh-llm'
 import type { ToolDefinition, ToolExecution } from '@hackdevcode/dsh-tools'
+import { dateOrder, findField, formFields, isChosen, isoDate, isOn, shows, wantsOn, type FormField } from './fill.ts'
 import { parseKeys } from './keys.ts'
 import type { Chord } from './keys.ts'
 import { formatMatchNote, parseControlLines, rankControlMatches, selectControlMatch } from './match.ts'
@@ -3136,6 +3137,7 @@ export const DISPLAY_GUIDANCE = `Whole-desktop tools use the real mouse and keyb
 - Several monitors may be connected: desktop_list_displays shows each with its position on the virtual desktop. desktop_screenshot captures one display or all of them (scaled to max_dimension) and returns how to turn an image point into desktop coordinates.
 - desktop_pointer, desktop_drag and desktop_scroll act at virtual-desktop coordinates on any display. desktop_keys presses key chords (ctrl+s, win+r, "alt+tab enter") and desktop_type types any text, both into the foreground window; pass window (a handle) or title to bring that window to the front first. Their result names the window that received the input: check it before continuing.
 - desktop_window lists top-level windows and dialogs with handles and processes; focuses, minimizes, maximizes, restores or closes one (close asks the app to close, so it may show a save prompt); and waits for a window to appear or close, which beats repeated screenshots after launching or opening something. desktop_open opens a file, folder, URL or settings page such as ms-settings:display with its default app.
+- To enter two or more values in a window (a form, a dialog, settings), use one desktop_fill call with every field, its value and the button to press; it handles lists, dates, numbers and check boxes and says what each field shows afterwards.
 - Work in few steps; each tool call costs a full model round trip. Put actions whose outcome you can predict into one desktop_sequence call (open or launch, wait for the window, focus, type, press keys) and end it with a read step to check the result in the same call.
 - Check results cheaply: desktop_window read (or a read step) returns a window's text, labels and values; use desktop_screenshot, which returns the image itself, only when layout or graphics matter, and capture one window rather than the whole screen. Window actions and waits already confirm their outcome, so do not list or capture again just to re-check them.
 - When a dialog you did not expect blocks the work (an app's crash-recovery question, "save changes?", an update or tip window), read it and answer it in the way that keeps the person's data: restore or keep rather than discard, and cancel when unsure. Close apps you opened through their window (desktop_window close), never by killing them, so they do not ask to recover next time. System permission prompts (GNOME's "Remote Desktop / Allow Remote Interaction", UAC, keyring) are the person's to answer: tell them what is waiting and continue once they have.
@@ -3212,7 +3214,7 @@ export interface DisplayToolOptions {
 /** Every tool registered by {@link registerDisplayTools}. */
 const DISPLAY_TOOL_NAMES: ReadonlySet<string> = new Set([
   'desktop_setup', 'desktop_list_displays', 'desktop_screenshot', 'desktop_pointer', 'desktop_drag', 'desktop_scroll',
-  'desktop_keys', 'desktop_type', 'desktop_window', 'desktop_open', 'desktop_element', 'desktop_ocr',
+  'desktop_keys', 'desktop_type', 'desktop_window', 'desktop_open', 'desktop_element', 'desktop_fill', 'desktop_ocr',
   'desktop_sequence', 'desktop_playbook',
 ])
 
@@ -4504,6 +4506,36 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     },
   })), options)
 
+  ctx.tools.register(watched(defineTool({
+    name: 'desktop_fill',
+    description: 'Fill in a form in one call: name each field by its label and give the value it should have. Text boxes, drop-down lists, check boxes, options, numbers, sliders and dates are each operated their own way, '
+      + 'then the form is read back and the result says what every field shows. Use it whenever two or more fields are to be set, instead of a call per field. '
+      + 'submit names the button to press once the fields are right; it is not pressed when one shows something else.',
+    parameters: {
+      fields: {
+        type: 'array',
+        required: true,
+        description: 'The fields in the order to fill them.',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            field: { type: 'string', required: true, description: 'Label of the field as the window shows it.' },
+            value: { type: 'string', required: true, description: 'Text or number to enter, the entry to choose, yes or no for a check box, a date as YYYY-MM-DD.' },
+          },
+        },
+      },
+      submit: { type: 'string', description: 'Name of the button to press afterwards, such as "Save" or "Add".' },
+      ...focusParameters,
+    },
+    output: { schema: DONE_SCHEMA, render: (_args, value) => [{ type: 'text', text: value.done }] },
+    async execute(args: FillArgs, execution) {
+      if (args.fields.length === 0) throw new CuaDriverError('fields is empty', 'CUA_DRIVER_INVALID_ARGUMENT')
+      const { done, submitted } = await exclusive(execution.signal, () => fillForm(args, execution.signal, ownerOf(execution)))
+      return { done: `${done}${submitted ? await observe(true, execution.signal, true) : ''}` }
+    },
+  })), options)
+
   ctx.tools.register(defineTool({
     name: 'desktop_ocr',
     description: 'Read the text shown on screen with text recognition: one window, one display, a region, or every display. Works for anything visible, including apps without accessible controls, games, remote desktops, images and video. '
@@ -4900,6 +4932,116 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     await backend.type(args.value ?? '', (args.value ?? '').length > PASTE_THRESHOLD, signal)
     const how = focused ? 'focused' : `clicked at (${String(x)}, ${String(y)})`
     return withNote(`[${String(index)}] takes no direct value or belongs to a dialog that reads only typed input, so it was ${how}, its text selected and "${(args.value ?? '').slice(0, 80)}" typed.`)
+  }
+
+  /** Give one control of a form its value, the way a person would operate that kind of control. */
+  async function setField(window: WindowInfo, field: FormField, value: string, signal: AbortSignal, owner: string): Promise<void> {
+    const step = (action: string, extra: Partial<ElementArgs> = {}): Promise<string> =>
+      elementStep({ action, index: field.index, window: window.handle, ...extra }, signal, owner)
+    const now = async (): Promise<FormField | undefined> => findField(formFields(await backend.readText(window.handle)), field.name, value)
+    /** Focus the control without moving the pointer where the app allows it. */
+    const focus = async (): Promise<void> => { await step('focus').catch(() => step('click')) }
+    if (field.kind === 'check') {
+      if (isOn(field) !== wantsOn(field, value)) await step('toggle')
+      return
+    }
+    if (field.kind === 'radio') {
+      if (wantsOn(field, value) && isOn(field) !== true) await step('select')
+      return
+    }
+    if (field.kind === 'date') {
+      const date = isoDate(value)
+      if (date === undefined) throw new CuaDriverError('give the date as YYYY-MM-DD', 'CUA_DRIVER_INVALID_ARGUMENT')
+      const parts = dateOrder(field.value ?? '').map(part => String(date[part]).padStart(2, '0'))
+      if (field.role === 'Edit') {
+        await step('set_value', { value: parts.join(/\D/u.exec((field.value ?? '').replace(/^\D+/u, ''))?.[0] ?? '/') })
+        return
+      }
+      // A date picker takes year, month and day one after the other, the arrow key going from one to the next.
+      await focus()
+      for (const [at, part] of parts.entries()) {
+        if (at > 0) await backend.keys(parseKeys('right'), signal)
+        await backend.type(part, false, signal)
+      }
+      return
+    }
+    /** Replace what the control holds from the keyboard, and leave it, which is when many controls take a value. */
+    const typed = async (): Promise<void> => {
+      await focus()
+      await backend.keys(parseKeys('ctrl+a'), signal)
+      await backend.type(value, false, signal)
+      await backend.keys(parseKeys('tab'), signal)
+    }
+    if (field.kind !== 'choice') {
+      // Some number boxes report limits that are not theirs and refuse a value that a person can type.
+      await step('set_value', { value }).catch(async (error: unknown) => {
+        signal.throwIfAborted()
+        if (field.kind !== 'number') throw error
+        await typed()
+      })
+      return
+    }
+    await step('expand').catch(() => '')
+    await pause(OPTION_SETTLE_MS, signal)
+    const wanted = value.trim().toLowerCase()
+    const option = parseControlLines((await backend.readText(window.handle)).split('\n'))
+      .filter(control => OPTION_ROLES.has(control.role) && control.name.trim().toLowerCase() === wanted)
+      .toSorted((left, right) => Number(left.index < field.index) - Number(right.index < field.index) || left.index - right.index)[0]
+    if (option !== undefined) await elementStep({ action: 'select', index: option.index, window: window.handle }, signal, owner).catch(() => '')
+    await pause(OPTION_SETTLE_MS, signal)
+    const chosen = await now()
+    if (chosen !== undefined && /\([^)]*\bexpanded\b/u.test(chosen.rawLine)) await elementStep({ action: 'collapse', index: chosen.index, window: window.handle }, signal, owner).catch(() => '')
+    if (chosen !== undefined && (shows(chosen, value) ?? option !== undefined)) return
+    // Any list goes to the entry whose name is typed.
+    await focus()
+    await backend.type(value, false, signal)
+    await backend.keys(parseKeys('enter'), signal)
+  }
+
+  /** Fill in a form, read it back, and press its button when nothing shows a wrong value. */
+  async function fillForm(args: FillArgs, signal: AbortSignal, owner: string): Promise<{ done: string; submitted: boolean }> {
+    const window = await chosenWindow(args.window, args.title)
+    await admit(owner, { handle: window.handle })
+    await bringForward(window, signal)
+    let text = ''
+    const read = async (): Promise<FormField[]> => formFields(text = await backend.readText(window.handle))
+    if ((await read()).length === 0) {
+      throw new CuaDriverError(
+        `"${window.title}" shows no fields to these tools; look at it with desktop_screenshot and use desktop_pointer, desktop_type and desktop_keys`,
+        'CUA_DRIVER_UNAVAILABLE',
+      )
+    }
+    const trouble = new Map<string, string>()
+    for (const { field: name, value } of args.fields) {
+      signal.throwIfAborted()
+      const field = findField(await read(), name, value)
+      if (field === undefined) {
+        trouble.set(name, 'no single field has this label')
+        continue
+      }
+      await setField(window, field, value, signal, owner).catch((error: unknown) => {
+        signal.throwIfAborted()
+        trouble.set(name, error instanceof Error ? error.message : String(error))
+      })
+    }
+    await pause(OPTION_SETTLE_MS, signal)
+    const after = await read()
+    let wrong = 0
+    const lines = args.fields.map(({ field: name, value }) => {
+      const field = findField(after, name, value)
+      const right = field === undefined ? undefined : shows(field, value) ?? (field.kind === 'choice' ? isChosen(text, field, value) : undefined)
+      const shown = field?.value === undefined ? /\(([^)]*)\)\s*$/u.exec(field?.rawLine ?? '')?.[1] ?? '' : `"${field.value.slice(0, 80)}"`
+      if (right === true) return `- ${name}: ${field?.kind === 'choice' ? `"${value}"` : shown}`
+      const problem = trouble.get(name)
+      if (right === false || problem !== undefined) wrong++
+      if (right === false) return `- ${name}: NOT set, shows ${shown === '' ? 'nothing' : shown}${problem === undefined ? '' : ` (${problem})`}`
+      return problem === undefined ? `- ${name}: "${value}" entered; this control does not tell what it shows` : `- ${name}: NOT set (${problem})`
+    })
+    const head = `Filled ${String(args.fields.length - wrong)} of ${String(args.fields.length)} fields in "${window.title}":\n${lines.join('\n')}`
+    if (args.submit === undefined || args.submit.trim() === '') return { done: head, submitted: false }
+    if (wrong > 0) return { done: `${head}\n"${args.submit}" was not pressed, because of the fields that are not set.`, submitted: false }
+    const pressed = await elementStep({ action: 'click', name: args.submit, role: 'Button', window: window.handle }, signal, owner)
+    return { done: `${head}\n${pressed}`, submitted: true }
   }
 
   /** Execute validated `desktop_sequence` steps in order, shared by `desktop_sequence` and `desktop_playbook`. */
@@ -5332,10 +5474,24 @@ const OBSERVE_CHANGE_MS = 1200
 /** Longest window text `then_read` returns. */
 const OBSERVE_MAX_CHARS = 6000
 
-/** Whether an action is over and may have changed the screen, and its result does not already say what it shows. */
+/** What `desktop_fill` takes. */
+interface FillArgs {
+  readonly fields: readonly { readonly field: string; readonly value: string }[]
+  readonly submit?: string
+  readonly window?: number
+  readonly title?: string
+}
+
+/** Entries of a drop-down list. */
+const OPTION_ROLES: ReadonlySet<string> = new Set(['ListItem', 'MenuItem', 'TableCell', 'RadioMenuItem', 'CheckMenuItem'])
+
+/** How long a list gets to open or close. */
+const OPTION_SETTLE_MS = 250
+
+/** Whether an action is over and may have changed the screen. */
 function changesTheScreen(args: unknown): boolean {
-  const { button, press, hold, action, then_read: read } = (typeof args === 'object' && args !== null ? args : {}) as Readonly<Record<string, unknown>>
-  return button !== 'none' && press !== 'down' && hold === undefined && action !== 'find' && read !== true
+  const { button, press, hold, action } = (typeof args === 'object' && args !== null ? args : {}) as Readonly<Record<string, unknown>>
+  return button !== 'none' && press !== 'down' && hold === undefined && action !== 'find'
 }
 
 /** Whether a line of a window's controls only describes its frame: the title and the buttons that every window has. */
