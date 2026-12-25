@@ -172,6 +172,20 @@ describe('desktop_sequence', () => {
     expect(actions).toEqual(['keys ctrl+t', 'keys ctrl+l', 'keys ctrl+w'])
   })
 
+  it('counts repeated keys that close tabs, and never closes all of them unasked', async () => {
+    const { backend, actions } = fakeDesktop()
+    backend.windows = async () => [{
+      handle: 9, pid: 9, process: 'chrome', title: 'My mail - Google Chrome', x: 0, y: 0, width: 800, height: 600, minimized: false, foreground: true,
+    }]
+    await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+    await call('desktop_keys', { keys: 'ctrl+t' })
+    expect((await call('desktop_keys', { keys: 'ctrl+w', repeat: 3 })).isError).toBe(true)
+    expect((await call('desktop_keys', { keys: 'ctrl+shift+w' })).isError).toBe(true)
+    expect(actions).toEqual(['keys ctrl+t'])
+    // The person asked for just that, so the task sends it again.
+    expect((await call('desktop_keys', { keys: 'ctrl+shift+w' })).isError).toBe(false)
+  })
+
   it('launches an app by name, moves its window and waits for text in one call', async () => {
     const { backend, actions } = fakeDesktop()
     backend.readText = async handle => handle === 4 ? 'Text: Display is 12\n' : ''

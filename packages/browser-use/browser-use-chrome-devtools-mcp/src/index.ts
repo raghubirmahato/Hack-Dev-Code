@@ -274,7 +274,9 @@ function mountSite(ctx: Context, config: ChromeSiteConfig): void {
   let held: HeldRelay | undefined
   const runningChrome = (): HeldRelay => {
     if (held !== undefined) return held
-    const opened = holdRelay(userDataDir, () => new CdpRelay(() => readChromeEndpoint(userDataDir), undefined, { isolateContexts: false }))
+    const opened = holdRelay(
+      userDataDir, refusal => new CdpRelay(() => readChromeEndpoint(userDataDir), undefined, { isolateContexts: false }, refusal),
+    )
     ctx.effect(() => () => { opened.release() }, 'chrome.running-relay')
     held = opened
     opened.endpoint.catch(() => { if (held === opened) held = undefined })

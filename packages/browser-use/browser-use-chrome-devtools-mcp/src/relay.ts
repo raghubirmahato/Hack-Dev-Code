@@ -179,6 +179,11 @@ const RELAY_IDS = 1_000_000_000
 /** Maximum recently disposed context ids retained to suppress late attach races. */
 const MAX_DISPOSED_CONTEXTS = 256
 
+/** The endpoint of the running Chrome whose person said no; a Chrome started anew has another one. */
+export interface ChromeRefusal {
+  by: string | undefined
+}
+
 /** What a refused connection tells the model. */
 function declined(): BrowserSessionError {
   return new BrowserSessionError(
@@ -213,8 +218,6 @@ export class CdpRelay {
   private readonly token = randomBytes(24).toString('hex')
   /** How many times Chrome was connected to; the person is asked once per connection. */
   connections = 0
-  /** The endpoint of the running Chrome whose person said no; a Chrome started anew has another one. */
-  private refusedBy: string | undefined
 
   /**
    * @param endpoint - resolves Chrome's browser WebSocket endpoint when the first client arrives.
@@ -222,12 +225,14 @@ export class CdpRelay {
    * @param options - `isolateContexts` (default true) opens each client's new tabs in its own private browser context;
    *   false opens them in the person's own profile, with its sign-ins, while each tab still belongs to the client
    *   that opened it.
+   * @param refusal - where a refusal is remembered; shared by relays that follow one another.
    */
   constructor(
     private readonly endpoint: () => Promise<string>,
     private readonly connect: (url: string) => WebSocket = url =>
       new WebSocket(url, { perMessageDeflate: false, maxPayload: 256 * 1024 * 1024 }),
     private readonly options: { readonly isolateContexts?: boolean } = {},
+    private readonly refusal: ChromeRefusal = { by: undefined },
   ) {}
 
   /** Whether Chrome is connected now, which the person allowed. */
@@ -240,8 +245,8 @@ export class CdpRelay {
    * @returns true until Chrome starts anew.
    */
   async refused(): Promise<boolean> {
-    if (this.refusedBy === undefined) return false
-    return await this.endpoint().catch(() => undefined) === this.refusedBy
+    if (this.refusal.by === undefined) return false
+    return await this.endpoint().catch(() => undefined) === this.refusal.by
   }
 
   /**
@@ -358,7 +363,7 @@ export class CdpRelay {
       const url = await this.endpoint()
       if (this.isClosed()) throw new BrowserSessionError('Chrome relay closed', 'BROWSER_CLOSED')
       // Asking again on every try would put the question back on the screen of a person who just answered it.
-      if (url === this.refusedBy) throw declined()
+      if (url === this.refusal.by) throw declined()
       const socket = this.connect(url)
       await new Promise<void>((resolve, reject) => {
         const cleanup = (): void => {
@@ -371,7 +376,7 @@ export class CdpRelay {
         const onError = (error: Error): void => {
           cleanup()
           if (/Unexpected server response/iu.test(error.message)) {
-            this.refusedBy = url
+            this.refusal.by = url
             reject(declined())
             return
           }
@@ -383,7 +388,7 @@ export class CdpRelay {
         }
         const onClose = (): void => {
           cleanup()
-          this.refusedBy = url
+          this.refusal.by = url
           reject(declined())
         }
         socket.once('open', onOpen)

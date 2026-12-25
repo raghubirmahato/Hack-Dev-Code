@@ -5,7 +5,7 @@
  * @module @hackdevcode/dsh-browser-use-chrome-devtools-mcp/shared-relay
  */
 
-import type { CdpRelay } from './relay.ts'
+import type { CdpRelay, ChromeRefusal } from './relay.ts'
 
 /** How long an allowed connection waits for the provider to be loaded again. */
 const KEEP_MS = 5_000
@@ -28,18 +28,22 @@ export interface HeldRelay {
 }
 
 const relays = new Map<string, SharedRelay>()
+/** What the person answered for each user data folder, kept when the provider is loaded again. */
+const refusals = new Map<string, ChromeRefusal>()
 
 /**
  * Hold the relay of a user data folder, starting it when there is none.
  * @param userDataDir - Chrome's user data folder.
- * @param create - makes the relay.
+ * @param create - makes the relay, with the place where a refusal is remembered.
  * @param keepMs - how long an allowed connection stays after the last holder left.
  * @returns the hold.
  */
-export function holdRelay(userDataDir: string, create: () => CdpRelay, keepMs: number = KEEP_MS): HeldRelay {
+export function holdRelay(userDataDir: string, create: (refusal: ChromeRefusal) => CdpRelay, keepMs: number = KEEP_MS): HeldRelay {
   let shared = relays.get(userDataDir)
   if (shared === undefined) {
-    const relay = create()
+    const refusal = refusals.get(userDataDir) ?? { by: undefined }
+    refusals.set(userDataDir, refusal)
+    const relay = create(refusal)
     const started: SharedRelay = { relay, endpoint: relay.start(), holders: 0, timer: undefined }
     started.endpoint.catch(() => { if (relays.get(userDataDir) === started) relays.delete(userDataDir) })
     relays.set(userDataDir, started)

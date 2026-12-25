@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dateOrder, findField, formFields, isChosen, isoDate, isOn, shows, wantsOn } from '../src/fill.ts'
+import { dateOrder, findField, formFields, isChosen, isoDate, isOn, shows, tellsDateOrder, wantsOn } from '../src/fill.ts'
 
 /** The dialog of a WinForms program, as UI Automation gives it. */
 const WINDOWS_DIALOG = `[1] Window "Add entry" @(762,526)
@@ -90,4 +90,21 @@ it('takes the text box inside a drop-down list that shows nothing itself as the 
   expect(findField(fields, 'Search for:', 'colour')?.index).toBe(7)
   expect(findField(fields, 'Replace with', 'color')?.index).toBe(12)
   expect(findField(fields, 'Search direction', 'Up')?.index).toBe(14)
+})
+
+it('does not call a right value wrong because of how it is read back', () => {
+  const [password, title, long] = formFields(`[1] Edit "Password" = "\u2022\u2022\u2022\u2022"
+[2] Edit "Title" = "say 'hi'"
+[3] Edit "Notes" = "${'a'.repeat(900)} ... ${'z'.repeat(900)}"`)
+  if (password === undefined || title === undefined || long === undefined) throw new Error('fields missing')
+  expect(shows(password, 'open sesame')).toBeUndefined()
+  expect(shows(title, 'say "hi"')).toBe(true)
+  expect(shows(title, 'say "ho"')).toBe(false)
+  expect(shows(long, `${'a'.repeat(1500)}${'z'.repeat(1500)}`)).toBe(true)
+})
+
+it('knows when a date does not tell whether the day comes first', () => {
+  expect(tellsDateOrder('05/04/2026')).toBe(false)
+  expect(tellsDateOrder('28/04/2026')).toBe(true)
+  expect(tellsDateOrder('2026-04-05')).toBe(true)
 })

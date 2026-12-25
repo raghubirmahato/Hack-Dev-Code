@@ -569,6 +569,15 @@ describe('what changed in a window', () => {
       + '[15] CheckBox "Paid" (checked)\n[16] Text "Saved"\nNo longer there:\n[17] Text "Tip"')
   })
 
+  it('names the entry that is gone when the ones after it move up', () => {
+    const list = (names: readonly string[]): string => [...Array.from({ length: 20 }, (_, i) => `[${String(i + 1)}] Button "B${String(i)}" @(1,${String(i)})`),
+      ...names.map((name, i) => `[${String(21 + i)}] ListItem "${name}" @(5,${String(100 + i * 20)})`)].join('\n')
+    const changed = whatChanged(list(['A', 'B', 'C']), list(['B', 'C'])) ?? ''
+    const gone = changed.slice(changed.indexOf('No longer there'))
+    expect(gone).toContain('ListItem "A"')
+    expect(gone).not.toContain('ListItem "C"')
+  })
+
   it('leaves a small or mostly new window whole', () => {
     expect(whatChanged('[1] Edit "a"', '[1] Edit "b"')).toBeUndefined()
     expect(whatChanged(window('checked'), window('checked').replaceAll('Button', 'Link'))).toBeUndefined()
@@ -648,6 +657,26 @@ describe('desktop_fill', () => {
     await mount(backend)
     await call('desktop_sequence', { steps: [{ action: 'click', name: 'b.txt', modifiers: 'ctrl' }] })
     expect(actions).toContain('held ctrl')
+  })
+
+  it('never sends input meant for a missing window to one that only lists its name', async () => {
+    const { backend, actions } = form()
+    const read = backend.readText.bind(backend)
+    backend.readText = async handle => `${await read(handle)}\n[9] ListItem "report.docx" @(300,80)`
+    await mount(backend)
+    const result = await call('desktop_sequence', { steps: [{ action: 'type', title: 'report.docx', text: 'hello' }] })
+    expect(result.isError).toBe(true)
+    expect(result.text).toContain('no window title contains')
+    expect(actions.filter(action => action.startsWith('type'))).toEqual([])
+  }, 30_000)
+
+  it('checks the points of every step before it does the first', async () => {
+    const { backend, actions } = fakeDesktop()
+    await mount(backend)
+    const result = await call('desktop_sequence', { steps: [{ action: 'keys', keys: 'ctrl+s' }, { action: 'click', image: true, x: 5, y: 5 }] })
+    expect(result.isError).toBe(true)
+    expect(result.text).toContain('step 2 (click)')
+    expect(actions).toEqual([])
   })
 
   it('takes a click on a name as a click on that control', async () => {

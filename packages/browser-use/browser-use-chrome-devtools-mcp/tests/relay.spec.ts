@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { WebSocket, WebSocketServer } from 'ws'
 import type { RawData } from 'ws'
-import { CdpRelay, chromeUserDataDir, readChromeEndpoint, textOf } from '../src/relay.ts'
+import { CdpRelay, chromeUserDataDir, readChromeEndpoint, textOf, type ChromeRefusal } from '../src/relay.ts'
 import { holdRelay } from '../src/shared-relay.ts'
 
 /** A fake Chrome browser endpoint: answers every command with its own id and records what it received. */
@@ -155,6 +155,23 @@ describe('Chrome relay', () => {
     later.send({ id: 1, method: 'Browser.getVersion' })
     await later.until(() => later.inbox.length === 1)
     await later.close()
+  })
+
+  it('remembers a refusal when the provider is loaded again', async () => {
+    const refusing = createServer()
+    refusing.on('upgrade', (_request, socket) => { socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n') })
+    await new Promise<void>((resolve) => { refusing.listen(0, '127.0.0.1', resolve) })
+    cleanups.push(() => new Promise<void>((resolve) => { refusing.close(() => { resolve() }) }))
+    const endpoint = `ws://127.0.0.1:${String((refusing.address() as { port: number }).port)}/devtools/browser/one`
+    const create = (refusal: ChromeRefusal): CdpRelay => new CdpRelay(async () => endpoint, undefined, {}, refusal)
+    const first = holdRelay('/refusing', create, 20)
+    const one = await client(await first.endpoint)
+    await new Promise<void>((resolve) => { one.socket.once('close', () => { resolve() }) })
+    first.release()
+    const second = holdRelay('/refusing', create, 20)
+    expect(second.relay).not.toBe(first.relay)
+    expect(await second.relay.refused()).toBe(true)
+    second.release()
   })
 
   it('keeps an allowed connection for a provider that is loaded again', async () => {

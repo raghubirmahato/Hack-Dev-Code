@@ -119,6 +119,16 @@ export function dateOrder(shown: string): readonly (0 | 1 | 2)[] {
   return order.length === 3 ? order : [0, 1, 2]
 }
 
+/**
+ * Whether a shown date tells by itself which of day and month comes first.
+ * @param shown - the date shown.
+ * @returns true when it does.
+ */
+export function tellsDateOrder(shown: string): boolean {
+  const [first = 0, second = 0] = shown.match(/\d+/gu)?.map(Number) ?? []
+  return first > 12 || second > 12
+}
+
 /** Whether a check box or option should be on for a value. */
 export function wantsOn(field: Pick<FormField, 'name' | 'kind'>, value: string): boolean {
   return YES.test(value.trim()) || (field.kind === 'radio' && value.trim().toLowerCase() === field.name.trim().toLowerCase())
@@ -158,9 +168,14 @@ export function shows(field: FormField, value: string): boolean | undefined {
     const parts = field.value.match(/\d+/gu)?.map(Number) ?? []
     return date.every(part => parts.includes(part) || parts.includes(part % 100))
   }
-  const plain = (text: string): string => text.normalize('NFC').replace(/\s+/gu, ' ').trim().toLowerCase()
+  // A password box shows only marks.
+  if (/^[*\u2022\u25cf\u2217\u00b7\u26ab]+$/u.test(field.value.trim()) && field.value.trim() !== value.trim()) return undefined
+  // Windows are read with their double quotes written as single ones.
+  const plain = (text: string): string => text.normalize('NFC').replaceAll('"', '\'').replace(/\s+/gu, ' ').trim().toLowerCase()
   if (field.kind === 'number') return Number(field.value.replace(/[^\d.-]/gu, '')) === Number(value.replace(/[^\d.-]/gu, ''))
   // A long value may be shown cut.
   const shown = plain(field.value)
+  const [head = '', tail] = shown.split(' ... ')
+  if (tail !== undefined && shown.length >= 1_000) return plain(value).startsWith(head) && plain(value).endsWith(tail)
   return shown === plain(value) || (shown.length >= 60 && plain(value).startsWith(shown.replace(/(?:\.\.\.|\u2026)$/u, '')))
 }

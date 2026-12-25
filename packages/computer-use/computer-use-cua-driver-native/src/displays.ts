@@ -17,7 +17,7 @@ import { createMcpToolDefinition } from '@hackdevcode/dsh-mcp-client'
 import { defineTool } from '@hackdevcode/dsh-tools'
 import { holdsKey } from '@hackdevcode/dsh-llm'
 import type { ToolDefinition, ToolExecution } from '@hackdevcode/dsh-tools'
-import { dateOrder, findField, formFields, isChosen, isoDate, isOn, shows, wantsOn, type FormField } from './fill.ts'
+import { dateOrder, findField, formFields, isChosen, isoDate, isOn, shows, tellsDateOrder, wantsOn, type FormField } from './fill.ts'
 import { parseKeys } from './keys.ts'
 import type { Chord } from './keys.ts'
 import { formatMatchNote, parseControlLines, rankControlMatches, selectControlMatch } from './match.ts'
@@ -3475,11 +3475,12 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
   /** Input calls sent so far: an action that fails before sending any has nothing to release. */
   let sent = 0
   /** The windows of apps these tools started, by the name each was started with. */
-  const startedAs = new RecentMap<number, string>(REMEMBERED_WINDOWS)
+  const startedAs = new RecentMap<number, { readonly app: string; readonly pid: number }>(REMEMBERED_WINDOWS)
   const counted = countedInput(source, () => { sent++ })
   const namedWindows = async (): Promise<WindowInfo[]> => (await counted.windows()).map((window) => {
-    const app = startedAs.get(window.handle)
-    return app === undefined ? window : { ...window, app }
+    const started = startedAs.get(window.handle)
+    // A handle is given out again once its window is closed.
+    return started === undefined || started.pid !== window.pid ? window : { ...window, app: started.app }
   })
   // The other methods stay the backend's own, so what it adds or replaces later still counts.
   const backend = new Proxy(counted, {
@@ -3551,14 +3552,14 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       description: 'After the action, also return what the window in front now shows (its numbered controls and text), so the result is checked in this call instead of a second one.',
     },
   } as const
-  /** What each window showed when it was last read, for whatever reason. */
-  const lastShown = new RecentMap<number, string>(REMEMBERED_WINDOWS)
+  /** Whether each window showed a key when it was last read, for whatever reason. */
+  const showsKeys = new RecentMap<number, boolean>(REMEMBERED_WINDOWS)
   /** What each task was last shown of each window, so its next look can tell what an action did. */
   const seen = new RecentMap<string, string>(REMEMBERED_WINDOWS)
   /** The numbered controls and text of a window, cut to a size that fits a result. */
   const showWindow = async (window: WindowInfo, signal: AbortSignal, owner: string | undefined): Promise<string> => {
     const text = await windowText(window, signal)
-    if (owner !== undefined) seen.set(`${owner} ${String(window.handle)}`, `${window.title}\n${cutShown(text)}`)
+    if (owner !== undefined) seen.set(`${owner} ${String(window.handle)}`, `${window.title}\n${text}`)
     return `${describeWindow(window)}\n${text.length > 0 ? cutShown(text) : '(no readable text; capture it with desktop_screenshot)'}`
   }
   /**
@@ -3583,14 +3584,18 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         const window = await chosenWindow()
         const before = owner === undefined ? undefined : seen.get(`${owner} ${String(window.handle)}`)
         const shown = await showWindow(window, signal, owner)
-        const same = before !== undefined && before === `${window.title}\n${shown.slice(shown.indexOf('\n') + 1)}`
+        // The whole texts are compared: what a result shows is cut, and the change may be behind the cut.
+        const after = owner === undefined ? undefined : seen.get(`${owner} ${String(window.handle)}`)
+        const same = before !== undefined && before === after
         if (same && Date.now() < deadline) {
           await pause(OBSERVE_SETTLE_MS, signal)
           continue
         }
         if (same) return `\nNow in front: ${describeWindow(window)}\n(Nothing in it has changed since the last look.)`
-        const news = before === undefined ? undefined : whatChanged(before.slice(before.indexOf('\n') + 1), shown.slice(shown.indexOf('\n') + 1))
-        return `\nNow in front: ${news === undefined ? shown : `${describeWindow(window)}\n${news}`}`
+        const news = before === undefined || after === undefined
+          ? undefined
+          : whatChanged(before.slice(before.indexOf('\n') + 1), after.slice(after.indexOf('\n') + 1))
+        return `\nNow in front: ${news === undefined ? shown : `${describeWindow(window)}\n${cutShown(news)}`}`
       }
     } catch (error) {
       signal.throwIfAborted()
@@ -3614,6 +3619,8 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
   let inputTurn: Promise<void> = Promise.resolve()
   /** The app each task follows by pictures: the process of the window it last looked at through a screenshot. */
   const watchedBy = new RecentMap<string, number>(REMEMBERED_WINDOWS)
+  /** The window of which a step of the running call asked for a picture. */
+  const askedPicture = new RecentMap<string, number>(REMEMBERED_WINDOWS)
   /** When the last input action ended. */
   let lastActionAt = 0
   /**
@@ -3964,12 +3971,14 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       return ''
     })).trimEnd()
     if (text.split('\n').filter(line => line.trim().length > 0 && !isFrameLine(line, window.title)).length >= 2 || backend.ocr === undefined) {
-      lastShown.set(window.handle, `${window.title}\n${cutShown(text)}`)
+      showsKeys.set(window.handle, holdsKey(`${window.title}\n${text}`))
       return text
     }
     const lines = await windowOcr(window, signal).catch(() => [])
+    const seenText = lines.length === 0 ? '' : formatOcr(lines)
+    showsKeys.set(window.handle, holdsKey(`${window.title}\n${text}\n${seenText}`))
     if (lines.length === 0) return text
-    return `${text.length > 0 ? `${text}\n` : ''}The window exposes few controls; text recognized on screen (centre points for desktop_pointer):\n${formatOcr(lines)}`
+    return `${text.length > 0 ? `${text}\n` : ''}The window exposes few controls; text recognized on screen (centre points for desktop_pointer):\n${seenText}`
   }
   /**
    * Refuse to close a window of a tabbed app (Notepad, browsers, Windows Terminal) that holds more than one tab. Such
@@ -3991,8 +4000,8 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
   }
   /** How many browser tabs each task opened and has not closed again. */
   const ownTabs = new RecentMap<string, number>(REMEMBERED_WINDOWS)
-  /** Tasks that were told once that the keys they sent would hit the person's own tab. */
-  const toldOfTabs = new RecentMap<string, true>(REMEMBERED_WINDOWS)
+  /** The keys of each task that were refused last because they would hit the person's own tab. */
+  const toldOfTabs = new RecentMap<string, string>(REMEMBERED_WINDOWS)
   /**
    * Keep keys that replace or close the page in front away from a browser tab that the task did not open: the first
    * time they are refused with the way to do it, and sent when the task insists.
@@ -4001,18 +4010,23 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     const front = (await backend.windows()).find(window => window.foreground)
     if (front === undefined || !BROWSERS.test(front.process)) return
     let own = ownTabs.get(owner) ?? 0
-    for (const chord of chords) {
-      const name = chord.names.join('+').toLowerCase()
+    const names = chords.map(chord => chord.names.join('+').toLowerCase())
+    // The same keys once more: the task insists.
+    const insists = toldOfTabs.get(owner) === names.join(' ')
+    if (insists) toldOfTabs.delete(owner)
+    for (const name of names) {
       if (NEW_TAB.has(name)) own += 1
-      else if (own === 0 && (TAB_REPLACING.has(name) || TAB_CLOSING.has(name)) && !toldOfTabs.has(owner)) {
-        toldOfTabs.set(owner, true)
+      else if (!insists && (name === CLOSES_ALL_TABS || (own === 0 && (TAB_REPLACING.has(name) || TAB_CLOSING.has(name))))) {
+        toldOfTabs.set(owner, names.join(' '))
         throw new CuaDriverError(
-          `${name} would ${TAB_CLOSING.has(name) ? 'close' : 'replace'} the page the person has open in ${describeWindow(front)}. Nothing was sent. `
+          `${name} would ${name === CLOSES_ALL_TABS ? 'close every tab, also those' : TAB_CLOSING.has(name) ? 'close the page' : 'replace the page'} `
+          + `the person has open in ${describeWindow(front)}. Nothing was sent. `
           + 'Do work on a web page with the browser tools (load the chrome group), or press ctrl+t first for a tab of your own. '
           + 'Only when the person asked for exactly this tab, send the same keys again.',
           'CUA_DRIVER_CONFLICT',
         )
-      } else if (TAB_CLOSING.has(name)) own = Math.max(0, own - 1)
+      } else if (name === CLOSES_ALL_TABS) own = 0
+      else if (TAB_CLOSING.has(name)) own = Math.max(0, own - 1)
     }
     ownTabs.set(owner, own)
   }
@@ -4119,7 +4133,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       const main = (matching.length > 0 ? matching : pool).toSorted((a, b) => b.width * b.height - a.width * a.height)[0] as WindowInfo
       // Only windows of the same process: another app started at the same moment is not this one's prompt.
       const others = pool.filter(window => window.handle !== main.handle && window.pid === main.pid)
-      startedAs.set(main.handle, name)
+      startedAs.set(main.handle, { app: name, pid: main.pid })
       onWindow?.(main)
       return `${started}. New window: ${describeWindow(main)}`
         + (others.length > 0 ? `. It also opened ${others.map(describeWindow).join('; ')}: a prompt there may need an answer first` : '')
@@ -4209,7 +4223,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
 
   /** Keys in text are masked on their way to a model; in a picture they cannot be, so a window known to show some gets none. */
   const keepKeysOut = (window: WindowInfo | undefined): void => {
-    if (window === undefined || !holdsKey(lastShown.get(window.handle) ?? '')) return
+    if (window === undefined || showsKeys.get(window.handle) !== true) return
     throw new CuaDriverError(
       `"${window.title}" shows what looks like keys or passwords, so no picture of it is taken: read it with desktop_window read, `
       + 'where they are masked, or bring another page, tab or window forward first',
@@ -4286,7 +4300,17 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       } else {
         label = `all ${String(displays.length)} displays`
       }
-      if (captured === undefined) keepKeysOut((await backend.windows()).find(window => window.foreground))
+      if (captured === undefined) {
+        const windows = await backend.windows()
+        const front = windows.find(window => window.foreground)
+        const inside = (window: WindowInfo): boolean => area === undefined
+          || (window.x < area.x + area.width && area.x < window.x + window.width
+            && window.y < area.y + area.height && area.y < window.y + window.height)
+        const covered = (window: WindowInfo): boolean => front !== undefined && window.handle !== front.handle
+          && window.x >= front.x && window.y >= front.y
+          && window.x + window.width <= front.x + front.width && window.y + window.height <= front.y + front.height
+        for (const window of windows) if (!window.minimized && inside(window) && !covered(window)) keepKeysOut(window)
+      }
       const textOnly = captured !== undefined && (args.ocr === undefined || args.controls === undefined)
         ? await isTextOnlyRoute(ctx, execution)
         : false
@@ -4364,20 +4388,26 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     return {
       ...definition,
       async execute(args, execution) {
+        const owner = ownerOf(execution)
+        askedPicture.delete(owner)
         const value = await definition.execute(args, execution)
-        const watching = watchedBy.get(ownerOf(execution))
-        if (watching === undefined || !changesTheScreen(args)) return value
+        const asked = askedPicture.get(owner)
+        const watching = watchedBy.get(owner)
+        if (asked === undefined && (watching === undefined || !changesTheScreen(args))) return value
         try {
           await pause(SCREEN_SETTLE_MS, execution.signal)
           const front = (await backend.windows()).find(window => window.foreground)
-          if (front === undefined || front.minimized || front.pid !== watching) return value
-          const taken = await screenshot.execute({ window: front.handle }, execution)
+          if (asked === undefined && (front === undefined || front.minimized || front.pid !== watching)) return value
+          const taken = await screenshot.execute({ window: asked ?? front?.handle }, execution)
           const shown = screenshot.projectContent?.(execution, { isError: false, value: taken } as never)
           if (shown !== undefined) pictures.set(execution, shown)
         } catch (error) {
           // The action happened; a picture that could not be taken must not make it look failed.
           execution.signal.throwIfAborted()
           ctx.logger.debug('no picture after %s: %s', definition.name, error)
+          if (asked !== undefined && typeof value === 'object' && value !== null && 'done' in value && typeof value.done === 'string') {
+            return { ...value, done: `${value.done}\nThe picture asked for could not be taken: ${error instanceof Error ? error.message : String(error)}` }
+          }
         }
         return value
       },
@@ -4588,8 +4618,9 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       const done = await verified(expectation, [], execution.signal, async () => {
         const receiver = await target(args.window, args.title, execution.signal)
         await admit(ownerOf(execution), undefined)
-        await spareTab(chords, ownerOf(execution))
-        await backend.keys(Array.from({ length: repeat }, () => chords).flat(), execution.signal)
+        const all = Array.from({ length: repeat }, () => chords).flat()
+        await spareTab(all, ownerOf(execution))
+        await backend.keys(all, execution.signal)
         return `Pressed ${args.keys}${repeat > 1 ? ` x${String(repeat)}` : ''} into ${receiver}`
       })
       return { done: `${done}${await observe(args.then_read, execution.signal, ownerOf(execution), OPENING_KEYS.test(args.keys))}` }
@@ -5275,8 +5306,10 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     return withNote(`[${String(index)}] takes no direct value or belongs to a dialog that reads only typed input, so it was ${how}, its text selected and "${(args.value ?? '').slice(0, 80)}" typed.`)
   }
 
-  /** Give one control of a form its value, the way a person would operate that kind of control. */
-  async function setField(window: WindowInfo, field: FormField, value: string, signal: AbortSignal, owner: string): Promise<void> {
+  /** Give one control of a form its value, the way a person would operate that kind of control; returns what is left to check. */
+  async function setField(
+    window: WindowInfo, field: FormField, value: string, signal: AbortSignal, owner: string,
+  ): Promise<string | undefined> {
     const step = (action: string, extra: Partial<ElementArgs> = {}): Promise<string> =>
       elementStep({ action, index: field.index, window: window.handle, ...extra }, signal, owner)
     const now = async (): Promise<FormField | undefined> => findField(formFields(await backend.readText(window.handle)), field.name, value)
@@ -5293,17 +5326,29 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     if (field.kind === 'date') {
       const date = isoDate(value)
       if (date === undefined) throw new CuaDriverError('give the date as YYYY-MM-DD', 'CUA_DRIVER_INVALID_ARGUMENT')
-      const parts = dateOrder(field.value ?? '').map(part => String(date[part]).padStart(2, '0'))
+      let order = dateOrder(field.value ?? '')
+      const either = date[1] !== date[2] && date[1] <= 12 && date[2] <= 12 && !tellsDateOrder(field.value ?? '')
       if (field.role === 'Edit') {
+        const parts = order.map(part => String(date[part]).padStart(2, '0'))
         await step('set_value', { value: parts.join(/\D/u.exec((field.value ?? '').replace(/^\D+/u, ''))?.[0] ?? '/') })
-        return
+        return either ? 'whether the day or the month comes first here is a guess: check it, then press the button yourself' : undefined
       }
       // A date picker takes year, month and day one after the other, the arrow key going from one to the next.
-      await focus()
-      for (const [at, part] of parts.entries()) {
-        if (at > 0) await backend.keys(parseKeys('right'), signal)
-        await backend.type(part, false, signal)
+      const enter = async (parts: readonly [number, number, number]): Promise<void> => {
+        await focus()
+        for (const [at, part] of order.entries()) {
+          if (at > 0) await backend.keys(parseKeys('right'), signal)
+          await backend.type(String(parts[part]).padStart(2, '0'), false, signal)
+        }
       }
+      if (either) {
+        // A day that can be no month shows which of the two the control takes first.
+        await enter([date[0], 1, 28])
+        const shown = (await now())?.value
+        if (shown !== undefined && tellsDateOrder(shown)) order = dateOrder(shown)
+        else if (shown !== undefined) order = order.map(part => part === 0 ? 0 : part === 1 ? 2 : 1)
+      }
+      await enter(date)
       return
     }
     /** Replace what the control holds from the keyboard, and leave it, which is when many controls take a value. */
@@ -5342,7 +5387,9 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     // Any list goes to the entry whose name is typed.
     await focus()
     await backend.type(value, false, signal)
-    await backend.keys(parseKeys('enter'), signal)
+    // Enter in a closed list presses the default button of the dialog.
+    const open = /\([^)]*\bexpanded\b/u.test((await now())?.rawLine ?? '')
+    await backend.keys(parseKeys(open ? 'enter' : 'tab'), signal)
   }
 
   /** Fill in a form, read it back, and press its button when nothing shows a wrong value. */
@@ -5360,7 +5407,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         'CUA_DRIVER_UNAVAILABLE',
       )
     }
-    const trouble = new Map<string, string>()
+    const trouble = new Map<string, string>(), unsure = new Map<string, string>()
     for (const { field: name, value } of args.fields) {
       signal.throwIfAborted()
       const field = findField(await read(), name, value)
@@ -5368,10 +5415,12 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         trouble.set(name, 'no single field has this label')
         continue
       }
-      await setField(window, field, value, signal, owner).catch((error: unknown) => {
+      const doubt = await setField(window, field, value, signal, owner).catch((error: unknown) => {
         signal.throwIfAborted()
         trouble.set(name, error instanceof Error ? error.message : String(error))
+        return undefined
       })
+      if (doubt !== undefined) unsure.set(name, doubt)
     }
     await pause(OPTION_SETTLE_MS, signal)
     const after = await read()
@@ -5380,6 +5429,11 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       const field = findField(after, name, value)
       const right = field === undefined ? undefined : shows(field, value) ?? (field.kind === 'choice' ? isChosen(text, field, value) : undefined)
       const shown = field?.value === undefined ? /\(([^)]*)\)\s*$/u.exec(field?.rawLine ?? '')?.[1] ?? '' : `"${field.value.slice(0, 80)}"`
+      const doubt = unsure.get(name)
+      if (doubt !== undefined && right !== false) {
+        wrong++
+        return `- ${name}: shows ${shown}, but ${doubt}`
+      }
       if (right === true) return `- ${name}: ${field?.kind === 'choice' ? `"${value}"` : shown}`
       const problem = trouble.get(name)
       if (right === false || problem !== undefined) wrong++
@@ -5388,7 +5442,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     })
     const head = `Filled ${String(args.fields.length - wrong)} of ${String(args.fields.length)} fields in "${window.title}":\n${lines.join('\n')}`
     if (args.submit === undefined || args.submit.trim() === '') return { done: head, submitted: false, complete: wrong === 0 }
-    if (wrong > 0) return { done: `${head}\n"${args.submit}" was not pressed, because of the fields that are not set.`, submitted: false, complete: false }
+    if (wrong > 0) return { done: `${head}\n"${args.submit}" was not pressed, because of the fields that are not set or not certain.`, submitted: false, complete: false }
     const pressed = await elementStep({ action: 'click', name: args.submit, role: 'Button', window: window.handle }, signal, owner)
     return { done: `${head}\n${pressed}`, submitted: true, complete: true }
   }
@@ -5407,9 +5461,12 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     if (steps.length > PLAYBOOK_MAX_STEPS) {
       throw new CuaDriverError(`at most ${String(PLAYBOOK_MAX_STEPS)} steps per sequence`, 'CUA_DRIVER_INVALID_ARGUMENT')
     }
-    // Every expectation is checked before the first step, so a malformed one never leaves the sequence half done.
+    // Every expectation and point is checked before the first step, so a malformed one never leaves the sequence half done.
+    // Steps take the single-action tools' names too: `window` is the handle.
+    const ready: SequenceStep[] = []
     const expectations = steps.map((step, index) => {
       try {
+        ready.push(onScreen(plainStep(step.handle === undefined && step.window !== undefined ? { ...step, handle: step.window } : step)))
         return stepExpectation(step)
       } catch (error) {
         const code: CuaDriverErrorCode = error instanceof CuaDriverError ? error.code : 'CUA_DRIVER_INVALID_ARGUMENT'
@@ -5422,14 +5479,12 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     })
     const owner = ownerOf(execution)
     const done: string[] = []
-    for (const [index, given] of steps.entries()) {
+    for (const [index, step] of ready.entries()) {
       execution.signal.throwIfAborted()
-      // Steps take the single-action tools' names too: `window` is the handle.
-      const handled = given.handle === undefined && given.window !== undefined ? { ...given, handle: given.window } : given
-      const step: SequenceStep = onScreen(plainStep(handled))
       try {
         let result: string
         if (step.action === 'element') {
+          const there = await arrived(step, execution.signal)
           result = await verifiedElement({
             action: step.element_action ?? '',
             index: step.index,
@@ -5437,8 +5492,8 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
             role: step.role,
             value: step.value,
             modifiers: step.modifiers,
-            window: step.handle,
-            title: step.title,
+            window: there.handle,
+            title: there.title,
             timeout_ms: step.timeout_ms,
           }, expectations[index], execution.signal, owner)
         } else if (INPUT_STEPS.has(step.action)) {
@@ -5482,7 +5537,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     },
   })), options)
 
-  register(defineTool({
+  register(watched(defineTool({
     name: 'desktop_playbook',
     description: 'Save, list, run or delete named, parameterized desktop_sequence playbooks stored under the Hack Dev Code home. '
       + 'Steps may use {{name}} placeholders in string fields (target, text, keys, title, name, value, app, expect fields). '
@@ -5574,7 +5629,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
           throw new CuaDriverError(`unknown playbook action "${String(args.action)}"`, 'CUA_DRIVER_INVALID_ARGUMENT')
       }
     },
-  }), options)
+  })), options)
 
   /** Open a target and wait a moment for the window that shows it, which the next step works on. */
   async function openStep(target: string, signal: AbortSignal): Promise<string> {
@@ -5593,14 +5648,19 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
   /** The step without its title when that names no window but a dialog that the window in front draws inside itself. */
   async function dialogInside(step: SequenceStep, title: string): Promise<SequenceStep> {
     const front = (await backend.windows()).find(window => window.foreground)
-    if (front === undefined || !(await backend.readText(front.handle).catch(() => '')).toLowerCase().includes(`"${title.toLowerCase()}"`)) return step
+    if (front === undefined) return step
+    const wanted = title.trim().toLowerCase()
+    // A list entry or tab of that name is no dialog, and input meant for a missing window must not go to another app.
+    const roles = LOOKING_STEPS.has(step.action) ? DIALOG_OR_HEADING : DIALOG
+    const inside = parseControlLines((await backend.readText(front.handle).catch(() => '')).split('\n'))
+      .some(control => roles.has(control.role) && control.name.trim().toLowerCase() === wanted)
+    if (!inside) return step
     const { title: _dialog, ...rest } = step
     return { ...rest, handle: front.handle }
   }
 
-  /** One `desktop_sequence` step, validated like the matching single-action tool. */
-  async function runStep(given: SequenceStep, signal: AbortSignal, owner: string): Promise<string> {
-    let step = given
+  /** Wait for the window a step works on, which the step before may just have opened; returns the step with that window. */
+  async function arrived(step: SequenceStep, signal: AbortSignal): Promise<SequenceStep> {
     // The step before may just have opened the window that this one names.
     if (step.title !== undefined && step.handle === undefined && step.action !== 'wait' && step.action !== 'release') {
       const wanted = step.title
@@ -5618,12 +5678,18 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         await pause(OPTION_SETTLE_MS, signal)
         found = await there()
       }
-      if (!found && FRONT_STEPS.has(step.action)) step = await dialogInside(step, wanted)
+      if (!found && FRONT_STEPS.has(step.action)) return dialogInside(step, wanted)
     } else if (step.handle === undefined && FRONT_STEPS.has(step.action)) {
       // A window that is just opening, or one that just closed, leaves none with the focus for a moment.
       const deadline = Date.now() + STEP_WINDOW_MS
       while (!(await backend.windows()).some(window => window.foreground) && Date.now() < deadline) await pause(OPTION_SETTLE_MS, signal)
     }
+    return step
+  }
+
+  /** One `desktop_sequence` step, validated like the matching single-action tool. */
+  async function runStep(given: SequenceStep, signal: AbortSignal, owner: string): Promise<string> {
+    const step = await arrived(given, signal)
     switch (step.action) {
       case 'reserve': case 'release':
         return reserveStep(step.action, await backend.windows(), step.handle, step.title, step.seconds, owner)
@@ -5697,6 +5763,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         // The picture comes with the result of the whole sequence, as after any action in a window followed by pictures.
         const window = await chosenWindow(step.handle, step.title)
         watchedBy.set(owner, window.pid)
+        askedPicture.set(owner, window.handle)
         return `the picture of "${window.title}" follows`
       }
       case 'read': {
@@ -5934,7 +6001,8 @@ const BROWSERS = /^(?:google-)?(?:chrome|chromium|msedge|microsoft-edge|firefox|
 /** Browser keys that open a tab, that lead away from the page in front, and that close it. */
 const NEW_TAB: ReadonlySet<string> = new Set(['ctrl+t', 'ctrl+n', 'ctrl+shift+n', 'ctrl+shift+t'])
 const TAB_REPLACING: ReadonlySet<string> = new Set(['ctrl+l', 'alt+d', 'f6', 'alt+left', 'alt+home'])
-const TAB_CLOSING: ReadonlySet<string> = new Set(['ctrl+w', 'ctrl+f4', 'ctrl+shift+w'])
+const TAB_CLOSING: ReadonlySet<string> = new Set(['ctrl+w', 'ctrl+f4'])
+const CLOSES_ALL_TABS = 'ctrl+shift+w'
 
 /** How long a menu gets to open. */
 const MENU_SETTLE_MS = 350
@@ -5943,6 +6011,11 @@ const MENU_READY_MS = 650
 
 /** Steps that work on the window in front when they name none. */
 const FRONT_STEPS: ReadonlySet<string> = new Set(['read', 'screenshot', 'ocr', 'element', 'fill', 'keys', 'type'])
+
+/** Of those, the ones that only look or that find their fields by name, for which a heading is enough to tell a dialog. */
+const LOOKING_STEPS: ReadonlySet<string> = new Set(['read', 'screenshot', 'ocr', 'fill'])
+const DIALOG: ReadonlySet<string> = new Set(['Dialog', 'Window', 'Pane', 'Alert', 'Panel', 'Grouping', 'Group'])
+const DIALOG_OR_HEADING: ReadonlySet<string> = new Set([...DIALOG, 'Text', 'Heading'])
 
 /** How long a list gets to open or close. */
 const OPTION_SETTLE_MS = 250
@@ -5959,9 +6032,24 @@ export function whatChanged(before: string, after: string): string | undefined {
   const fresh = now.filter(line => !known.has(line))
   if (now.length < 12 || fresh.length > now.length / 3) return undefined
   const numberOf = (line: string): string | undefined => /^\s*\[(\d+)\]/u.exec(line)?.[1]
-  const renewed = new Set(fresh.map(numberOf))
-  // A line whose number shows again is a change; only one that is gone altogether needs saying.
-  const gone = old.filter(line => !kept.has(line) && !renewed.has(numberOf(line)))
+  const nameOf = (line: string): string | undefined => /^\s*\[\d+\] (\w+ "[^"]*")/u.exec(line)?.[1]
+  const count = (lines: readonly string[]): Map<string, number> => {
+    const counts = new Map<string, number>()
+    for (const line of lines) counts.set(nameOf(line) ?? line, (counts.get(nameOf(line) ?? line) ?? 0) + 1)
+    return counts
+  }
+  const had = count(old), has = count(now)
+  const renewed = new Map(fresh.map(line => [numberOf(line), line]))
+  // A line whose number shows a new control is a change. One whose number went to a control that was there before has
+  // moved up over one that is gone, which needs saying.
+  const gone = old.filter((line) => {
+    if (kept.has(line)) return false
+    const name = nameOf(line), taker = renewed.get(numberOf(line))
+    if (name !== undefined && (has.get(name) ?? 0) >= (had.get(name) ?? 0)) return false
+    if (taker === undefined) return true
+    const by = nameOf(taker)
+    return name !== undefined && by !== undefined && by !== name && had.has(by)
+  })
   if (gone.length > 12) return undefined
   return [
     `Changed since the last look (the other ${String(now.length - fresh.length)} lines are as before, with the same numbers):`,
