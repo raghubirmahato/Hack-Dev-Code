@@ -150,8 +150,10 @@ def painted():
     import recordist
     lack = [f'{what} (kit.py get {name}, {size / 1e9:.1f} GB, ask the person first)' for what, name, there, size in
             (('the painter', 'painter', painter.ready(), painter.SIZE), ('sound and music', 'sounds', recordist.ready(), recordist.SIZE)) if not there]
-    if not torch_python():
-        lack.append('a Python with PyTorch, transformers and accelerate (set STUDIO_TORCH to it)')
+    says = []
+    if not torch_python(FILMS, says):
+        lack.append('a Python with PyTorch, transformers and accelerate (set STUDIO_TORCH to it' + ''.join('; ' + s for s in says) + '; put what is lacking into that Python, never into the '
+                    'folder of STUDIO_PAINTER_PYTHON, and ask the person first)')
     if lack:
         print('Painted and photographic films: not yet; missing:', '; '.join(lack))
     else:
@@ -242,13 +244,23 @@ def render(args, one):
     return code
 
 
-def torch_python():
-    """A Python with PyTorch: the one STUDIO_TORCH names, this one, or the one that `get image3d` made."""
+FILMS = ('transformers', 'accelerate')   # What painting and sound need beside PyTorch.
+
+
+def torch_python(more=(), says=None):
+    """A Python with PyTorch and the packages in `more`: the one STUDIO_TORCH names, this one, or the one that `get image3d` made. What the
+    others lack is added to the list `says`."""
+    names = ('torch', 'PIL', 'numpy', *more)
+    test = ('import importlib\nfor n in %r:\n try: importlib.import_module(n)\n except Exception as e: print("lacks", getattr(e, "name", None) or n)' % (names,))
     for exe in (os.environ.get('STUDIO_TORCH'), sys.executable, *glob.glob(os.path.join(os.path.expanduser('~'), '.studio-library', 'torch', '*', 'python*'))):
         if exe and os.path.isfile(exe):
             try:
-                if subprocess.run([exe, '-c', 'import torch, PIL, numpy'], capture_output=True).returncode == 0:
+                run = subprocess.run([exe, '-c', test], capture_output=True, text=True)
+                lacks = list(dict.fromkeys(re.findall(r'^lacks (\S+)', run.stdout, re.M)))
+                if run.returncode == 0 and not lacks:
                     return exe
+                if says is not None and lacks:
+                    says.append(f'{exe} lacks {", ".join(lacks)}')
             except OSError:
                 continue
     return None
@@ -416,9 +428,10 @@ def main(argv):
             print(error)
             return 1
     if what in ('paint', 'animate', 'enlarge', 'hear', 'score', 'look'):
-        py = torch_python()
+        says = []
+        py = torch_python(FILMS, says)
         if not py:
-            print('This needs a Python with PyTorch (about 3 GB), transformers and accelerate; ask the person before installing it, then set STUDIO_TORCH to that Python.')
+            print('This needs a Python with PyTorch (about 3 GB), transformers and accelerate; ask the person before installing it, then set STUDIO_TORCH to that Python.', *says, sep='\n  ')
             return 2
         return subprocess.run([py, os.path.join(HERE, 'recordist.py' if what in ('hear', 'score') else 'judge.py' if what == 'look' else 'painter.py'), *([] if what == 'look' else [what]), *rest], env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'}).returncode
     if what == 'sculpt':

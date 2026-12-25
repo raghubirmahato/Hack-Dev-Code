@@ -291,7 +291,7 @@ def _painter_packages(where):
     packages = os.path.join(where, 'python')
     if not os.path.isdir(packages) and not os.environ.get('STUDIO_PAINTER_PYTHON'):
         import kit
-        py = kit.torch_python()
+        py = kit.torch_python(kit.FILMS)
         if not py:
             raise OSError('the models are here, but they need a Python with PyTorch, transformers and accelerate: set STUDIO_TORCH to one')
         subprocess.run([py, '-m', 'pip', 'install', '--quiet', '--no-deps', '--target', packages, *p.NEEDS], check=True)
