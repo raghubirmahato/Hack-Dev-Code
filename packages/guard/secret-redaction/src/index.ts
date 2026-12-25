@@ -44,6 +44,23 @@ const WRITTEN: ReadonlySet<string> = new Set([
 
 const PLACEHOLDER = /\[secret:[a-z-]+:[0-9a-f]{8}\]/gu
 
+/** A string of JSON text, or a number long enough to be a secret. */
+const JSON_SCALAR = /"[^"\\]*(?:\\.[^"\\]*)*"|-?\d[\d.eE+-]{10,}/gu
+/** Characters before a JSON string that tell which field holds it. */
+const FIELD_CHARS = 80
+
+/** Whether a text is a JSON object, array or string. */
+function isJsonText(text: string): boolean {
+  if (!/^\s*[[{"]/u.test(text)) return false
+  try {
+    JSON.parse(text)
+  } catch (_notJson) {
+    // Text that only starts like JSON is redacted as plain text.
+    return false
+  }
+  return true
+}
+
 /** Escape a literal for use in a RegExp. */
 function literal(text: string): string {
   return text.replace(/[|\\{}()[\]^$+*?.]/gu, String.raw`\$&`)
@@ -69,19 +86,38 @@ export class SecretRedactor {
     return token
   }
 
-  /**
-   * Replace every secret in a text.
-   * @param text - any text.
-   * @param written - whether a person or program wrote it; then words that look like a key of an unknown service count too.
-   * @returns the text with placeholders, or the same string when it holds no secret.
-   */
-  redactText(text: string, written: boolean = true): string {
+  /** Replace every secret in the strings of JSON text, read without their escapes, so that the text stays JSON. */
+  private redactJson(text: string, written: boolean): string {
+    const redacted = text.replace(JSON_SCALAR, (scalar, at: number) => {
+      const plain = scalar.startsWith('"') ? JSON.parse(scalar) as string : scalar
+      const safe = this.redactText(plain, written, text.slice(Math.max(0, at - FIELD_CHARS), at))
+      return safe === plain ? scalar : JSON.stringify(safe)
+    })
+    // A private key split over several strings shows only in the whole; hiding it matters more than valid JSON.
+    return this.redactKnown(redacted)
+  }
+
+  /** Replace the exact values this redactor was given and the shapes of known services. */
+  private redactKnown(text: string): string {
     let result = text
     for (const { label, value } of this.literals) {
       if (result.includes(value)) result = result.replace(new RegExp(literal(value), 'gu'), () => this.placeholder(label, value))
     }
     for (const { label, pattern } of SECRET_PATTERNS) result = result.replace(pattern, match => this.placeholder(label, match))
-    return written ? replaceUnknownKeys(result, key => this.placeholder('key', key)) : result
+    return result
+  }
+
+  /**
+   * Replace every secret in a text. JSON text stays JSON.
+   * @param text - any text.
+   * @param written - whether a person or program wrote it; then words that look like a key of an unknown service count too.
+   * @param context - what stood before the text, such as the name of the field that holds it.
+   * @returns the text with placeholders, or the same string when it holds no secret.
+   */
+  redactText(text: string, written: boolean = true, context: string = ''): string {
+    if (isJsonText(text)) return this.redactJson(text, written)
+    const result = this.redactKnown(text)
+    return written ? replaceUnknownKeys(result, key => this.placeholder('key', key), context) : result
   }
 
   /**

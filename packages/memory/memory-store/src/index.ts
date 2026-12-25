@@ -90,6 +90,9 @@ const MAX_CACHED_DIGESTS = 512
 /** Facts in a digest that hold only for some requests; the rest of its room is for those that always hold. */
 const MAX_OTHER_FACTS = 10
 
+/** Room in a digest that such facts keep, however many always hold. */
+const KEPT_OTHER_FACTS = 4
+
 /** Newest memories judged by meaning in one recall. */
 const MOST_JUDGED = 4000
 /** A memory less near than this in meaning is unrelated. */
@@ -288,6 +291,12 @@ function playbookMatchScore(playbook: ProceduralPlaybook, terms: readonly string
     if (haystack.includes(term)) hits += 1
   }
   return hits / terms.length
+}
+
+/** The fact that holds exactly this sentence in a scope, if one does. */
+function sameEpisode(db: DatabaseSync, content: string, scope: string): EpisodicMemory | undefined {
+  const row = db.prepare('SELECT * FROM episodic_memories WHERE content = ? AND scope = ? LIMIT 1').get(content, scope)
+  return row === undefined ? undefined : rowToEpisode(row)
 }
 
 function runInTransaction<T>(db: DatabaseSync, fn: () => T): T {
@@ -627,8 +636,6 @@ export class MemoryStoreService extends Service {
 
     const given = input.id?.trim() ?? ''
     const tags = normalizeTags(input.tags)
-    const tagsText = tags.join(' ')
-    const tagsJson = JSON.stringify(tags)
     const scope = input.scope !== undefined && input.scope.trim().length > 0 ? input.scope.trim() : 'global'
     const sessionId = input.sessionId !== undefined && input.sessionId.trim().length > 0 ? input.sessionId.trim() : null
 
@@ -636,16 +643,19 @@ export class MemoryStoreService extends Service {
     if (input.embedding !== undefined) {
       embedding = validateEmbeddingVector(input.embedding, 'episode embedding')
     } else if (this.vectorsEnabled && this.embedder !== undefined) {
-      const computed = await this.embedder(`${content} ${tagsText}`.trim())
+      const known = given === '' ? await this.runDb('storeEpisode', db => sameEpisode(db, content, scope)) : undefined
+      const computed = await this.embedder(`${content} ${normalizeTags([...known?.tags ?? [], ...tags]).join(' ')}`.trim())
       embedding = validateEmbeddingVector(computed, 'computed episode embedding')
     }
     const embeddingJson = embedding === undefined ? null : JSON.stringify(embedding)
 
     return this.runDb('storeEpisode', (db) => {
       const now = Date.now()
-      // The same sentence again is the same fact.
-      const same = given === '' ? db.prepare('SELECT id FROM episodic_memories WHERE content = ? AND scope = ? LIMIT 1').get(content, scope) : undefined
-      const id = given !== '' ? given : same === undefined ? randomUUID() : sqlString(same, 'id')
+      // The same sentence again is the same fact: it keeps its tags and importance and gains what is new.
+      const same = given === '' ? sameEpisode(db, content, scope) : undefined
+      const id = given !== '' ? given : same?.id ?? randomUUID()
+      const allTags = normalizeTags([...same?.tags ?? [], ...tags])
+      const weight = Math.max(importance, same?.importance ?? 0)
       db.prepare(
         `INSERT INTO episodic_memories (
            id, content, tags, tags_json, scope, session_id, importance, embedding_json,
@@ -665,7 +675,7 @@ export class MemoryStoreService extends Service {
              ELSE NULL
            END,
            updated_at = excluded.updated_at`,
-      ).run(id, content, tagsText, tagsJson, scope, sessionId, importance, embeddingJson, now, now, now)
+      ).run(id, content, allTags.join(' '), JSON.stringify(allTags), scope, sessionId, weight, embeddingJson, now, now, now)
 
       const row = db.prepare('SELECT * FROM episodic_memories WHERE id = ?').get(id)
       if (row === undefined) {
@@ -1048,6 +1058,8 @@ export class MemoryStoreService extends Service {
            domain = excluded.domain,
            trigger = excluded.trigger,
            steps_json = excluded.steps_json,
+           -- The best run was one of the old steps; new ones are measured anew.
+           best_calls = CASE WHEN excluded.steps_json = procedural_playbooks.steps_json THEN procedural_playbooks.best_calls ELSE NULL END,
            updated_at = excluded.updated_at`,
       ).run(id, name, domain, trigger, JSON.stringify(steps), now, now)
 
@@ -1206,13 +1218,14 @@ export class MemoryStoreService extends Service {
       const cachedAfterOpen = this.sessionDigests.get(key)
       if (cachedAfterOpen !== undefined) return cachedAfterOpen
 
-      // What holds for every request comes first; what is left of the room goes to the most important of the others.
+      // What holds for every request comes first; the most important of the others keep a little room and take what is left.
       const episodes = this.digestMaxEpisodes === 0
         ? []
         : db.prepare('SELECT * FROM episodic_memories ORDER BY importance DESC, updated_at DESC, id ASC').all().map(rowToEpisode)
-      const standing = episodes.filter(isStanding).slice(0, this.digestMaxEpisodes)
-      const room = Math.min(MAX_OTHER_FACTS, this.digestMaxEpisodes - standing.length)
-      const others = episodes.filter(episode => !standing.includes(episode)).slice(0, room)
+      const rest = episodes.filter(episode => !isStanding(episode))
+      const kept = Math.min(KEPT_OTHER_FACTS, rest.length, Math.floor(this.digestMaxEpisodes / 4))
+      const standing = episodes.filter(isStanding).slice(0, this.digestMaxEpisodes - kept)
+      const others = rest.slice(0, Math.min(MAX_OTHER_FACTS, this.digestMaxEpisodes - standing.length))
 
       const playbookRows = this.digestMaxPlaybooks > 0
         ? db.prepare(

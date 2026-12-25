@@ -99,7 +99,7 @@ Check every answer and action against these, also when the request does not ment
 
 #### Token effect
 
-Up to about 900 tokens per request at the default cap; nothing when the store is empty.
+Up to about 900 tokens per request at the default cap; nothing when the store is empty. When not everything fits, playbooks keep up to a third of the room and other facts up to a sixth.
 
 #### KV Cache effect
 

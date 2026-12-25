@@ -61,6 +61,17 @@ describe('preferences from what a person says', () => {
     expect(await ctx.memoryStore.getSessionDigest('next')).toContain('prefers Chrome')
   })
 
+  it('keeps a fact that is remembered again and called outdated in the same answer', async () => {
+    const { ctx, adapter, say } = await host()
+    const again = { fact: 'The person prefers Firefox for browsing.', topic: 'browser' }
+    adapter.reply = JSON.stringify({ remember: [again], outdated: [] })
+    await say('No, use Firefox from now on')
+    const [first] = await ctx.memoryStore.preferences()
+    adapter.reply = JSON.stringify({ remember: [again], outdated: [first?.id.slice(0, 8)] })
+    await say('I told you, always use Firefox')
+    expect((await ctx.memoryStore.preferences()).map(one => one.content)).toEqual([again.fact])
+  })
+
   it('asks the model only about messages that sound like one', async () => {
     const { adapter, say } = await host()
     await say('build the installer and publish it')

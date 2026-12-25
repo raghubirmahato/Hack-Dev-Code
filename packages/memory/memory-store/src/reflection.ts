@@ -88,6 +88,26 @@ interface Pending {
   timer: ReturnType<typeof setTimeout> | undefined
 }
 
+/** Which playbooks the agent itself said worked or failed; one failure outweighs a success. */
+function recordedOutcomes(events: readonly SessionEvent[]): ReadonlyMap<string, boolean> {
+  const outcomes = new Map<string, boolean>()
+  for (const event of events) {
+    if (event.type !== 'tool/call' || event.data.name !== 'memory_store') continue
+    let args: unknown
+    try {
+      args = JSON.parse(event.data.arguments)
+    } catch (_notJson) {
+      // The tool cannot read such arguments either, so nothing was recorded.
+      continue
+    }
+    if (typeof args !== 'object' || args === null || !('kind' in args) || args.kind !== 'outcome') continue
+    if (!('name' in args) || typeof args.name !== 'string' || !('succeeded' in args) || typeof args.succeeded !== 'boolean') continue
+    const name = args.name.trim()
+    outcomes.set(name, args.succeeded && outcomes.get(name) !== false)
+  }
+  return outcomes
+}
+
 /** Looks back on conversations in the background. */
 export class Reflector {
   private readonly active = new Set<Promise<void>>()
@@ -150,18 +170,19 @@ export class Reflector {
     }
   }
 
-  /** Count a finished task towards the playbooks it followed, with what it cost. */
+  /** Count a finished task towards the playbooks it followed, with what it cost; not towards one the agent said failed. */
   private measure(session: Session, events: readonly SessionEvent[]): void {
     // A lookup or an outcome that the agent recorded is no work of the task.
     const work = events.filter(event => event.type !== 'tool/call' || !event.data.name.startsWith('memory_'))
     const task = taskRecord(work, 1)
     if (task === undefined) return
-    const recorded = events.some(event => event.type === 'tool/call' && event.data.name === 'memory_store' && event.data.arguments.includes('"outcome"'))
+    const outcomes = recordedOutcomes(events)
     const folder = folderDomain(session.header.cwd ?? '')
     this.queue(session, async () => {
       const known = await this.store.listPlaybooks({ query: `${task.request} ${task.actions.join(' ')}`.slice(0, 3_000), limit: 40 })
       for (const { name, domain, steps } of known) {
-        if ((domain === 'general' || domain === folder) && followed(steps, task.actions)) await this.store.recordPlaybookRun(name, task.calls, !recorded)
+        if ((domain !== 'general' && domain !== folder) || outcomes.get(name) === false || !followed(steps, task.actions)) continue
+        await this.store.recordPlaybookRun(name, task.calls, !outcomes.has(name))
       }
     })
   }
@@ -255,6 +276,8 @@ export class Reflector {
       }
       if (known === undefined) fresh.add(lesson.name)
       await this.store.upsertPlaybook(lesson)
+      // New steps start without a best run. When nothing failed, they still have to match the one the old steps had.
+      if (known?.bestCalls !== undefined && !trouble) await this.store.recordPlaybookRun(lesson.name, known.bestCalls, false)
       kept.add(lesson.name)
       this.ctx.logger.info('memory-store: learned "%s" from session %s', lesson.name, session.id)
     }
@@ -266,10 +289,14 @@ export class Reflector {
     }
     if (!lasting) return
     const { remember, outdated } = parsePreferences(answer, new Set(facts.map(({ id }) => id.slice(0, 8))))
+    const current = new Set<string>()
     for (const { fact, topic } of remember) {
-      await this.store.storeEpisode({ content: fact, tags: [PREFERENCE_TAG, ...topic === '' ? [] : [topic]], importance: 0.9, sessionId: session.id })
+      const tags = [PREFERENCE_TAG, ...topic === '' ? [] : [topic]]
+      const { id } = await this.store.storeEpisode({ content: fact, tags, importance: 0.9, sessionId: session.id })
+      current.add(id)
       this.ctx.logger.info('memory-store: remembers "%s"', fact)
     }
-    for (const old of facts) if (outdated.includes(old.id.slice(0, 8))) await this.store.deleteEpisode(old.id)
+    // The same sentence again is the same fact: what was just remembered is not outdated.
+    for (const { id } of facts) if (outdated.includes(id.slice(0, 8)) && !current.has(id)) await this.store.deleteEpisode(id)
   }
 }

@@ -119,6 +119,53 @@ describe('MemoryStoreService', () => {
     }
   })
 
+  it('keeps room in a full digest for playbooks and other facts', async () => {
+    const ctx = await createRuntimeHost(await makeTempDbPath())
+    try {
+      for (let index = 0; index < 40; index++) {
+        await ctx.memoryStore.storeEpisode({
+          content: `The user prefers way ${String(index)} ${'of doing it '.repeat(14)}`, tags: ['preference'], importance: 0.9,
+        })
+      }
+      await ctx.memoryStore.storeEpisode({ content: 'The build server is called Karnali.', importance: 0.8 })
+      for (let index = 0; index < 8; index++) {
+        const name = `general-${String(index)}`
+        await ctx.memoryStore.upsertPlaybook({ name, trigger: 'When something happens '.repeat(6), steps: ['do it'] })
+        await ctx.memoryStore.recordPlaybookOutcome(name, true)
+      }
+      await ctx.memoryStore.upsertPlaybook({
+        name: 'shop-deploy', domain: 'folder:/work/shop', trigger: 'When deploying the shop', steps: ['./deploy.sh --two-phase'],
+      })
+      const digest = await ctx.memoryStore.getSessionDigest('full-digest', '/work/shop')
+      expect(digest.length).toBeLessThanOrEqual(3_600)
+      const places = ['### The person', 'The user prefers way', 'Karnali', 'shop-deploy', 'Steps: ./deploy.sh --two-phase', 'general-']
+        .map(text => digest.indexOf(text))
+      expect(places).not.toContain(-1)
+      expect(places).toEqual(places.toSorted((a, b) => a - b))
+      // What always holds still takes the most room.
+      expect(digest.match(/The user prefers way/gu)?.length).toBeGreaterThanOrEqual(7)
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('keeps the tags and importance of a fact that is stored again without them', async () => {
+    const ctx = await createRuntimeHost(await makeTempDbPath())
+    try {
+      const content = 'Two spaces of indentation'
+      const first = await ctx.memoryStore.storeEpisode({ content, tags: ['preference'], importance: 0.9 })
+      expect(await ctx.memoryStore.storeEpisode({ content })).toMatchObject({ id: first.id, tags: ['preference'], importance: 0.9 })
+      expect(await ctx.memoryStore.storeEpisode({ content, tags: ['code'], importance: 0.95 }))
+        .toMatchObject({ tags: ['code', 'preference'], importance: 0.95 })
+      expect(await ctx.memoryStore.preferences()).toHaveLength(1)
+      // Naming the fact by its id still replaces it.
+      expect(await ctx.memoryStore.storeEpisode({ id: first.id, content, tags: ['code'], importance: 0.2 }))
+        .toMatchObject({ tags: ['code'], importance: 0.2 })
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('keeps one copy of a fact and names the older one that a new fact may replace', async () => {
     const ctx = await createRuntimeHost(await makeTempDbPath())
     try {

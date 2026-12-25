@@ -28,13 +28,55 @@ export const SECRET_PATTERNS: readonly SecretTextPattern[] = Object.freeze([
   { label: 'google-api-key', pattern: /\bAIza[0-9A-Za-z_-]{35}/gu },
 ])
 
-/** A short prefix and a long word behind it, the shape of most services' keys. */
-const KEY_SHAPE = /\b[a-z][a-z0-9]{1,9}[_-][A-Za-z0-9_-]{24,}/gu
+/** A backslash that starts an escape, and what follows it in one that ends in a letter or digit. */
+const ESCAPE_START = String.raw`(?<!\\)(?:\\\\)*\\`
+const ESCAPE_END = '(?:[bfnrt]|u[0-9A-Fa-f]{4})'
+/**
+ * A short prefix and a long word behind it, the shape of most services' keys. In JSON text a word can follow an escape
+ * such as `\n` directly; the letter of the escape is no part of it, or replacing the word would leave a lone backslash.
+ */
+const KEY_SHAPE = new RegExp(
+  `(?:(?<=${ESCAPE_START}${ESCAPE_END})[a-z][a-z0-9]{0,9}`
+  + `|\\b(?!(?<=${ESCAPE_START})${ESCAPE_END})[a-z][a-z0-9]{1,9})[_-][A-Za-z0-9_-]{24,}`, 'gu',
+)
 /** Prefixes of identifiers and checksums, which look as random as keys but are none. */
 const IDENTIFIERS = new RegExp(`^(?:${[
   String.raw`sha\d*`, 'md5', 'hash', 'blob', 'commit', 'tree', 'rev', 'call', 'toolu', 'tool', 'chatcmpl', 'msg', 'resp', 'fc', 'rs', 'session', 'run',
   'job', 'req', 'trace', 'span', 'uuid', 'guid', 'id', 'build', String.raw`v\d*`,
 ].join('|')})[_-]`, 'u')
+
+/** A name with a checksum of a usual length or a UUID behind it, and perhaps a few more plain words. */
+const NAMED_DIGEST = new RegExp(`^(.+)([_-])(?:${[
+  ...[32, 40, 56, 64, 96, 128].flatMap(length => [`[0-9a-f]{${String(length)}}`, `[0-9A-F]{${String(length)}}`]),
+  '[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}',
+].join('|')})(?:[_-](?:[a-z]{1,12}|[0-9]{1,4}))*$`, 'u')
+/** Words that say a key follows, also as a part of a name such as `MY_API_KEY`, `x-auth-token` or `accessToken`. */
+const SAYS_KEY = new RegExp([
+  '(?<![A-Za-z])(?:[Aa][Pp][Ii]|[Aa]uth|AUTH)?(?:[Kk]eys?|KEYS?|[Tt]okens?|TOKENS?|[Ss]ecrets?|SECRETS?'
+  + '|[Pp]ass(?:word|wd|phrase)s?|PASS(?:WORD|WD|PHRASE)S?'
+  + '|[Pp]wd|PWD|[Cc]redentials?|CREDENTIALS?|[Aa]uth(?:orization)?|AUTH(?:ORIZATION)?|[Bb]earer|BEARER)(?![a-z])',
+  '[a-z](?:Key|Token|Secret|Password|Credential)s?(?![a-z])',
+].join('|'), 'u')
+/** Marks that services put into their keys, although they are ordinary words. */
+const KEY_MARK = /^shp|_(?:live|test|prod|sandbox)$/u
+/** Characters before a word in which its context is looked for. */
+const CONTEXT_CHARS = 80
+
+/**
+ * Whether a word is a name with a checksum or UUID behind it, as file names and page links have them, rather than a
+ * key: the name is an ordinary word and neither it nor what introduces it speaks of a key.
+ */
+function isNamedDigest(word: string, before: string, after: string): boolean {
+  const [, name = '', separator] = NAMED_DIGEST.exec(word) ?? []
+  if (name === '' || SAYS_KEY.test(name) || KEY_MARK.test(name)) return false
+  if (/^\.[a-z][a-z0-9]{1,5}(?![A-Za-z0-9])/u.test(after)) return true
+  // An underscore is what most keys have behind their prefix, so there the word must be a longer one.
+  const least = separator === '-' ? 3 : 4
+  if (!name.split(/[_-]/u).some(part => part.length >= least && /^[a-z]*[aeiouy][a-z]*$/iu.test(part))) return false
+  // The rest of the path or link that the word stands in introduces nothing, nor does the clause or argument before it.
+  const introduction = before.replace(/[^\s"'`=:]*$/u, '').split(/[,;{}&?]/u).at(-1) ?? ''
+  return !SAYS_KEY.test(introduction)
+}
 
 /**
  * Whether a word reads as random: letters and digits in one long run, or upper and lower case and digits mixed without
@@ -49,13 +91,20 @@ function isRandom(word: string): boolean {
 
 /**
  * Replace words that look like a key of a service whose format is not known. Only for text a person or program wrote:
- * identifiers and signatures of a protocol can look the same and must stay as they are.
+ * identifiers and signatures of a protocol can look the same and must stay as they are. A checksum behind an ordinary
+ * word, as in a file name, counts only when the text before it speaks of a key.
  * @param text - the text.
  * @param replace - gives the replacement of one key.
+ * @param context - what stood before the text, such as the name of the field that holds it.
  * @returns the text, unchanged when it holds none.
  */
-export function replaceUnknownKeys(text: string, replace: (key: string) => string): string {
-  return text.replace(KEY_SHAPE, match => !IDENTIFIERS.test(match) && isRandom(match.replace(/^[a-z][a-z0-9]{1,9}[_-]/u, '')) ? replace(match) : match)
+export function replaceUnknownKeys(text: string, replace: (key: string) => string, context: string = ''): string {
+  return text.replace(KEY_SHAPE, (match, at: number) => {
+    if (IDENTIFIERS.test(match) || !isRandom(match.replace(/^[a-z][a-z0-9]{0,9}[_-]/u, ''))) return match
+    const before = `${at < CONTEXT_CHARS ? context : ''}${text.slice(Math.max(0, at - CONTEXT_CHARS), at)}`.slice(-CONTEXT_CHARS)
+    const end = at + match.length
+    return isNamedDigest(match, before, text.slice(end, end + 8)) ? match : replace(match)
+  })
 }
 
 /**

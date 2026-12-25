@@ -134,19 +134,50 @@ export function taskRecord(events: readonly SessionEvent[], minCalls: number): T
 const EXACT = /[\p{L}\p{N}_$%~@.:/\\+-]*[_./\\+$%\d-][\p{L}\p{N}_$%~@.:/\\+-]*/gu
 /** Share of a playbook's exact words that a task must have used to count as having followed it. */
 const FOLLOWED_SHARE = 0.6
+/** Tool names and argument keys: every call of a tool holds them, so they tell nothing about what it did. */
+const CALL_WORDS = /(?<!\\)"[\w-]+"\s*:|(?<![\w./\\-])[a-z]\w*(?=\s+\{")/giu
+const TOOL_NAME = /^(?:desktop|browser|memory|mcp)_\w+$/u
+/** A step that spells out a call for work in windows. */
+const WINDOW_CALL = /\bdesktop_\w+\s*\{/u
+/** An argument that names a window, a control or what is opened. Read by pattern, since a long call may be cut short. */
+const NAMED = /(?<!\\)"(name|field|submit|target|title|app)"\s*:\s*"((?:[^"\\]|\\.)*)"/gu
+
+/** The windows and controls that calls name, without placeholders for what differs from task to task. */
+function namedIn(calls: string): Set<string> {
+  const named = new Set<string>()
+  for (const [, key = '', raw = ''] of calls.matchAll(NAMED)) {
+    const value = raw.replace(/\\(.)/gu, '$1').replace(/[.\u2026\s]+$/u, '').trim().toLowerCase()
+    if (value !== '' && !/<[^<>]+>/u.test(value)) named.add(`${key === 'title' || key === 'app' ? 'window' : 'control'}:${value}`)
+  }
+  return named
+}
+
+/** Whether a window or control is among those named; a window may be given by a part of its title. */
+function isNamed(wanted: string, named: ReadonlySet<string>): boolean {
+  if (named.has(wanted)) return true
+  if (!wanted.startsWith('window:')) return false
+  const title = wanted.slice('window:'.length)
+  return [...named].some(other => other.startsWith('window:') && (other.includes(title) || title.includes(other.slice('window:'.length))))
+}
 
 /**
- * Whether a task did what a playbook says, judged by the exact words of its steps (paths, switches, values, chords).
+ * Whether a task did what a playbook says, judged by the exact words of its steps (paths, switches, values, chords) and,
+ * for calls that work in windows, by the windows and controls they name. Only calls that ended well count.
  * @param steps - the playbook's steps.
  * @param actions - the task's tool calls with their outcome.
- * @returns true when it did; false when it did not or the steps hold no exact words to judge by.
+ * @returns true when it did; false when it did not or the steps hold too little to judge by.
  */
 export function followed(steps: readonly string[], actions: readonly string[]): boolean {
-  const words = new Set(steps.filter(step => !step.startsWith('Avoid: ')).join(' ').match(EXACT)
-    ?.map(word => word.replace(/^[.:]+|[.:]+$/gu, '').toLowerCase()).filter(word => word.length >= 3))
-  if (words.size < 2) return false
-  const done = actions.join(' ').toLowerCase().replaceAll('\\\\', '\\')
-  return [...words].filter(word => done.includes(word)).length >= words.size * FOLLOWED_SHARE
+  const told = steps.filter(step => !step.startsWith('Avoid: '))
+  const worked = actions.filter(action => action.endsWith('-> ok'))
+  const words = new Set(told.filter(step => !WINDOW_CALL.test(step)).join(' ').replace(CALL_WORDS, ' ').match(EXACT)
+    ?.map(word => word.replace(/^[.:]+|[.:]+$/gu, '').toLowerCase()).filter(word => word.length >= 3 && !TOOL_NAME.test(word)))
+  const wanted = namedIn(told.filter(step => WINDOW_CALL.test(step)).join(' '))
+  if (words.size + wanted.size < 2) return false
+  const done = worked.join(' ').replace(CALL_WORDS, ' ').toLowerCase().replaceAll('\\\\', '\\')
+  const named = namedIn(worked.filter(action => action.startsWith('desktop_')).join(' '))
+  const met = [...words].filter(word => done.includes(word)).length + [...wanted].filter(one => isNamed(one, named)).length
+  return met >= (words.size + wanted.size) * FOLLOWED_SHARE
 }
 
 /**

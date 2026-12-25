@@ -60,6 +60,23 @@ describe('SecretRedactor', () => {
     expect(redactor.redact(call)).toBe(call)
   })
 
+  it('keeps tool call arguments valid JSON when a key follows an escape', () => {
+    const redactor = new SecretRedactor()
+    const unknown = ['xk', 'Zq7Lm2Rt9Wb4'.repeat(3)].join('-')
+    const slug = `roadmap-${'a1b2c3d4'.repeat(4)}`
+    const args = { content: `first\n${unknown}\n${KEY}`, access_token: slug, page: slug }
+    const redacted = redactor.redact({ type: 'tool-call', arguments: JSON.stringify(args) })
+    const parsed = JSON.parse(redacted.arguments) as typeof args
+    expect(parsed).toEqual({
+      content: `first\n${placeholderOf('key', unknown)}\n${placeholderOf('api-key', KEY)}`,
+      access_token: placeholderOf('key', slug),
+      page: slug,
+    })
+    expect(redactor.fill(parsed)).toEqual(args)
+    const plain = { arguments: '{ "page": "nothing\\nsecret", "n": 12345678901234567890 }' }
+    expect(redactor.redact(plain)).toBe(plain)
+  })
+
   it('treats the values of secret-named environment variables as secrets', () => {
     const secrets = environmentSecrets({ MY_SERVICE_TOKEN: 'abcdefghijklmnop', SHORT_TOKEN: 'abc', HOME: '/home/x' }, ['*_TOKEN'])
     expect(secrets).toEqual([{ label: 'my-service-token', value: 'abcdefghijklmnop' }])

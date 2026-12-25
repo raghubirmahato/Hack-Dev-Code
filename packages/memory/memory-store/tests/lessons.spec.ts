@@ -169,6 +169,64 @@ describe('lessons from finished tasks', () => {
     expect(followed(['Ask first and be careful'], ['bash {"command":"ls"} -> ok'])).toBe(false)
   })
 
+  it('does not take one desktop sequence for another', () => {
+    const steps = ['desktop_sequence {"steps":[{"action":"launch","app":"Shop ledger"},'
+      + '{"action":"element","element_action":"click","name":"Add entry..."},'
+      + '{"action":"fill","title":"Add entry","fields":[{"field":"Item","value":"<item>"}],"submit":"Add"},{"action":"read"}]}']
+    const other = 'desktop_sequence {"steps":[{"action":"launch","app":"Calculator"},'
+      + '{"action":"element","element_action":"click","name":"Seven"},{"action":"read"}]}'
+    const same = 'desktop_sequence {"steps":[{"action":"focus","title":"Shop ledger - 2027"},'
+      + '{"action":"element","element_action":"click","name":"Add entry"},'
+      + '{"action":"fill","title":"Add entry","fields":[{"field":"Item","value":"<4 characters>"}],"submit":"Add"}]}'
+    expect(followed(steps, [`${other} -> ok`])).toBe(false)
+    expect(followed(steps, [`${same} -> ok`])).toBe(true)
+    // A call that failed did not do what the lesson says.
+    expect(followed(steps, [`${same} -> failed: no such window`])).toBe(false)
+  })
+
+  it('does not measure a run in which the agent recorded that the lesson failed', async () => {
+    const { ctx } = await host()
+    await ctx.memoryStore.upsertPlaybook({ name: 'deploy', trigger: 'Deploying', steps: ['REGION=kx7 ./deploy.sh --two-phase'] })
+    const run: [string, object][] = [['bash', { command: 'REGION=kx7 ./deploy.sh --two-phase' }], ['read', { file_path: 'log' }]]
+    await play(ctx, [...run, ['memory_store', { kind: 'outcome', name: 'deploy', succeeded: false }]])
+    await ctx.memoryStore.finishLessons()
+    const failed = await ctx.memoryStore.getPlaybook('deploy')
+    expect(failed?.successCount).toBe(0)
+    expect(failed?.bestCalls).toBeUndefined()
+    // What it recorded about another lesson says nothing about this one.
+    await play(ctx, [...run, ['memory_store', { kind: 'outcome', name: 'other', succeeded: false }]])
+    await ctx.memoryStore.finishLessons()
+    expect(await ctx.memoryStore.getPlaybook('deploy')).toMatchObject({ successCount: 1, bestCalls: 2 })
+  })
+
+  it('measures a lesson anew once trouble or the agent rewrote it, but not after a better run', async () => {
+    const { ctx, adapter } = await host()
+    const best = async (): Promise<number | undefined> => (await ctx.memoryStore.getPlaybook('deploy'))?.bestCalls
+    const write = (region: string) =>
+      ctx.memoryStore.upsertPlaybook({ name: 'deploy', trigger: 'Deploying', steps: [`REGION=${region} ./deploy.sh`] })
+    await write('kx5')
+    await ctx.memoryStore.recordPlaybookRun('deploy', 2, true)
+    await write('kx5')
+    expect(await best()).toBe(2)
+    await write('kx6')
+    expect(await best()).toBeUndefined()
+    await ctx.memoryStore.recordPlaybookRun('deploy', 5, true)
+    expect(await best()).toBe(5)
+    // Three calls without trouble: new steps, which still have to match the best run.
+    const reads: [string, object][] = [['read', { file_path: 'a' }], ['read', { file_path: 'b' }], ['read', { file_path: 'c' }]]
+    adapter.reply = JSON.stringify({ lessons: [{ ...LESSON, name: 'deploy', steps: ['REGION=kx7 ./deploy.sh'] }] })
+    await play(ctx, reads)
+    await ctx.memoryStore.finishLessons()
+    expect(await ctx.memoryStore.getPlaybook('deploy')).toMatchObject({
+      bestCalls: 5, steps: ['REGION=kx7 ./deploy.sh', 'Avoid: plain mode'],
+    })
+    adapter.reply = JSON.stringify({ lessons: [{ ...LESSON, name: 'deploy', steps: ['REGION=kx8 ./deploy.sh'] }] })
+    await play(ctx, [['bash', { command: 'ls' }, 'error: gone'], ...reads])
+    await ctx.memoryStore.finishLessons()
+    expect((await ctx.memoryStore.getPlaybook('deploy'))?.steps[0]).toBe('REGION=kx8 ./deploy.sh')
+    expect(await best()).toBeUndefined()
+  })
+
   it('shows the one line a program complained with, and nothing else it printed', () => {
     const call = (name: string, output: string): SessionEvent[] => [
       { type: 'user/message', data: createUserMessage({ content: [{ type: 'text', text: 'Send it' }], source: { kind: 'user' } }) },

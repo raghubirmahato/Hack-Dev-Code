@@ -7,6 +7,7 @@ import LlmRuntime, {
   LlmError,
   redactErrorCause,
   redactSecrets,
+  replaceUnknownKeys,
   secretHeaderValues,
   type GenerateOptions,
   type StreamChunk,
@@ -17,6 +18,32 @@ const contexts: Context[] = []
 afterEach(async () => { for (const ctx of contexts.splice(0)) await ctx.fiber.dispose() })
 
 const key = () => ['sk', 'fixturevalue0123456789abcdef'].join('-')
+
+describe('keys of unknown services', () => {
+  const mask = (text: string, context?: string): string => replaceUnknownKeys(text, () => '[key]', context)
+  const unknown = ['xk', 'Zq7Lm2Rt9Wb4'.repeat(3)].join('-')
+
+  it('leaves the escape before a key in JSON text whole', () => {
+    for (const before of ['one\\n', 'caf\\u00e9', 'tab\\t', 'C:\\\\']) expect(mask(`"${before}${unknown}"`)).toBe(`"${before}[key]"`)
+    // A backslash that starts no escape hides no key.
+    expect(mask(`C:\\${unknown}`)).toBe('C:\\[key]')
+  })
+
+  it('leaves names that end in a checksum alone unless the context speaks of a key', () => {
+    const digest = 'a1b2c3d4'.repeat(4)
+    const link = `https://notes.example/Key-plans/roadmap-${digest}`
+    const names = [link, `page-${digest}.html`, `cache_${digest}`, `the img_${digest}.png file`]
+    for (const text of names) {
+      expect(mask(text), text).toBe(text)
+    }
+    const [slug, short] = [`roadmap-${digest}`, `zzk_${digest}`]
+    expect(mask(`API key: ${slug}`)).toBe('API key: [key]')
+    expect(mask(`https://a.example/?token=${slug}`)).toBe('https://a.example/?token=[key]')
+    expect(mask(slug, '{"access_token":')).toBe('[key]')
+    expect(mask(slug, '{"access_token":"x","page":')).toBe(slug)
+    expect(mask(`see ${short}`)).toBe('see [key]')
+  })
+})
 
 describe('diagnostic redaction', () => {
   it('redacts recognized secret shapes, URL credentials, and known values', () => {
