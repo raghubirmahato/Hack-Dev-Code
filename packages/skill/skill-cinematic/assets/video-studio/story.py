@@ -24,6 +24,9 @@ style, people and at least one shot with see and move are needed; the rest may b
 photograph, natural skin with visible pores". More for a shot: "picture": your own finished picture, used as it is; "from": a 3D still or picture that gives its camera and pose; "seed": 2 for
 another picture, "take": 2 for another movement of the same picture; "into": how it begins (cut, dissolve, brush, ink ...); "at": [x, y] of its words. For the film: "out": "baker.mp4", "size": "3840x2160", "wide": false to keep places mono.
 
+What no words bring about: a tool in each hand with one striking the other (mallet and chisel, hammer and nail) in a picture of the whole
+person. They melt into one tool. Give the person one tool to work with and let "hear" tell of the blows, or show only the hands, close.
+
 When no picture of a shot comes right, it stops once before filming and says so: change that shot's words and run it again.
 What is made is kept in film-parts and used again: change one shot and only that one is made anew. --quick shows movement fast and a little
 soft. Both are Full HD films to deliver, so make one of them, not both: --quick when somebody asks for a quick one,
@@ -49,6 +52,13 @@ STILL = 'Almost a still moment: breathing, a blink, a small turn of the head, cl
 # Movement that is meant to change, bring or take away something.
 CHANGING = r"\b(open|clos|break|broke|tear|cut|slic|carv|peel|pour|fill|empt|melt|burn|light up|lights? (?:a|the)|ignit|explod|burst|bloom|grow|shrink|fold|unfold|unwrap|wrap|build|assembl|mould|mold|shap|transform|turns? into|becom|appear|disappear|vanish|enter|leav|arriv|walks? (?:in|out|away)|flies? (?:in|out|away)|drops?|falls?|throw|catch|picks? up|puts? (?:down|on|away)|takes? (?:off|out|from)|hands? over|eat|bit(?:e|es)|drink)"
 FLYING = r'lea(f|ves)|petal|snow|firefl|butterfl|bubble|spark|bird|gull|dust|confetti|rain|feather|insect|ember|smoke|seed'
+
+
+def melting(see):
+    """Two tools of which one strikes the other, on a person seen whole: the painter makes one tool of them. 0 of 32 pictures came right."""
+    both = re.search(r'\b(mallet|hammer)s?\b', see, re.I), re.search(r'\b(chisel|nail|punch|peg|wedge|stake)s?\b', see, re.I)
+    if all(both) and not re.search(r'close[- ]?up|only (?:his|her|the) hands|hands only', see, re.I):
+        return both[0].group(1).lower(), both[1].group(1).lower()
 
 
 def key(*what):
@@ -290,13 +300,22 @@ def main(argv):
     name = os.path.splitext(path)[0]
     folder = name + '-parts'
     os.makedirs(folder, exist_ok=True)
+    asked, warned = os.path.join(folder, 'asked.json'), os.path.join(folder, 'warned.json')
+    tools = {i: t for i, s in enumerate(told['shots'], 1) if not s.get('picture') and (t := melting(s['see']))}
+    if tools and not os.path.exists(warned):   # Said before anything is painted, and once.
+        json.dump(tools, open(warned, 'w', encoding='utf-8'))
+        for i, (a, b) in tools.items():
+            print(f'story: shot {i} shows a whole person with {a} and {b}. The painter melts these into one tool, whatever the words. Let the person work with the {b} alone, name no {a} in "see" and "check", '
+                  f'and put the blows of the {a} into "hear"; or show only the hands, as a close-up.')
+        print(f'story: nothing is painted yet. Change {path}, run the same command again, and tell the person about it at the end. It goes on in any case.')
+        return 3
     chosen, wrong, still = paint(told, folder, quick)
-    asked = os.path.join(folder, 'asked.json')
     if wrong and not os.path.exists(asked):   # Other words cost a minute now, and five after filming. Once is enough: some pictures never come right.
         json.dump(sorted(wrong), open(asked, 'w', encoding='utf-8'))
         for i, k in sorted(wrong.items()):
             print(f"story: shot {i + 1} is not right in any picture, so nothing is filmed yet: {', '.join(k)}. The best one is {chosen[i]}")
-        print(f'story: look at it. If the check is at fault, take the check out; if the picture is, say "see" in other words or make it simpler, in {path}. Then run the same command again: it films in any case, and what is right is not painted again.')
+        print(f'story: look at it. If the check is at fault, take the check out; if the picture is, make "see" simpler, in {path}. Then run the same command again: it films in any case, and what is right is not painted again. '
+              'Do this once. Do not stop it while it films, and do not paint by hand: what the painter cannot show now, it will not show in ten tries. Say at the end what differs from the wish.')
         return 3
     seeds = [0] * len(told['shots'])
     pictures, clips, sounds, music = plan(told, folder, quick, seeds, None, chosen)
