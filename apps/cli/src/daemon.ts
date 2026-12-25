@@ -369,7 +369,8 @@ export async function runDaemon(invocation: DaemonInvocation): Promise<number> {
   }
   if (plan.write !== undefined) {
     await mkdir(dirname(plan.write.path), { recursive: true })
-    await writeFile(plan.write.path, plan.write.content, 'utf8')
+    // Flushed to the drive: a computer that crashes right after an update must not find this file empty at the next login.
+    await writeFile(plan.write.path, plan.write.content, { encoding: 'utf8', flush: true })
   }
   let failed = false
   for (const step of plan.commands) {
