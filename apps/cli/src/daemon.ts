@@ -232,7 +232,8 @@ export function daemonPlan(
     // Windows path rules even when the plan is made elsewhere, so the script lands beside the sign-in file.
     const scriptPath = win32.join(win32.dirname(launch.urlFile), 'daemon-host.ps1')
     const runArgs = ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', scriptPath]
-    const run = ['powershell.exe', ...runArgs].map(winQuote).join(' ')
+    // Windows Terminal shows a window for a login entry in spite of `-WindowStyle Hidden`; a headless console host has none.
+    const run = ['conhost.exe', '--headless', 'powershell.exe', ...runArgs].map(winQuote).join(' ')
     const startNow: DaemonCommand = {
       command: 'powershell.exe',
       args: ['-NoProfile', '-NonInteractive', '-Command',

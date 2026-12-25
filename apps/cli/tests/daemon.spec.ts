@@ -48,7 +48,7 @@ describe('daemonPlan', () => {
     expect(plan?.commands[0]).toEqual({
       command: 'reg',
       args: ['add', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', DAEMON_NAME, '/t', 'REG_SZ', '/d',
-        'powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass '
+        'conhost.exe --headless powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass '
         + '-File C:\\Users\\me\\.hackdevcode\\daemon-host.ps1', '/f'],
     })
     const startNow = plan?.commands[1]
