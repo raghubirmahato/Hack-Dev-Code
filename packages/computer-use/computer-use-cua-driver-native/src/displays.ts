@@ -85,6 +85,8 @@ export interface WindowInfo {
   foreground: boolean
   /** The window's app runs as administrator (Windows); real input to it goes through the administrator helper. */
   elevated?: boolean
+  /** The app these tools started that opened the window, by the name it was started with. */
+  app?: string
 }
 
 /** Window operations that `desktop_window` performs. */
@@ -2967,6 +2969,22 @@ export function describeWindow(window: WindowInfo): string {
 }
 
 /**
+ * Whether a window belongs to the app a person would call by a name that its title does not show: the name these tools
+ * started it by, or a word of its process name, such as "terminal" in gnome-terminal-server.
+ * @param window - the window.
+ * @param name - the name in lower case.
+ * @returns true when it does.
+ */
+function isWindowOf(window: WindowInfo, name: string): boolean {
+  const words = (text: string): string[] => text.toLowerCase().replace(/\.exe$/u, '').split(/[^\p{L}\p{M}\p{N}]+/u).filter(word => word !== '')
+  const asked = words(name)
+  return name.length > 2 && asked.length > 0 && [window.app ?? '', window.process].some((app) => {
+    const own = new Set(words(app))
+    return asked.every(word => own.has(word))
+  })
+}
+
+/**
  * Choose one window by handle or by a case-insensitive title fragment.
  * @param windows - current top-level windows.
  * @param handle - exact handle, when given.
@@ -2992,6 +3010,7 @@ export function selectWindow(windows: readonly WindowInfo[], handle?: number, ti
   let matches = windows.filter(window => window.title.toLowerCase().includes(needle))
   // A process name such as "notepad" or "chrome" also finds the app's window when no title contains it.
   if (matches.length === 0) matches = windows.filter(window => window.process.toLowerCase().replace(/\.exe$/u, '') === needle.replace(/\.exe$/u, ''))
+  if (matches.length === 0) matches = windows.filter(window => isWindowOf(window, needle))
   const exact = matches.filter(window => window.title.toLowerCase() === needle)
   if (exact.length === 1 && exact[0] !== undefined) return exact[0]
   if (matches.length === 1 && matches[0] !== undefined) return matches[0]
@@ -3041,7 +3060,8 @@ export async function waitForWindow(
   const deadline = Date.now() + timeoutMs
   for (;;) {
     signal?.throwIfAborted()
-    const match = (await backend.windows()).find(window => window.title.toLowerCase().includes(needle))
+    const open = await backend.windows()
+    const match = open.find(window => window.title.toLowerCase().includes(needle)) ?? open.find(window => isWindowOf(window, needle))
     if (gone && match === undefined) return `No window title contains "${title ?? ''}" any more.`
     if (!gone && match !== undefined) return `Appeared: ${describeWindow(match)}`
     if (Date.now() >= deadline) {
@@ -3447,7 +3467,17 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
   const resolvePlaybooksDir = (): string => toolOptions?.playbooksDir ?? defaultPlaybooksDir()
   /** Input calls sent so far: an action that fails before sending any has nothing to release. */
   let sent = 0
-  const backend = countedInput(source, () => { sent++ })
+  /** The windows of apps these tools started, by the name each was started with. */
+  const startedAs = new RecentMap<number, string>(REMEMBERED_WINDOWS)
+  const counted = countedInput(source, () => { sent++ })
+  const namedWindows = async (): Promise<WindowInfo[]> => (await counted.windows()).map((window) => {
+    const app = startedAs.get(window.handle)
+    return app === undefined ? window : { ...window, app }
+  })
+  // The other methods stay the backend's own, so what it adds or replaces later still counts.
+  const backend = new Proxy(counted, {
+    get: (target, key, receiver): unknown => key === 'windows' ? namedWindows : Reflect.get(target, key, receiver),
+  })
   const onDisplay = async (x: number, y: number): Promise<DisplayInfo> => {
     const displays = await backend.list()
     const on = displays.find(d => x >= d.x && x < d.x + d.width && y >= d.y && y < d.y + d.height)
@@ -4052,6 +4082,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       const main = (matching.length > 0 ? matching : pool).toSorted((a, b) => b.width * b.height - a.width * a.height)[0] as WindowInfo
       // Only windows of the same process: another app started at the same moment is not this one's prompt.
       const others = pool.filter(window => window.handle !== main.handle && window.pid === main.pid)
+      startedAs.set(main.handle, name)
       onWindow?.(main)
       return `${started}. New window: ${describeWindow(main)}`
         + (others.length > 0 ? `. It also opened ${others.map(describeWindow).join('; ')}: a prompt there may need an answer first` : '')

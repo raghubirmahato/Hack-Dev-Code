@@ -141,6 +141,22 @@ describe('desktop_sequence', () => {
     expect(actions).toEqual(['launch Calculator'])
   })
 
+  it('finds the window of an app it started by the name of the app', async () => {
+    const { backend } = fakeDesktop()
+    const windows = backend.windows.bind(backend)
+    // Like Files, which titles its window with the folder it shows.
+    backend.windows = async () => (await windows()).map(window => window.handle === 4 ? { ...window, title: 'w', process: 'nautilus' } : window)
+    backend.readText = async handle => handle === 4 ? 'ListItem "a.txt"' : ''
+    await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+    const result = await run([
+      { action: 'launch', app: 'Files' },
+      { action: 'wait', title: 'Files', timeout_ms: 500 },
+      { action: 'read', title: 'Files' },
+    ])
+    expect(result.isError).toBe(false)
+    expect(text(result)).toContain('a.txt')
+  })
+
   it('launches an app by name, moves its window and waits for text in one call', async () => {
     const { backend, actions } = fakeDesktop()
     backend.readText = async handle => handle === 4 ? 'Text: Display is 12\n' : ''
