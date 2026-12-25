@@ -36,6 +36,11 @@ LETTERS AND REPORTS (Latin, Devanagari and other scripts get a font that has the
     t.chart('column', ['Jan', 'Feb'], {'Tea': [3, 5]}, 15, 6.5)   # bar, column, line, pie; width and height in cm
     t.save()                                              # then document_convert for a PDF
 
+CHANGE OR TRANSLATE A .docx OR .pptx AND KEEP ITS LOOK
+    from office_kit import pieces, rewrite
+    pieces('a.docx')                                      # prints every piece of text with its number; a piece has one look (bold, colour, size)
+    rewrite('a.docx', 'b.docx', {3: 'new text', 7: '...'}, lang='ne')   # everything else stays; fonts for other scripts and the spelling language are set. lang only for a translation
+
 HOW SURE IS IT (df is a pandas table; well under a second, so write no random tests of your own)
     from office_kit import sure
     r = sure(df, 'product', 'revenue')                    # prints and returns one line per product: count, total, share and average, each with its 95 % range,
@@ -346,6 +351,152 @@ class Page:
 
     def notes(self, text):
         self.page.notes_slide.notes_text_frame.text = text
+
+
+def _pieces(path):
+    """The open file and its pieces: neighbouring text of one look, as lists of text elements."""
+    from lxml import etree
+    if str(path).lower().endswith('.pptx'):
+        from pptx import Presentation
+        file, w = Presentation(path), 'http://schemas.openxmlformats.org/drawingml/2006/main'
+        parts = []
+        for i, s in enumerate(file.slides, 1):
+            parts.append((f'slide {i}', s._element))
+            if s.has_notes_slide:
+                parts.append((f'notes {i}', s.notes_slide._element))
+    else:
+        from docx import Document
+        file, w = Document(path), 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+        parts = [('text', file.element.body)]
+        for rel in file.part.rels.values():
+            for kind in ('header', 'footer', 'footnotes', 'endnotes'):
+                if rel.reltype.endswith('/' + kind) and hasattr(rel.target_part, 'element'):
+                    parts.append((kind, rel.target_part.element))
+    t, r, props, p = (f'{{{w}}}{n}' for n in ('t', 'r', 'rPr', 'p'))
+    found = []
+
+    def look(run):
+        el = run.find(props)
+        if el is None:
+            return b''
+        el = etree.fromstring(etree.tostring(el))
+        for k in ('lang', 'err', 'dirty'):   # Spelling marks are no look.
+            el.attrib.pop(k, None)
+        for x in el.findall(f'{{{w}}}lang'):
+            el.remove(x)
+        return etree.tostring(el) if len(el) or el.attrib else b''
+
+    for where, root in parts:
+        for par in root.iter(p):
+            last, mark = None, None
+            for run in par.iter(r):
+                up = run.getparent()
+                while up.tag != p:
+                    up = up.getparent()
+                if up is not par or any(a.tag.endswith('}Fallback') for a in run.iterancestors()):
+                    continue
+                texts = run.findall(t)
+                only = all(c.tag in (t, props) for c in run)
+                key = (run.getparent(), look(run))
+                if texts and only and last is not None and mark == key:
+                    last.extend(texts)
+                else:
+                    for x in texts:
+                        last = [x]
+                        found.append((where, last))
+                    if not texts:
+                        last = None
+                mark = key if only else None
+    return file, w, [(where, g) for where, g in found if ''.join(x.text or '' for x in g).strip()]
+
+
+def pieces(path):
+    """Print and return the text of a file, numbered for rewrite()."""
+    out, before = {}, None
+    for i, (where, group) in enumerate(_pieces(path)[2], 1):
+        out[i] = ''.join(x.text or '' for x in group)
+        if where != before:
+            print(f'[{where}]')
+        before = where
+        print(f'{i}| {out[i]}')
+    return out
+
+
+def rewrite(path, out, new, lang=None):
+    """Put new text into numbered pieces; the look, the pictures and all other text stay."""
+    from lxml import etree
+    file, w, found = _pieces(path)
+    word = 'wordprocessingml' in w
+    wrong = [k for k in new if not 1 <= int(k) <= len(found)]
+    if wrong:
+        raise ValueError(f'There is no piece {wrong}; the file has {len(found)}.')
+    if lang and len(new) < len(found):
+        left = [i for i in range(1, len(found) + 1) if i not in new and any(c.isalpha() for x in found[i - 1][1] for c in x.text or '')]
+        if left:
+            print('Still in the old language:', left)
+    for k, text in new.items():
+        group = found[int(k) - 1][1]
+        old = ''.join(x.text or '' for x in group)
+        if text.strip() == text:   # Spaces around a piece belong to the sentence.
+            text = old[:len(old) - len(old.lstrip())] + text + old[len(old.rstrip()):]
+        group[0].text = text
+        if word:
+            group[0].set('{http://www.w3.org/XML/1998/namespace}space', 'preserve')
+        for x in group[1:]:
+            x.text = ''
+        name = font_for(text, None)
+        run = group[0].getparent()
+        props = run.find(f'{{{w}}}rPr')
+        if props is None and (name or lang):
+            props = etree.SubElement(run, f'{{{w}}}rPr')
+            run.insert(0, props)
+        if word and (name or lang):
+            _script(props, w, name, lang)
+        elif not word and (name or lang):
+            if lang:
+                props.set('lang', _LANGS.get(lang, lang))
+            if name:
+                for tag in ('latin', 'ea', 'cs'):
+                    for x in props.findall(f'{{{w}}}{tag}'):
+                        props.remove(x)
+                at = next((i for i, x in enumerate(props) if x.tag.split('}')[1] in ('sym', 'hlinkClick', 'hlinkMouseOver', 'rtl', 'extLst')), len(props))
+                for i, tag in enumerate(('latin', 'ea', 'cs')):
+                    props.insert(at + i, etree.Element(f'{{{w}}}{tag}', typeface=name))
+    file.save(out)
+    print(f'{out}: {len(new)} of {len(found)} pieces are new.')
+
+
+_LANGS = {'en': 'en-GB', 'ne': 'ne-NP', 'hi': 'hi-IN'}
+_ORDER = ('rStyle rFonts b bCs i iCs caps smallCaps strike dstrike outline shadow emboss imprint noProof snapToGrid vanish webHidden color spacing w kern '
+          'position sz szCs highlight u effect bdr shd fitText vertAlign rtl cs em lang eastAsianLayout specVanish oMath').split()
+
+
+def _script(props, w, name, lang):
+    """The font, size, weight and language of a piece of Word text in another script; Word keeps those apart from the Latin ones."""
+    from lxml import etree
+
+    def put(tag, **values):
+        el = props.find(f'{{{w}}}{tag}')
+        if el is None:
+            el = etree.Element(f'{{{w}}}{tag}')
+            rank = _ORDER.index(tag)
+            at = next((i for i, x in enumerate(props) if x.tag.split('}')[1] in _ORDER and _ORDER.index(x.tag.split('}')[1]) > rank), len(props))
+            props.insert(at, el)
+        for k, v in values.items():
+            el.set(f'{{{w}}}{k}', v)
+        return el
+
+    if name:
+        fonts = put('rFonts', ascii=name, hAnsi=name, cs=name, eastAsia=name)
+        for k in list(fonts.attrib):
+            if 'Theme' in k or k.endswith('}cstheme'):
+                del fonts.attrib[k]
+        for plain, other in (('sz', 'szCs'), ('b', 'bCs'), ('i', 'iCs')):
+            el = props.find(f'{{{w}}}{plain}')
+            if el is not None:
+                put(other, **{k.split('}')[1]: v for k, v in el.attrib.items()})
+    if lang:
+        put('lang', val=_LANGS.get(lang, lang), bidi=_LANGS.get(lang, lang))
 
 
 def sure(df, by, value, tries=4000, seed=1):

@@ -18,6 +18,7 @@ The manual below is complete: do not read the kit's source, and do not check fir
 ## Existing files
 
 - python-docx, python-pptx, and openpyxl cannot open legacy `.doc`, `.ppt`, or `.xls` files; convert them with `document_convert` first.
+- To change or translate the text of a `.docx` or `.pptx`, use the kit's `pieces` and `rewrite`: they keep the look and pick the font for the script. One look at the result is enough.
 - Word: change text inside runs; assigning `paragraph.text` drops the paragraph's run formatting. Chinese, Japanese, and Korean text needs a `w:eastAsia` font in addition to `run.font.name`.
 - PowerPoint: python-pptx cannot measure whether text fits its box; render changed slides to check overflow and overlap.
 - Excel: openpyxl writes formulas without calculated values; use `document_recalculate` when results must show. Writing a pandas DataFrame over an existing workbook drops its other sheets, formulas, and formatting.
