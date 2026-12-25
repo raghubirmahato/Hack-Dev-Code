@@ -7,6 +7,7 @@ Qwen3-VL-4B by Alibaba (Apache 2.0). It runs in pieces like the painter.
 """
 import json
 import os
+import re
 import sys
 import time
 
@@ -90,7 +91,11 @@ class Eye:
 
 
     def facts(self, picture, questions):
-        """How sure it is of the first answer to each (question, answers). It looks at the picture once and keeps what it saw, so more questions cost little."""
+        """How sure it is of the first answer to each (question, answers)."""
+        return [p[0] for p in self.weigh(picture, questions)]
+
+    def weigh(self, picture, questions):
+        """How sure it is of every answer to each (question, answers). It looks at the picture once and keeps what it saw, so more questions cost little."""
         torch, end = self.torch, self.read.convert_tokens_to_ids('<|vision_end|>')
         x, out = self.ready(picture, ''), []
         n = int((x['input_ids'][0] == end).nonzero()[-1]) + 1
@@ -109,7 +114,7 @@ class Eye:
                          position_ids=torch.cat([at + torch.arange(len(r), device='cuda') for r in ids]).expand(3, 1, m), logits_to_keep=torch.tensor(ends, device='cuda') - 1).logits[0]
             for z, (_, answers) in zip(y.float().softmax(-1), questions):
                 p = [float(sum(z[self.read.encode(w)[0]] for w in {v, v.lower()})) for v in answers]
-                out.append(p[0] / max(1e-9, sum(p)))
+                out.append([v / max(1e-9, sum(p)) for v in p])
         return out
 
 
@@ -133,8 +138,23 @@ def main(argv):
         return 2
     e = Eye()
     if not jobs:
-        for q in argv[1:]:
-            print(f'{q}\n  {e.ask(argv[0], q)}', flush=True)
+        # One look answers all counting and yes-or-no questions; an answer in words takes half a minute each.
+        pictures = [a for a in argv if os.path.isfile(a)]
+        asked = [a for a in argv if a not in pictures]
+        short = {}
+        for q in asked:
+            if re.match(r'(is|are|does|do|has|have|can|was|were|did|will)\b', q.strip(), re.I):
+                short[q] = q.strip() + ' Answer Yes or No.', ('Yes', 'No')
+            elif re.match(r'how many\b', q.strip(), re.I):
+                short[q] = q.strip() + ' Answer with one number.', tuple('0123456789')
+        for p in pictures:
+            print(p, flush=True)
+            for (q, (_, answers)), sure in zip(short.items(), e.weigh(p, list(short.values())) if short else []):
+                best = max(range(len(answers)), key=sure.__getitem__)
+                print(f'  {q} {answers[best]} ({sure[best]:.0%} sure)', flush=True)
+            for q in asked:
+                if q not in short:
+                    print(f'  {q} {e.ask(p, q + " Answer in one short sentence.", 40)}', flush=True)
         return 0
     told = []
     for j in jobs:   # {"image": path, "check": {"oars": 2, "Is somebody standing in the water?": "no"}}

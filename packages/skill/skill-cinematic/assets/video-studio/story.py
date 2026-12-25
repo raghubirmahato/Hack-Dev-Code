@@ -24,8 +24,9 @@ style, people and at least one shot with see and move are needed; the rest may b
 photograph, natural skin with visible pores". More for a shot: "picture": your own finished picture, used as it is; "from": a 3D still or picture that gives its camera and pose; "seed": 2 for
 another picture, "take": 2 for another movement of the same picture; "into": how it begins (cut, dissolve, brush, ink ...); "at": [x, y] of its words. For the film: "out": "baker.mp4", "size": "3840x2160", "wide": false to keep places mono.
 
-What no words bring about: a tool in each hand with one striking the other (mallet and chisel, hammer and nail) in a picture of the whole
-person. They melt into one tool. Give the person one tool to work with and let "hear" tell of the blows, or show only the hands, close.
+Two things in two hands need a sentence for each hand, and room between them, or they melt into one: "His right hand holds one wooden mallet
+raised high beside his head, about to strike. His left hand holds one steel chisel upright, its blade on the wood." Said like this 6 of 6 pictures
+came right; "carves with a chisel and a mallet, the chisel in his left hand, the mallet in his right" gave 0 of 6.
 
 When no picture of a shot comes right, it stops once before filming and says so: change that shot's words and run it again.
 What is made is kept in film-parts and used again: change one shot and only that one is made anew. --quick shows movement fast and a little
@@ -55,9 +56,9 @@ FLYING = r'lea(f|ves)|petal|snow|firefl|butterfl|bubble|spark|bird|gull|dust|con
 
 
 def melting(see):
-    """Two tools of which one strikes the other, on a person seen whole: the painter makes one tool of them. 0 of 32 pictures came right."""
+    """Two tools of which one strikes the other, without room between them: the painter makes one tool of them."""
     both = re.search(r'\b(mallet|hammer)s?\b', see, re.I), re.search(r'\b(chisel|nail|punch|peg|wedge|stake)s?\b', see, re.I)
-    if all(both) and not re.search(r'close[- ]?up|only (?:his|her|the) hands|hands only', see, re.I):
+    if all(both) and not re.search(r'raised|lifted|high (?:above|beside|over)|above (?:his|her|the) (?:head|shoulder)|swings? back', see, re.I):
         return both[0].group(1).lower(), both[1].group(1).lower()
 
 
@@ -305,9 +306,9 @@ def main(argv):
     if tools and not os.path.exists(warned):   # Said before anything is painted, and once.
         json.dump(tools, open(warned, 'w', encoding='utf-8'))
         for i, (a, b) in tools.items():
-            print(f'story: shot {i} shows a whole person with {a} and {b}. The painter melts these into one tool, whatever the words. Let the person work with the {b} alone, name no {a} in "see" and "check", '
-                  f'and put the blows of the {a} into "hear"; or show only the hands, as a close-up.')
-        print(f'story: nothing is painted yet. Change {path}, run the same command again, and tell the person about it at the end. It goes on in any case.')
+            print(f'story: shot {i} has a {a} and a {b}. Said like this the painter melts them into one tool. If somebody uses both, give each hand its own sentence in "see", with room between: "The right hand '
+                  f'holds one {a} raised high beside the head, about to strike. The left hand holds one {b} upright, its tip on the work." Say in "move" that the {a} comes down on the {b}.')
+        print(f'story: nothing is painted yet. Change {path} and run the same command again; it goes on in any case.')
         return 3
     chosen, wrong, still = paint(told, folder, quick)
     if wrong and not os.path.exists(asked):   # Other words cost a minute now, and five after filming. Once is enough: some pictures never come right.

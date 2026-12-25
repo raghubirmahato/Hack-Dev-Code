@@ -13,7 +13,7 @@
     python kit.py paint "words" [--from still.png] [--out x.png] [--size 1280x720]   a picture painted by a model on this computer; --from repaints a 3D frame
     python kit.py animate picture.png "what moves" [--out x.mp4] [--quick] [--seconds 2] [--size 3840x2160]   brings a picture to life; 2 GB on the card are enough, up to 4 are used
     python kit.py enlarge film.mp4|picture.png [--out x] [--size 3840x2160]           to 4K, with new fine detail
-    python kit.py look picture.png "How many oars are visible?" ...     a small vision model answers questions about a picture; counts are reliable, open questions are not
+    python kit.py look a.png [b.png ...] "How many oars are visible?" "Is he standing?" ...   all pictures and questions in one call; a small vision model answers questions about a picture; counts are reliable, open questions are not
     python kit.py hear "what is heard" [--out x.wav] [--seconds 10] [--wide]            a real-sounding effect or place, up to 30 seconds; --wide for places
     python kit.py score "the music in words" [--out x.wav] [--seconds 30] [--bpm 72] [--words song.txt --language hi]   film music, or a song
     python kit.py find [hdri|texture|model] word ...  scanned real plants, rocks, furniture, materials and skies, with sizes
