@@ -321,8 +321,89 @@ def largest(mask):
     return np.where((lab == 0) | keep[lab], mask, 0)
 
 
+def apart(rgb, alpha, reach):
+    """The colours of the thing alone: without the old background that shines through at its edge."""
+    def blur(a):   # A box mean by running sums.
+        for axis in (0, 1):
+            n, pad = a.shape[axis], [(0, 0)] * a.ndim
+            pad[axis] = (reach + 1, reach)
+            run = np.cumsum(np.pad(a.astype(np.float64), pad, mode='edge'), axis)
+            a = (np.take(run, np.arange(n) + 2 * reach + 1, axis) - np.take(run, np.arange(n), axis)) / (2 * reach + 1)
+        return a.astype(np.float32)
+    a = alpha[..., None]
+    sure = np.clip((a - .5) * 2, 0, 1) ** 2
+    near = blur(rgb * sure) / np.maximum(blur(np.repeat(sure, 3, 2)), 1e-3)
+    known = np.clip(blur(sure), 0, 1) > .01
+    return np.where((a < .98) & known, near * (1 - a) + rgb * a, rgb)
+
+
+def openings(alpha):
+    """Places inside the thing where the ground shows: (label map, [(label, x, y, share of the picture), ...]), the largest first."""
+    try:
+        from scipy import ndimage
+    except ImportError:
+        return None, []
+    lab, n = ndimage.label(alpha < .5)
+    rim = set(np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]])))
+    size, found = np.bincount(lab.reshape(-1), minlength=n + 1), []
+    for k in range(1, n + 1):
+        if k in rim or size[k] < alpha.size * .0004:
+            continue
+        ys, xs = np.nonzero(lab == k)
+        mid = np.argmin(abs(xs - np.median(xs)) + abs(ys - np.median(ys)))   # A point that lies in it.
+        found.append((k, int(xs[mid]), int(ys[mid]), size[k] / alpha.size))
+    return lab, sorted(found, key=lambda f: -f[3])
+
+
+def cut(args):
+    """photo.png [--out cutout.png] [--on white|none|RRGGBB] [--trim] [--fill X,Y ...]: takes the main thing out of its background. --fill keeps
+    what is in an opening, such as the fruit in a basket; without it, openings are named."""
+    import torch
+    from PIL import Image, ImageOps
+    path = args[0]
+    given = lambda f, d: args[args.index(f) + 1] if f in args else d
+    out, ground = given('--out', os.path.splitext(path)[0] + '-cut.png'), given('--on', 'none').lstrip('#').lower()
+    if not ready('birefnet'):
+        print('figure: the cut-out model is not here. python kit.py get image3d says how large it is')
+        return 2
+    began, device = time.time(), 'cuda' if torch.cuda.is_available() else 'cpu'
+    im = ImageOps.exif_transpose(Image.open(path)).convert('RGB')
+    with torch.no_grad():
+        alpha = largest(cut_out(im, os.path.join(folder(), 'birefnet'), device))
+    alpha = np.clip((alpha - .06) / .88, 0, 1)
+    if (alpha > .5).mean() < .002:
+        print('figure: nothing stands out in this picture')
+        return 2
+    lab, holes = openings(alpha)
+    wanted = [tuple(int(v) for v in args[i + 1].split(',')) for i, a in enumerate(args) if a == '--fill']
+    for x, y in wanted:
+        k = lab[y, x] if lab is not None and 0 <= y < im.height and 0 <= x < im.width else 0
+        if k not in [h[0] for h in holes]:
+            print(f'figure: there is no opening at {x},{y}')
+            continue
+        from scipy import ndimage
+        alpha = np.maximum(alpha, ndimage.gaussian_filter(ndimage.binary_dilation(lab == k, iterations=max(4, max(im.size) // 250)).astype(np.float32), 1))
+    left = [h for h in holes if not any(lab[y, x] == h[0] for x, y in wanted if 0 <= y < im.height and 0 <= x < im.width)]
+    rgb = apart(np.asarray(im, np.float32), alpha, max(3, max(im.size) // 300))
+    if ground == 'none':
+        done = Image.fromarray(np.dstack([rgb, alpha * 255]).clip(0, 255).astype(np.uint8))
+    else:
+        back = np.array({'white': (255, 255, 255), 'black': (0, 0, 0)}.get(ground) or tuple(int(ground[i:i + 2], 16) for i in (0, 2, 4)), np.float32)
+        done = Image.fromarray((rgb * alpha[..., None] + back * (1 - alpha[..., None])).clip(0, 255).astype(np.uint8))
+    if '--trim' in args:
+        ys, xs = np.nonzero(alpha > .03)
+        done = done.crop((max(0, xs.min() - 8), max(0, ys.min() - 8), min(im.width, xs.max() + 9), min(im.height, ys.max() + 9)))
+    done.save(out)
+    print(f'figure: {out}, {done.width}x{done.height}, on {"nothing (transparent)" if ground == "none" else ground}, in {time.time() - began:.0f} s. Look at it once; there is nothing to install or to refine by hand.')
+    if left:
+        print('figure: the ground shows through at', '; '.join(f'{x},{y} ({s:.1%} of the picture)' for _, x, y, s in left[:6]) + '. If one of these belongs to the thing, run again with --fill X,Y')
+    return 0
+
+
 def main(args):
     """picture, folder for the results, name, and options. Leaves NAME-form.npz, NAME-mask.png and NAME-cut.png."""
+    if args and args[0] == 'cut':
+        return cut(args[1:])
     import torch
     from PIL import Image, ImageOps
     path, out, name = args[:3]

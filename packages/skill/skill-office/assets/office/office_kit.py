@@ -41,6 +41,11 @@ CHANGE OR TRANSLATE A .docx OR .pptx AND KEEP ITS LOOK
     pieces('a.docx')                                      # prints every piece of text with its number; a piece has one look (bold, colour, size)
     rewrite('a.docx', 'b.docx', {3: 'new text', 7: '...'}, lang='ne')   # everything else stays; fonts for other scripts and the spelling language are set. lang only for a translation
 
+NEPALI CALENDAR, 2060 to 2086
+    from office_kit import nepali, english
+    nepali('2026-12-25'); english(2083, 9, 10)            # (2083, 9, 10, 'in words'), today without a date; datetime.date(2026, 12, 25)
+    b.calendar(2083)       # a sheet to look dates up: date, nepali, year, month, day, month_name, weekday
+
 HOW SURE IS IT (df is a pandas table; well under a second, so write no random tests of your own)
     from office_kit import sure
     r = sure(df, 'product', 'revenue')                    # prints and returns one line per product: count, total, share and average, each with its 95 % range,
@@ -353,6 +358,36 @@ class Page:
         self.page.notes_slide.notes_text_frame.text = text
 
 
+# Month lengths less 29, one line a year from 2060. Two of three public tables agree on 2062, all three on the others.
+_YEARS = ("223321101011 232321110012 132322010102 223222101011 223321101011 232321110012 222322011002 223222101011 223321101011 "
+          "232321110012 222322011011 223222101011 232321101011 232321110012 222322101011 223222101011 232321110011 232321110102 "
+          "222322101011 223222101011 232321110011 232321110102 223222101011 223222101011 223221110111 232312110111 132321110111 ").split()
+_MONTHS = "\u092c\u0948\u0936\u093e\u0916 \u091c\u0947\u0920 \u0905\u0938\u093e\u0930 \u0938\u093e\u0909\u0928 \u092d\u0926\u094c \u0905\u0938\u094b\u091c \u0915\u093e\u0924\u094d\u0924\u093f\u0915 \u092e\u0902\u0938\u093f\u0930 \u092a\u0941\u0938 \u092e\u093e\u0918 \u092b\u093e\u0917\u0941\u0928 \u091a\u0948\u0924".split()
+_DAYS = "\u0938\u094b\u092e\u092c\u093e\u0930 \u092e\u0919\u094d\u0917\u0932\u092c\u093e\u0930 \u092c\u0941\u0927\u092c\u093e\u0930 \u092c\u093f\u0939\u0940\u092c\u093e\u0930 \u0936\u0941\u0915\u094d\u0930\u092c\u093e\u0930 \u0936\u0928\u093f\u092c\u093e\u0930 \u0906\u0907\u0924\u092c\u093e\u0930".split()
+
+
+def nepali(day=None):
+    """An English date in the Nepali calendar: (year, month, day, words)."""
+    day = day or datetime.date.today()
+    day = datetime.date.fromisoformat(day[:10]) if isinstance(day, str) else day.date() if isinstance(day, datetime.datetime) else day
+    left = (day - datetime.date(2003, 4, 14)).days
+    for y, year in enumerate(_YEARS, 2060) if left >= 0 else ():
+        for m, n in enumerate(year, 1):
+            if left < 29 + int(n):
+                words = f'{y} {_MONTHS[m - 1]} {left + 1}'
+                return y, m, left + 1, ''.join(chr(0x966 + int(c)) if c.isdigit() else c for c in words)
+            left -= 29 + int(n)
+    raise ValueError(f'{day} is outside the years 2060 to 2086 of the Nepali calendar')
+
+
+def english(year, month, day):
+    """A Nepali date in the English calendar."""
+    if not 2060 <= year <= 2086 or not 1 <= month <= 12 or not 1 <= day <= 29 + int(_YEARS[year - 2060][month - 1]):
+        raise ValueError(f'{year}-{month}-{day} is no day of the Nepali calendar between 2060 and 2086')
+    gone = sum(29 + int(n) for y in _YEARS[:year - 2060] for n in y) + sum(29 + int(n) for n in _YEARS[year - 2060][:month - 1])
+    return datetime.date(2003, 4, 14) + datetime.timedelta(gone + day - 1)
+
+
 def _pieces(path):
     """The open file and its pieces: neighbouring text of one look, as lists of text elements."""
     from lxml import etree
@@ -657,6 +692,20 @@ class Book:
         ws.add_table(t)
         ws.freeze_panes = 'A2'
         return dict(sheet=name, headers=list(headers), rows=ws.max_row)
+
+    def calendar(self, year, name='Calendar'):
+        """Every day of a Nepali year, for formulas to look up."""
+        first, rows = english(year, 1, 1), []
+        while True:
+            try:
+                y, m, d, words = nepali(first)
+            except ValueError:
+                break
+            if y != year:
+                break
+            rows.append([first, words, y, m, d, _MONTHS[m - 1], _DAYS[first.weekday()]])
+            first += datetime.timedelta(1)
+        return self.data(name, ['date', 'nepali', 'year', 'month', 'day', 'month_name', 'weekday'], rows)
 
     def _title(self, ws, title):
         from openpyxl.styles import Font

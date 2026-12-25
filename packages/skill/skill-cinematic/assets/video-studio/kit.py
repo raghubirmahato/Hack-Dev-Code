@@ -9,6 +9,7 @@
     python kit.py shot scene.py SHOT [first last] [--quality good|final] [--out DIR]   all frames; finished ones are kept
     python kit.py model thing.py NAME [--like photo.jpg] [--tall 0.3] [--glb] [--photo NAME.png] [--out DIR]   build and inspect one model from all sides
     python kit.py sculpt photo.png --name owl [--tall 0.3] [--fine] [--seed 1] [--glb]   one picture into a solid, coloured model
+    python kit.py cut photo.png [--on white|none|RRGGBB] [--trim] [--fill X,Y] [--out cutout.png]   takes a person or thing out of its background
     python kit.py story film.json [--quick]           a whole painted or photographic film from one description: pictures, movement, sound, music, words, cut
     python kit.py paint "words" [--from still.png] [--out x.png] [--size 1280x720]   a picture painted by a model on this computer; --from repaints a 3D frame
     python kit.py animate picture.png "what moves" [--out x.mp4] [--quick] [--seconds 2] [--size 3840x2160]   brings a picture to life; 2 GB on the card are enough, up to 4 are used
@@ -389,7 +390,7 @@ def driver_cache():
 
 
 def main(argv):
-    if not argv or argv[0] not in ('doctor', 'selftest', 'help', 'guide', 'still', 'shot', 'model', 'sculpt', 'paint', 'animate', 'enlarge', 'hear', 'score', 'look', 'story', 'reel', 'talk', 'run', 'brief', 'check', 'find', 'get', 'have', 'example'):
+    if not argv or argv[0] not in ('doctor', 'selftest', 'help', 'guide', 'still', 'shot', 'model', 'sculpt', 'cut', 'paint', 'animate', 'enlarge', 'hear', 'score', 'look', 'story', 'reel', 'talk', 'run', 'brief', 'check', 'find', 'get', 'have', 'example'):
         print(__doc__)
         return 2
     what, rest = argv[0], argv[1:]
@@ -441,6 +442,15 @@ def main(argv):
             print('This needs a Python with PyTorch (about 3 GB), transformers and accelerate; ask the person before installing it, then set STUDIO_TORCH to that Python.', *says, sep='\n  ')
             return 2
         return subprocess.run([py, os.path.join(HERE, 'recordist.py' if what in ('hear', 'score') else 'judge.py' if what == 'look' else 'painter.py'), *([] if what == 'look' else [what]), *rest], env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'}).returncode
+    if what == 'cut':
+        if not rest or not os.path.isfile(rest[0]):
+            print('kit.py cut photo.png [--on white|none|RRGGBB] [--trim] [--fill X,Y] [--out cutout.png]')
+            return 2
+        py = torch_python()
+        if not py:
+            print('This needs a Python with PyTorch (about 3 GB), Pillow and numpy; ask the person before installing it, then set STUDIO_TORCH to that Python.')
+            return 2
+        return subprocess.run([py, os.path.join(HERE, 'figure.py'), 'cut', *rest], env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'}).returncode
     if what == 'sculpt':
         driver_cache()
         return sculpt(rest)

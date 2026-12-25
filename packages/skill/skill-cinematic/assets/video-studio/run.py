@@ -313,6 +313,8 @@ def inspected(start, told=()):
         if job.get('photo'):
             print(f"studio: the picture is {job['photo']}", flush=True)
         print(f'studio: look at {stem}-review.png with read_image ({time.time() - start:.0f} s)', flush=True)
+    if model.PRINTED:   # Looks do not matter to a printer.
+        bad = [line for line in bad if not line.startswith(('NO MATERIAL', 'KNIFE EDGES', 'TOO COARSE'))]
     for line in bad:
         print('studio: REPAIR', line, flush=True)
     print('studio: ' + (f'{len(bad)} things to repair; then look at the sheet again' if bad else 'no measurable faults. Now judge the sheet by eye: form, proportions, what is missing'), flush=True)

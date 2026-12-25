@@ -1026,12 +1026,47 @@ def baked(objects, size=2048):
     return copies
 
 
+PRINTED = []   # Files for a printer that this run has written.
+
+
+def _printed(path, objects):
+    """An .stl in millimetres, which is what printers read, and what a printer would complain about."""
+    bpy.ops.wm.stl_export(filepath=path, export_selected_objects=True, global_scale=1000.0)
+    deps, low, high = bpy.context.evaluated_depsgraph_get(), [1e9] * 3, [-1e9] * 3
+    open_, hang, area = 0, 0.0, 0.0
+    faces = []
+    for o in objects:
+        if o.type not in ('MESH', 'CURVE', 'FONT', 'SURFACE'):
+            continue
+        seen = o.evaluated_get(deps)
+        bm = bmesh.new()
+        bm.from_mesh(seen.to_mesh())
+        bm.transform(o.matrix_world)
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6)
+        bm.normal_update()
+        open_ += sum(not e.is_manifold for e in bm.edges)
+        for v in bm.verts:
+            for i in range(3):
+                low[i], high[i] = min(low[i], v.co[i]), max(high[i], v.co[i])
+        faces += [(f.calc_area(), f.normal.z, min(v.co.z for v in f.verts), max(v.co.z for v in f.verts)) for f in bm.faces]
+        bm.free()
+        seen.to_mesh_clear()
+    for a, z, under, over in faces:
+        area += a
+        if z < -.72 and over > low[2] + 3e-4:   # Steeper than 45 degrees over the bed; what lies on it is no overhang.
+            hang += a
+    size = ' x '.join(f'{(h - w) * 1000:.0f}' for w, h in zip(low, high))
+    PRINTED.append(path)
+    print(f"studio: {os.path.basename(path)}: {size} mm, {'closed, ready to slice' if not open_ else f'NOT closed: {open_} open or shared edges; join the parts with model.union or model.solid'}, "
+          f"{'prints without supports' if hang < area * .004 else f'{hang / area:.0%} of the surface hangs over and needs supports; turn it or slope it to 45 degrees'}")
+
+
 def _write(path, objects):
     for o in bpy.context.scene.objects:
         o.select_set(o in objects)
     ext = os.path.splitext(path)[1].lower()
     how = {'.glb': lambda: bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True, export_apply=True, export_image_format='JPEG', export_jpeg_quality=92), '.fbx': lambda: bpy.ops.export_scene.fbx(filepath=path, use_selection=True, use_mesh_modifiers=True),
-           '.obj': lambda: bpy.ops.wm.obj_export(filepath=path, export_selected_objects=True), '.stl': lambda: bpy.ops.wm.stl_export(filepath=path, export_selected_objects=True),
+           '.obj': lambda: bpy.ops.wm.obj_export(filepath=path, export_selected_objects=True), '.stl': lambda: _printed(path, objects),
            '.ply': lambda: bpy.ops.wm.ply_export(filepath=path, export_selected_objects=True), '.usd': lambda: bpy.ops.wm.usd_export(filepath=path, selected_objects_only=True)}
     if ext not in how:
         raise ValueError(f'cannot write {ext}; it can: {", ".join(how)}')

@@ -1,5 +1,5 @@
 ---
-description: Make or edit any video, animation, 3D scene or 3D model with Blender and FFmpeg - films, ads, anime- or Ghibli-like and collage stories, raw clips into reels, a photo into a 3D model - plus music, sound, voice, captions. Studies reference videos.
+description: Make or edit any video, animation, 3D scene or 3D model with Blender and FFmpeg - films, ads, anime- or Ghibli-like stories, clips into reels, a photo into a 3D model, STL for 3D printing - and cut people or things out of photos; music, sound, voice, captions.
 ---
 
 # Video studio
@@ -10,7 +10,7 @@ description: Make or edit any video, animation, 3D scene or 3D model with Blende
 3. `kit.py story film.json` in the background does it all in Full HD. `--quick` only when asked for.
 4. Look once at the sheet. A clearly wrong shot: change its words, run once more. Then hand it over and say what is not perfect.
 
-The rest is for 3D, drawn films and editing.
+The rest: 3D, drawn films, editing.
 
 Everything runs through one command in this skill's folder (`KIT` below):
 
@@ -21,9 +21,10 @@ python KIT/kit.py still scene.py harbour       # one draft picture in seconds
 python KIT/kit.py shot scene.py harbour        # all frames, into frames/harbour_%04d.png
 python KIT/kit.py model thing.py kettle        # build one 3D model, inspect it, see it from all sides
 python KIT/kit.py sculpt photo.png --name owl  # a picture into a solid 3D model
+python KIT/kit.py cut photo.png --on white     # out of its background, 2 seconds
 python KIT/kit.py reel raw --voice memo.wav --say "What is said."   # raw clips into a finished film
 python KIT/kit.py run film.py                  # sound and edit
-python KIT/kit.py check film.mp4               # test the result
+python KIT/kit.py check film.mp4               # test it
 ```
 
 `help` and `example` tell everything needed; never read the kit's own code. Start from the nearest `example` (forest: `walk`, `close`, `ferns`, `dawn`; `street`, `stroll`, `night`, `living`, `kitchen`, `talk`, `coast`, `product`, `chart`; drawn: `evening`, `glance`, `umbrella`; `cutouts`): tested, and they list their assets. If something is missing, say what and how large it is, and ask before installing. No `python`? Use Blender's: `<Blender>/<version>/python/bin/python`.
@@ -44,9 +45,9 @@ python KIT/kit.py check film.mp4               # test the result
 
 | They ask for | Do this |
 |---|---|
-| Real, cinematic, an ad | The next two sections |
-| Ghibli-like, anime, hand-drawn, storybook, a painted love story | Read `KIT/kit.py help drawn`: the same people and places, inked and painted, on every second frame |
-| Painted cut-outs, paper, a surreal music video | Read `KIT/kit.py help collage`: paint cut-outs as stills, then lay them on a `Stage` with shadows, parallax and flashes |
+| Real, cinematic, an ad | Next two sections |
+| Ghibli-like, anime, hand-drawn, storybook | Read `KIT/kit.py help drawn` |
+| Painted cut-outs, a surreal music video | Read `KIT/kit.py help collage` |
 
 A song film cuts on `beats` (style `ballad`), writes its lines with `film.write()` in any script, one picture a line. Own characters, story and words, also when a studio or film is named: take its craft, not its figures or lyrics.
 
@@ -113,9 +114,10 @@ Metres, z up, things face -y towards the camera; a person is 1.75. `help` lists 
 
 1. Read `kit.py guide`, and the nearer of `kit.py example camera` (machines, products, vehicles) and `example fox` (animals, characters).
 2. Write down its real sizes and parts, then one function in `thing.py` with the tools of `model.py` (`kit.py help model`).
-3. `kit.py model thing.py NAME [--like photo.jpg]` builds and inspects it in seconds. Repair every `REPAIR` line, open the sheet with `read_image`, improve what you see, run it again: three rounds at least.
+3. `kit.py model thing.py NAME [--like photo.jpg]` builds and inspects it. Repair every `REPAIR` line, open the sheet with `read_image`, improve what you see, run it again: three rounds at least.
 4. From a clear picture of a thing, person or character, `kit.py sculpt` makes a solid coloured model (needs `get image3d` once, 8.1 GB: ask first). A real person only with their consent.
 5. Use it: `model.load('models/NAME.blend', loc, turn, height)`.
+6. For a 3D printer: `one = model.fuse('stand', *parts)`, then `model.export('stand.stl', [one])`. It checks size and print. One round is enough.
 
 ## What makes a picture look real
 
