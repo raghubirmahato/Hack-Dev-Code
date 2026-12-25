@@ -22,6 +22,22 @@ const KINDS: Readonly<Record<string, FieldKind>> = {
 const DATE = /^\D*(\d{1,4})[-/. ]+(\d{1,2})[-/. ]+(\d{1,4})\D*$/u
 const YES = /^(?:yes|true|on|checked|1|x)$/iu
 
+/** The centre of a control on screen, as its line gives it. */
+function placeOf(control: ControlCandidate): { readonly x: number; readonly y: number } | undefined {
+  const at = /@\((-?\d+),(-?\d+)\)/u.exec(control.rawLine)
+  return at === null ? undefined : { x: Number(at[1]), y: Number(at[2]) }
+}
+
+/** The label a person would read for a control: the nearest one on its left in the same row, else the one just above. */
+function labelBeside(
+  control: ControlCandidate, labels: readonly { readonly name: string; readonly x: number; readonly y: number }[],
+): string | undefined {
+  const at = placeOf(control)
+  if (at === undefined) return undefined
+  const row = labels.filter(one => Math.abs(one.y - at.y) <= 12 && one.x < at.x).toSorted((a, b) => b.x - a.x)[0]
+  return (row ?? labels.filter(one => one.y < at.y && at.y - one.y <= 60).toSorted((a, b) => b.y - a.y)[0])?.name
+}
+
 /**
  * The controls of a window that take a value. One without a name of its own gets that of the label before it.
  * @param text - the window's numbered controls.
@@ -29,16 +45,22 @@ const YES = /^(?:yes|true|on|checked|1|x)$/iu
  */
 export function formFields(text: string): FormField[] {
   const fields: FormField[] = []
+  const controls = parseControlLines(text.split('\n'))
+  const labels = controls.flatMap((control) => {
+    const at = placeOf(control)
+    return control.role === 'Text' && control.name !== '' && at !== undefined ? [{ name: control.name, ...at }] : []
+  })
   let label = ''
-  for (const control of parseControlLines(text.split('\n'))) {
+  for (const control of controls) {
     // Windows shows a date picker as a pane whose value is a date.
     const kind = KINDS[control.role] ?? (control.value !== undefined && DATE.test(control.value) && control.role !== 'Text' ? 'date' : undefined)
     if (kind === undefined) {
       if (control.role === 'Text' && control.name !== '') label = control.name
       continue
     }
-    const dated = kind === 'text' && control.value !== undefined && DATE.test(control.value) && /\bdate\b/iu.test(`${control.name} ${label}`)
-    fields.push({ ...control, kind: dated ? 'date' : kind, name: control.name === '' ? label : control.name })
+    const name = control.name === '' ? labelBeside(control, labels) ?? label : control.name
+    const dated = kind === 'text' && control.value !== undefined && DATE.test(control.value) && /\bdate\b/iu.test(name)
+    fields.push({ ...control, kind: dated ? 'date' : kind, name })
     // An option names itself; the label still belongs to what follows it.
     if (kind !== 'radio') label = ''
   }

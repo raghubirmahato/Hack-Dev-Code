@@ -32,6 +32,20 @@ describe('the fields of a form', () => {
       .toEqual(['2 text Full name:', '4 radio Online', '5 radio Classroom', '7 text Notes'])
   })
 
+  it('reads labels by where they are, since some toolkits list them after their fields', () => {
+    const reversed = `[3] CheckBox "Paid" @(991,554) (unchecked)
+[4] Spinner = "0" @(991,518)
+[5] Text "Amount" @(870,518)
+[6] Edit = "2026-12-25" @(991,478)
+[7] Text "Date" @(860,478)
+[8] ComboBox @(991,438)
+[12] Text "Kind" @(860,438)
+[15] Edit @(991,398)
+[16] Text "Item" @(860,398)`
+    expect(formFields(reversed).map(({ index, kind, name }) => `${String(index)} ${kind} ${name}`))
+      .toEqual(['3 check Paid', '4 number Amount', '6 date Date', '8 choice Kind', '15 text Item'])
+  })
+
   it('matches a name as a person says it, and an option by its value', () => {
     const fields = formFields(GTK_FORM)
     expect(findField(fields, 'full name', 'Asha')?.index).toBe(2)

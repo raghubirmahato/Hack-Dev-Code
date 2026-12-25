@@ -266,6 +266,14 @@ def pick(frames, title):
     if not named and title:
         # Chrome adds the profile's name to the title it tells accessibility.
         named = [f for f in frames if f.get_name() and (f.get_name().startswith(title) or title.startswith(f.get_name()))]
+    if len(named) > 1 and RECTS is not None:
+        # A question of a program is often titled like its main window; their sizes tell them apart.
+        def misfit(f):
+            try:
+                return abs(extents(f, Atspi.CoordType.WINDOW).width - RECTS[2])
+            except Exception:
+                return 1 << 20
+        named.sort(key=misfit)
     return (named or frames or [None])[0]
 
 def set_origin(frame):
@@ -366,11 +374,52 @@ def showing(node):
 # Rectangles inside the window as reported, and how far each is moved back, by element.
 BOXES, SHIFTS = {}, {}
 
+def popup_start(node):
+    """
+    Where the popup of an open GTK 3 menu starts inside the window, for an item in it: the item counts from the popup,
+    which opens below an entry of the menu bar and beside an entry of another menu.
+    """
+    menu = node.parent if isinstance(node, Node) else None
+    if menu is None or menu.role != 'menu' or menu.parent is None or kind(node) != 'MenuItem':
+        return (0, 0)
+    x, y, width, height = inside(menu)
+    # The popup's own shadow and border come before its first entry, and nothing says how wide they are.
+    first = extents(menu.kids[0], Atspi.CoordType.WINDOW)
+    left, top = (x, y + height) if menu.parent.role == 'menu bar' else (x + width, y)
+    return (left - first.x, top - first.y + 4)
+
+def menus_of(node):
+    """The names of the closed menus around an item, the outermost first."""
+    names, above = [], node.parent if isinstance(node, Node) else None
+    while above is not None and kind(above) == 'MenuItem':
+        names.insert(0, clean(above.get_name()))
+        above = above.parent
+    return names
+
+def entries_of(node):
+    """The names of the entries of a drop-down list, in lower case."""
+    entries, stack = [], list(children_of(node))
+    while stack:
+        entry = stack.pop(0)
+        if kind(entry) in ('MenuItem', 'ListItem') and not children_of(entry):
+            entries.append(clean(entry.get_name()).lower())
+        else:
+            stack = list(children_of(entry)) + stack
+    return entries
+
+def choose(node, value):
+    """Choose the entry with this name in a drop-down list without opening it."""
+    entries = entries_of(node)
+    selection = real(node).get_selection_iface()
+    wanted = clean(value).lower()
+    return selection is not None and wanted in entries and Atspi.Selection.select_child(selection, entries.index(wanted))
+
 def inside(node):
     """The rectangle of a control inside its window, with the offsets GTK 4 counts twice taken out."""
     if node not in BOXES:
         box = extents(node, Atspi.CoordType.WINDOW)
-        BOXES[node] = (box.x, box.y, box.width, box.height)
+        x, y = popup_start(node)
+        BOXES[node] = (x + box.x, y + box.y, box.width, box.height)
     x, y, width, height = BOXES[node]
     dx, dy = SHIFTS.get(node, (0, 0))
     return (x - dx, y - dy, width, height)
@@ -392,6 +441,8 @@ def settle(node, parent):
         inside(parent)
         (x, y, w, h), (px, py, pw, ph) = BOXES[node], BOXES[parent]
         dx, dy = SHIFTS.get(parent, (0, 0))
+        if popup_start(node) != (0, 0):
+            return
         SHIFTS[node] = (dx + surplus(x, w, px, pw), dy + surplus(y, h, py, ph))
     except Exception:
         pass
@@ -422,6 +473,9 @@ def describe(node):
     name = clean(node.get_name())
     role = kind(node)
     value = value_of(node)
+    if role == 'ComboBox' and name and not value and name.lower() in entries_of(node):
+        # GTK 3 calls a list by the entry chosen in it.
+        name, value = '', name
     line = role
     if name:
         line += ' ' + quote(name)
@@ -578,7 +632,9 @@ def main():
         if point is None:
             if showing(node):
                 sys.exit('element [' + sys.argv[4] + '] has no screen position (the app reports positions inside its window only); press it with invoke')
-            sys.exit('element [' + sys.argv[4] + '] is off screen or hidden; scroll it into view or expand its parent first')
+            menus = menus_of(node)
+            sys.exit('element [' + sys.argv[4] + '] is off screen or hidden; scroll it into view or expand its parent first'
+                + (' (in the closed menu ' + ' > '.join(menus) + ')' if menus and all(menus) else ''))
         print(str(point[0]) + ' ' + str(point[1]))
     elif mode == 'act':
         index, action, value = int(sys.argv[4]), sys.argv[5], sys.argv[6]
@@ -611,7 +667,9 @@ def main():
         elif action == 'set_value':
             try:
                 editable = node.get_editable_text_iface()
-                if editable is not None:
+                if kind(listed) == 'ComboBox' and editable is None:
+                    done = choose(listed, value)
+                elif editable is not None:
                     done = Atspi.EditableText.set_text_contents(editable, value)
                 else:
                     number = node.get_value_iface()

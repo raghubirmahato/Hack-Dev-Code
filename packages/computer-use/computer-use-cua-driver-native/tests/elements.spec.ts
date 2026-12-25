@@ -512,6 +512,7 @@ describe('desktop_fill', () => {
     backend.elementAction = async (_handle, index, action, value) => {
       actions.push(`${action} [${String(index)}]${value === undefined ? '' : ` ${value}`}`)
       if (options.deaf === `[${String(index)}]`) return 'done'
+      if (action === 'set_value' && index === 4) return 'TYPE 300 240'
       if (action === 'set_value') state['Item'] = value ?? ''
       if (action === 'expand' || action === 'collapse') state['open'] = `${action}ed`.replace('eed', 'ed')
       if (action === 'select') state['Kind'] = index === 6 ? 'Refund' : 'Sale'

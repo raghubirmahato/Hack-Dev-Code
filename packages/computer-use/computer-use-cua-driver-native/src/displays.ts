@@ -693,8 +693,48 @@ public static class Uia {
       Rect r = e.Current.BoundingRectangle;
       if (r.IsEmpty || r.Width <= 0 || r.Height <= 0) return false;
       x = (int)Math.Round(r.X + r.Width / 2); y = (int)Math.Round(r.Y + r.Height / 2);
+      Rescale(e, ref x, ref y);
       return true;
     } catch { return false; }
+  }
+  [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] struct Edges { public int Left; public int Top; public int Right; public int Bottom; }
+  [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Edges edges);
+  [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint which);
+  [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetWindowDpiAwarenessContext(IntPtr window);
+  [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int GetAwarenessFromDpiAwarenessContext(IntPtr context);
+  [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+  /** Whether each process knows nothing of display scaling, so that Windows enlarges its windows. */
+  static readonly Dictionary<int, bool> Enlarged = new Dictionary<int, bool>();
+  /**
+   * Windows Forms draws menus, tool bars and table cells without windows of their own and reports where they are in the
+   * program's own coordinates. In a program that Windows enlarges for the display those are not the screen's, so they
+   * are carried over from the window as the program knows it to the window as it is on screen. Title and scroll bars
+   * are drawn by Windows, which reports the screen's.
+   */
+  static void Rescale(AutomationElement e, ref int x, ref int y) {
+    try {
+      if (e.Current.NativeWindowHandle != 0 || !(string.IsNullOrEmpty(e.Current.FrameworkId) || e.Current.FrameworkId == "WinForm")) return;
+      bool enlarged;
+      if (Enlarged.TryGetValue(e.Current.ProcessId, out enlarged) && !enlarged) return;
+      AutomationElement host = e;
+      while (host != null && host.Current.NativeWindowHandle == 0) {
+        if (host.Current.ControlType == ControlType.TitleBar || host.Current.ControlType == ControlType.ScrollBar) return;
+        host = TreeWalker.RawViewWalker.GetParent(host);
+      }
+      if (host == null) return;
+      IntPtr window = GetAncestor(new IntPtr(host.Current.NativeWindowHandle), 2);
+      enlarged = GetAwarenessFromDpiAwarenessContext(GetWindowDpiAwarenessContext(window)) == 0;
+      Enlarged[e.Current.ProcessId] = enlarged;
+      if (!enlarged) return;
+      Edges shown, known;
+      if (!GetWindowRect(window, out shown)) return;
+      IntPtr before = SetThreadDpiAwarenessContext(new IntPtr(-1));
+      bool read;
+      try { read = GetWindowRect(window, out known); } finally { SetThreadDpiAwarenessContext(before); }
+      if (!read || known.Right <= known.Left || known.Bottom <= known.Top) return;
+      x = shown.Left + (int)Math.Round((x - known.Left) * (double)(shown.Right - shown.Left) / (known.Right - known.Left));
+      y = shown.Top + (int)Math.Round((y - known.Top) * (double)(shown.Bottom - shown.Top) / (known.Bottom - known.Top));
+    } catch { }
   }
   static string States(AutomationElement e) {
     List<string> states = new List<string>();
@@ -4751,6 +4791,46 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     )
   }
 
+  /**
+   * Open the menus that lead to an item of a closed menu.
+   * @returns where the item is once it shows, or undefined when it is no such item or does not show.
+   */
+  async function throughMenus(
+    window: WindowInfo, index: number, wanted: string | undefined, menus: readonly string[] | undefined, signal: AbortSignal,
+  ): Promise<{ x: number; y: number } | undefined> {
+    const lines = (await backend.readText(window.handle)).split('\n')
+    const depth = (line: string): number => line.length - line.trimStart().length
+    const at = lines.findIndex(line => line.trimStart().startsWith(`[${String(index)}] MenuItem `))
+    const name = parseControlLines([lines[at] ?? ''])[0]?.name ?? wanted ?? ''
+    if (name === '' || (at < 0 && menus === undefined)) return undefined
+    const parents: string[] = [...menus ?? []]
+    let inner = depth(lines[at] ?? '')
+    for (let above = at - 1; menus === undefined && above >= 0 && inner > 0; above--) {
+      const line = lines[above] ?? ''
+      if (depth(line) >= inner) continue
+      inner = depth(line)
+      const parent = parseControlLines([line])[0]
+      if (parent?.role !== 'MenuItem') break
+      parents.unshift(parent.name)
+    }
+    if (parents.length === 0) return undefined
+    // Open menus are listed as windows of their own, so each step looks for the name anew.
+    const shown = async (label: string): Promise<{ x: number; y: number } | undefined> => {
+      const found = parseControlLines((await backend.readText(window.handle)).split('\n')).flatMap((control) => {
+        const place = /@\((-?\d+),(-?\d+)\)/u.exec(control.rawLine)
+        return control.role === 'MenuItem' && control.name.toLowerCase() === label.toLowerCase() && place !== null ? [{ x: Number(place[1]), y: Number(place[2]) }] : []
+      })
+      return found[0]
+    }
+    for (const parent of parents) {
+      const point = await shown(parent)
+      if (point === undefined) return undefined
+      await backend.pointer(point.x, point.y, 'left', 1, undefined, signal)
+      await pause(MENU_SETTLE_MS, signal)
+    }
+    return shown(name)
+  }
+
   async function elementStep(
     args: ElementArgs,
     signal: AbortSignal,
@@ -4865,11 +4945,17 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     // Real input lands on whatever is on top at the point, so the window comes to the front first.
     const front = async (): Promise<void> => { await bringForward(window, signal) }
     if (clicks !== undefined) {
-      const at = await backend.elementPoint(window.handle, index).catch((error: unknown) => {
+      const at = await backend.elementPoint(window.handle, index).catch(async (error: unknown) => {
         // Apps such as GTK 4 ones report positions inside their window only: a plain click is pressed through the
         // control's accessible action instead of guessing where it is on screen.
-        const unplaced = /no screen position/u.test(String(error instanceof Error ? error.message : error))
-        if (action !== 'click' || !unplaced) throw error
+        const why = String(error instanceof Error ? error.message : error)
+        if (action === 'click' && /off screen or hidden/u.test(why)) {
+          await front()
+          const named = /\(in the closed menu (.+)\)/u.exec(why)?.[1]?.split(' > ')
+          const point = await throughMenus(window, index, args.name, named, signal)
+          if (point !== undefined) return point
+        }
+        if (action !== 'click' || !/no screen position/u.test(why)) throw error
         return undefined
       })
       if (at === undefined) {
@@ -4980,6 +5066,12 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         await typed()
       })
       return
+    }
+    // Some lists take an entry without being opened.
+    const direct = await backend.elementAction?.(window.handle, field.index, 'set_value', value).catch(() => undefined)
+    if (direct !== undefined && !/^(?:CLICK|TYPE) /u.test(direct.trim())) {
+      const taken = await now()
+      if (taken !== undefined && shows(taken, value) === true) return
     }
     await step('expand').catch(() => '')
     await pause(OPTION_SETTLE_MS, signal)
@@ -5484,6 +5576,9 @@ interface FillArgs {
 
 /** Entries of a drop-down list. */
 const OPTION_ROLES: ReadonlySet<string> = new Set(['ListItem', 'MenuItem', 'TableCell', 'RadioMenuItem', 'CheckMenuItem'])
+
+/** How long a menu gets to open. */
+const MENU_SETTLE_MS = 350
 
 /** How long a list gets to open or close. */
 const OPTION_SETTLE_MS = 250
