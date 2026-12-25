@@ -679,6 +679,21 @@ describe('desktop_fill', () => {
     expect(actions).toEqual([])
   })
 
+  it('does not press the close button of a tab that the person has open', async () => {
+    const line = '[8] Button "Close tab" @(700,560)'
+    const { backend, actions } = fakeDesktop({ find: line })
+    backend.windows = async () => [{
+      handle: 9, pid: 9, process: 'chrome', title: 'My mail - Google Chrome', x: 0, y: 0, width: 800, height: 600, minimized: false, foreground: true,
+    }]
+    backend.readText = async () => line
+    await mount(backend)
+    const press = (): ReturnType<typeof call> => call('desktop_element', { action: 'click', name: 'Close tab' })
+    expect((await press()).text).toContain('would close a page the person has open')
+    expect(actions.filter(action => action.startsWith('pointer'))).toEqual([])
+    // Asked for once more, as when the person wants exactly this tab closed.
+    expect((await press()).isError).toBe(false)
+  })
+
   it('takes a click on a name as a click on that control', async () => {
     const { backend, actions } = fakeDesktop({ find: '[8] Button "Save" @(700,560)' })
     await mount(backend)

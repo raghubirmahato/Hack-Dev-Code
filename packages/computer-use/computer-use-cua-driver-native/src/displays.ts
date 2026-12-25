@@ -4030,6 +4030,25 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     }
     ownTabs.set(owner, own)
   }
+  /** The same for the close button of a tab, when a control is pressed by its name or number. */
+  const spareTabButton = async (window: WindowInfo, index: number, owner: string): Promise<void> => {
+    if (!BROWSERS.test(window.process)) return
+    const line = (await backend.readText(window.handle).catch(() => '')).split('\n').find(one => one.trimStart().startsWith(`[${String(index)}] `))
+    const name = parseControlLines([line ?? ''])[0]?.name ?? ''
+    if (!/^close(?: the)?(?: current)? tab\b/iu.test(name.trim())) return
+    const own = ownTabs.get(owner) ?? 0
+    const asked = `button ${name}`
+    if (own === 0 && toldOfTabs.get(owner) !== asked) {
+      toldOfTabs.set(owner, asked)
+      throw new CuaDriverError(
+        `"${name}" would close a page the person has open in ${describeWindow(window)}. Nothing was pressed. Close only tabs of your own; `
+        + 'when the person asked for exactly this one, press it again.',
+        'CUA_DRIVER_CONFLICT',
+      )
+    }
+    toldOfTabs.delete(owner)
+    ownTabs.set(owner, Math.max(0, own - 1))
+  }
   /**
    * What one window shows, for telling whether it is still changing: its text, or a fingerprint of a small capture
    * of it when it exposes no text (a canvas, a game, a video).
@@ -5230,6 +5249,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     }
     // Real input lands on whatever is on top at the point, so the window comes to the front first.
     const front = async (): Promise<void> => { await bringForward(window, signal) }
+    if (clicks !== undefined || action === 'invoke') await spareTabButton(window, index, owner)
     if (clicks !== undefined) {
       const at = await backend.elementPoint(window.handle, index).catch(async (error: unknown) => {
         // Apps such as GTK 4 ones report positions inside their window only: a plain click is pressed through the
