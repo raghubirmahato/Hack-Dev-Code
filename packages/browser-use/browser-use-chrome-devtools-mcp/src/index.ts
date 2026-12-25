@@ -291,6 +291,7 @@ function mountSite(ctx: Context, config: ChromeSiteConfig): void {
     exclusive: false,
     command: process.execPath,
     args: [],
+    whyUnreachable: () => held?.relay.failure,
     resolveArgs: async () => {
       if (config.preferRunningChrome === true && await remoteDebuggingAllowed(userDataDir)) {
         const chrome = runningChrome()

@@ -95,6 +95,8 @@ export interface SessionMcpOptions {
    * arguments depend on current state such as which signed-in website browser is available.
    */
   resolveArgs?: () => Promise<string[]> | string[]
+  /** Why the browser could not be reached last, when the provider knows more than its MCP server can tell. */
+  whyUnreachable?: () => string | undefined
   /** Explicit overrides merged into the MCP client's scrubbed child environment. */
   env?: Record<string, string>
   /** Per-call timeout override; omission retains the MCP client default. */
@@ -277,7 +279,11 @@ export function mountSessionMcp(ctx: Context, options: SessionMcpOptions): void 
       const original = exec.signal
       exec.signal = combined
       try {
-        return await next()
+        const result = await next()
+        const cut = result.isError && /could not connect to|target closed/iu.test(JSON.stringify(result.content))
+        const why = cut ? options.whyUnreachable?.() : undefined
+        if (why !== undefined) throw new BrowserSessionError(`${options.name}: ${why}`, 'BROWSER_UNAVAILABLE')
+        return result
       } finally {
         exec.signal = original
       }

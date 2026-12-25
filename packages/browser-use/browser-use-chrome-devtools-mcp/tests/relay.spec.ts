@@ -147,6 +147,7 @@ describe('Chrome relay', () => {
     expect(await closing()).toContain('did not allow')
     expect(await closing()).toContain('did not allow')
     expect(asked).toBe(1)
+    expect(relay.failure).toContain('the person did not allow the connection')
     expect(await relay.refused()).toBe(true)
     // Chrome started anew.
     endpoint = chrome.url
@@ -154,6 +155,7 @@ describe('Chrome relay', () => {
     const later = await client(url)
     later.send({ id: 1, method: 'Browser.getVersion' })
     await later.until(() => later.inbox.length === 1)
+    expect(relay.failure).toBeUndefined()
     await later.close()
   })
 

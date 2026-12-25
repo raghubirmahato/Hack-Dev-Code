@@ -216,6 +216,8 @@ export class CdpRelay {
   private readonly disposedContexts = new Set<string>()
   /** The secret path segment a client must present. */
   private readonly token = randomBytes(24).toString('hex')
+  /** Why the last attempt to connect to Chrome failed; undefined once one succeeds. */
+  failure: string | undefined
   /** How many times Chrome was connected to; the person is asked once per connection. */
   connections = 0
 
@@ -341,11 +343,13 @@ export class CdpRelay {
     socket.on('close', () => { this.release(state) })
     socket.on('error', () => { socket.close() })
     this.open().then(() => {
+      this.failure = undefined
       if (state.released || !this.clients.has(socket)) return
       state.ready = true
       void this.drain(state)
     }, (error: unknown) => {
-      const reason = String(error instanceof Error ? error.message : error).slice(0, 120)
+      this.failure = String(error instanceof Error ? error.message : error)
+      const reason = this.failure.slice(0, 120)
       this.release(state, 1011, reason)
     })
   }
