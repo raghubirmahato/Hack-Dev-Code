@@ -43,6 +43,23 @@ describe('SecretRedactor', () => {
     expect(redactor.redact(untouched)).toBe(untouched)
   })
 
+  it('masks keys of services it does not know, and leaves names, checksums and identifiers alone', () => {
+    const redactor = new SecretRedactor()
+    // Made up, in shapes that services use.
+    for (const key of [`zzk_${'a8F3kQ9z'.repeat(5)}`, `ab_cd_${'0f3a9b2c71d4'.repeat(3)}`, `xk-${'Zq7Lm2Rt9Wb4'.repeat(3)}`, 'nv_Ab3-Xy9_Kq2-Lm7_Wz4-Rt8Pp1Vv6'] as const) {
+      const masked = redactor.redactText(`key: ${key}\n`)
+      expect(masked, key).toMatch(/^key: \[secret:key:[0-9a-f]{8}\]\n$/u)
+      expect(redactor.fill(masked)).toBe(`key: ${key}\n`)
+    }
+    for (const text of ['claude-opus-5-6-20261101-with-a-very-long-name', 'my_very_long_function_name_for_2026_reports', `sha256-${'a1b2c3d4'.repeat(8)}`,
+      'session-71045e82-f7cf-4a8f-b927-d6af4ac8f599', 'hack-dev-code-0.3.0-rc.4-win-x64-unsigned.exe', 'IMG_20261225_180326_burst_0001_cover']) {
+      expect(redactor.redactText(text), text).toBe(text)
+    }
+    // An identifier of the protocol stays what it is, whatever it looks like.
+    const call = { type: 'tool-call', id: `xk-${'Zq7Lm2Rt9Wb4'.repeat(3)}` }
+    expect(redactor.redact(call)).toBe(call)
+  })
+
   it('treats the values of secret-named environment variables as secrets', () => {
     const secrets = environmentSecrets({ MY_SERVICE_TOKEN: 'abcdefghijklmnop', SHORT_TOKEN: 'abc', HOME: '/home/x' }, ['*_TOKEN'])
     expect(secrets).toEqual([{ label: 'my-service-token', value: 'abcdefghijklmnop' }])

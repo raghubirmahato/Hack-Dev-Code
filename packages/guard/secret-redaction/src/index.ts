@@ -10,7 +10,7 @@
 import { createHash } from 'node:crypto'
 import type { Context } from '@hackdevcode/cordis'
 import z from '@hackdevcode/schemastery'
-import { SECRET_PATTERNS, type GenerateOptions, type UserMessage } from '@hackdevcode/dsh-llm'
+import { replaceUnknownKeys, SECRET_PATTERNS, type GenerateOptions, type UserMessage } from '@hackdevcode/dsh-llm'
 import type { PreToolDecision, ToolDispatchExecution, ToolExecutionResult } from '@hackdevcode/dsh-tools'
 import type { JsonValue } from '@hackdevcode/dsh-util-values'
 import type {} from '@hackdevcode/dsh-session-telemetry'
@@ -36,6 +36,11 @@ export const Config: z<Config> = z.object({
   envNames: z.array(z.string()).default(['*_API_KEY', '*_TOKEN', '*_SECRET', '*_PASSWORD']),
   fillToolArguments: z.boolean().default(true),
 })
+
+/** Fields whose strings were written by a person or a program; identifiers, signatures and image data are in others. */
+const WRITTEN: ReadonlySet<string> = new Set([
+  'text', 'content', 'contents', 'arguments', 'value', 'output', 'stdout', 'stderr', 'message', 'done', 'result', 'command', 'title', 'summary',
+])
 
 const PLACEHOLDER = /\[secret:[a-z-]+:[0-9a-f]{8}\]/gu
 
@@ -67,30 +72,32 @@ export class SecretRedactor {
   /**
    * Replace every secret in a text.
    * @param text - any text.
+   * @param written - whether a person or program wrote it; then words that look like a key of an unknown service count too.
    * @returns the text with placeholders, or the same string when it holds no secret.
    */
-  redactText(text: string): string {
+  redactText(text: string, written: boolean = true): string {
     let result = text
     for (const { label, value } of this.literals) {
       if (result.includes(value)) result = result.replace(new RegExp(literal(value), 'gu'), () => this.placeholder(label, value))
     }
     for (const { label, pattern } of SECRET_PATTERNS) result = result.replace(pattern, match => this.placeholder(label, match))
-    return result
+    return written ? replaceUnknownKeys(result, key => this.placeholder('key', key)) : result
   }
 
   /**
    * Replace every secret in the strings of a JSON-like value, copying only what changes.
    * @param value - the value.
+   * @param written - whether a plain string in it is something written, not an identifier or signature of the protocol.
    * @returns the same value when nothing changed, otherwise a redacted copy.
    */
-  redact<T>(value: T): T {
-    if (typeof value === 'string') return this.redactText(value) as T
+  redact<T>(value: T, written: boolean = true): T {
+    if (typeof value === 'string') return this.redactText(value, written) as T
     if (Array.isArray(value)) {
-      const items: unknown[] = value.map(item => this.redact<unknown>(item))
+      const items: unknown[] = value.map(item => this.redact<unknown>(item, written))
       return items.some((item, index) => item !== value[index]) ? items as T : value
     }
     if (value !== null && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
-      const entries = Object.entries(value).map(([key, item]) => [key, this.redact(item)] as const)
+      const entries = Object.entries(value).map(([key, item]) => [key, this.redact(item, WRITTEN.has(key))] as const)
       const record = value as Record<string, unknown>
       return entries.some(([key, item]) => item !== record[key]) ? Object.fromEntries(entries) as T : value
     }

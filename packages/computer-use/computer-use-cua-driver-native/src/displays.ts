@@ -15,6 +15,7 @@ import { join } from 'node:path'
 import type { Context } from '@hackdevcode/cordis'
 import { createMcpToolDefinition } from '@hackdevcode/dsh-mcp-client'
 import { defineTool } from '@hackdevcode/dsh-tools'
+import { holdsKey } from '@hackdevcode/dsh-llm'
 import type { ToolDefinition, ToolExecution } from '@hackdevcode/dsh-tools'
 import { parseKeys } from './keys.ts'
 import type { Chord } from './keys.ts'
@@ -3834,7 +3835,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
   /** What a window that just opened shows, for the result of opening it; nothing when it cannot be read. */
   const contents = async (window: WindowInfo, signal: AbortSignal): Promise<string> => {
     try {
-      const shown = await showWindow(window, signal)
+      const shown = (await showWindow(window, signal)).replace(LONG_VALUE, (_all, start: string, rest: string) => `${start}… (${String(rest.length)} more characters; read the window for them)"`)
       return `\nIt shows:${shown.slice(shown.indexOf('\n'))}`
     } catch (error) {
       signal.throwIfAborted()
@@ -3953,6 +3954,15 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     },
   }), options)
 
+  /** Keys in text are masked on their way to a model; in a picture they cannot be, so a window known to show some gets none. */
+  const keepKeysOut = (window: WindowInfo | undefined): void => {
+    if (window === undefined || !holdsKey(lastShown.get(window.handle) ?? '')) return
+    throw new CuaDriverError(
+      `"${window.title}" shows what looks like keys or passwords, so no picture of it is taken: read it with desktop_window read, `
+      + 'where they are masked, or bring another page, tab or window forward first',
+      'CUA_DRIVER_REJECTED',
+    )
+  }
   // Registered through the MCP result adapter, which stores the PNG as a durable attachment and shows it to models
   // that accept images, so seeing the screen takes one call instead of a capture plus a separate read.
   const screenshot = createMcpToolDefinition(ctx, {
@@ -4012,6 +4022,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         if (window.minimized) {
           throw new CuaDriverError(`"${window.title}" is minimized; restore it before capturing it`, 'CUA_DRIVER_FAILED')
         }
+        keepKeysOut(window)
         area = window
         captured = window
         label = `window ${describeWindow(window)}`
@@ -4022,6 +4033,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       } else {
         label = `all ${String(displays.length)} displays`
       }
+      if (captured === undefined) keepKeysOut((await backend.windows()).find(window => window.foreground))
       const textOnly = captured !== undefined && (args.ocr === undefined || args.controls === undefined)
         ? await isTextOnlyRoute(ctx, execution)
         : false
@@ -5334,6 +5346,12 @@ function isFrameLine(line: string, title: string): boolean {
   if (role === 'Button') return /^(?:Minimi[sz]e|Maximi[sz]e|Restore|Close)$/u.test(name)
   return name === title || role === 'TitleBar' || (role === 'MenuItem' && name === 'System')
 }
+
+/**
+ * A long value of a control. An app that starts with the documents it had open last time shows them, and what is in
+ * them is nobody's business until a task asks for it.
+ */
+const LONG_VALUE = /( = "[^"]{80})([^"]{20,})"/gu
 
 /** Window text cut to {@link OBSERVE_MAX_CHARS}. */
 function cutShown(text: string): string {

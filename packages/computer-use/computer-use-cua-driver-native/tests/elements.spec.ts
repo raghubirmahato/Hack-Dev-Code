@@ -185,6 +185,23 @@ describe('acting and checking in one call', () => {
     expect(read.text).toContain('Start game')
   })
 
+  it('takes no picture of a window that shows keys, and does not list a restored document when an app starts', async () => {
+    const { backend, actions } = fakeDesktop()
+    const document = `[1] Document "Text editor" = "my keys: xk-${'Zq7Lm2Rt9Wb4'.repeat(3)} ${'and more private text '.repeat(9)}"\n[2] Button "File"\n[3] Button "Edit"`
+    backend.readText = async () => document
+    await mount(backend)
+    await call('desktop_window', { action: 'read', handle: 10 })
+    const picture = await call('desktop_screenshot', { window: 10, ocr: false, controls: false })
+    expect(picture.isError).toBe(true)
+    expect(picture.text).toContain('no picture of it is taken')
+    expect(actions.filter(action => action.startsWith('capture'))).toEqual([])
+    backend.open = async () => { const windows = await plain(); backend.windows = async () => windows.map(window => ({ ...window, title: `${window.title}.` })) }
+    const plain = backend.windows.bind(backend)
+    const opened = await call('desktop_open', { target: 'C:/notes.txt' })
+    expect(opened.text).toContain('more characters; read the window for them')
+    expect(opened.text).not.toContain('private text and more private text and more private text and more')
+  })
+
   it('brings back the new picture of a window that the task follows by pictures', async () => {
     const { backend, actions } = fakeDesktop()
     await mount(backend)

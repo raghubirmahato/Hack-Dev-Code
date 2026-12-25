@@ -28,6 +28,48 @@ export const SECRET_PATTERNS: readonly SecretTextPattern[] = Object.freeze([
   { label: 'google-api-key', pattern: /\bAIza[0-9A-Za-z_-]{35}/gu },
 ])
 
+/** A short prefix and a long word behind it, the shape of most services' keys. */
+const KEY_SHAPE = /\b[a-z][a-z0-9]{1,9}[_-][A-Za-z0-9_-]{24,}/gu
+/** Prefixes of identifiers and checksums, which look as random as keys but are none. */
+const IDENTIFIERS = new RegExp(`^(?:${[
+  String.raw`sha\d*`, 'md5', 'hash', 'blob', 'commit', 'tree', 'rev', 'call', 'toolu', 'tool', 'chatcmpl', 'msg', 'resp', 'fc', 'rs', 'session', 'run',
+  'job', 'req', 'trace', 'span', 'uuid', 'guid', 'id', 'build', String.raw`v\d*`,
+].join('|')})[_-]`, 'u')
+
+/**
+ * Whether a word reads as random: letters and digits in one long run, or upper and lower case and digits mixed without
+ * a longer stretch of ordinary letters.
+ */
+function isRandom(word: string): boolean {
+  const count = (pattern: RegExp): number => word.match(pattern)?.length ?? 0
+  if (count(/\d/gu) < 3 || count(/[A-Za-z]/gu) < 3) return false
+  if (/[A-Za-z0-9]{24,}/u.test(word)) return !/[a-z]{7}/u.test(word)
+  return count(/[A-Z]/gu) >= 3 && count(/[a-z]/gu) >= 3 && !/[a-z]{5}/u.test(word)
+}
+
+/**
+ * Replace words that look like a key of a service whose format is not known. Only for text a person or program wrote:
+ * identifiers and signatures of a protocol can look the same and must stay as they are.
+ * @param text - the text.
+ * @param replace - gives the replacement of one key.
+ * @returns the text, unchanged when it holds none.
+ */
+export function replaceUnknownKeys(text: string, replace: (key: string) => string): string {
+  return text.replace(KEY_SHAPE, match => !IDENTIFIERS.test(match) && isRandom(match.replace(/^[a-z][a-z0-9]{1,9}[_-]/u, '')) ? replace(match) : match)
+}
+
+/**
+ * Whether a text holds something that looks like a key, token or private key.
+ * @param text - the text.
+ * @returns true when it does.
+ */
+export function holdsKey(text: string): boolean {
+  if (SECRET_PATTERNS.some(({ pattern }) => new RegExp(pattern.source, pattern.flags.replace('g', '')).test(text))) return true
+  let found = false
+  replaceUnknownKeys(text, (key) => { found = true; return key })
+  return found
+}
+
 /** Additional credential shapes recognized in diagnostics, where broad safety matters more than exact outbound parity. */
 const DIAGNOSTIC_PATTERNS: readonly { readonly pattern: RegExp; readonly replacement: string }[] = [
   { pattern: /(\bBearer\s+)[a-z0-9._~+/=-]{8,}/giu, replacement: '$1[redacted]' },
