@@ -727,6 +727,9 @@ def main():
 main()
 `
 
+/** The script as it is sent, without its comments: a command line has a limited length. */
+const CONTROLS_CODE = ATSPI_CONTROLS.replace(/^[ \t]*#.*\n/gmu, '').replace(/^[ \t]*"""[^"]*"""\n/gmu, '')
+
 /**
  * Arguments for `python3 -c ATSPI_CONTROLS` in one mode.
  * @param mode - read, find, point or act.
@@ -736,7 +739,7 @@ main()
  * @returns the arguments after `python3`.
  */
 export function atspiArgs(mode: 'read' | 'find' | 'point' | 'act', pid: number, title: string, ...rest: readonly string[]): string[] {
-  return ['-W', 'ignore', '-c', ATSPI_CONTROLS, mode, String(pid), title, ...rest]
+  return ['-W', 'ignore', '-c', CONTROLS_CODE, mode, String(pid), title, ...rest]
 }
 
 /**
