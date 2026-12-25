@@ -13,12 +13,12 @@ import type { Context } from '@hackdevcode/cordis'
 import z from '@hackdevcode/schemastery'
 import type { JsonValue } from '@hackdevcode/dsh-util-values'
 import type { SubagentProvider } from '@hackdevcode/dsh-subagent'
-import { delegationDepthOf } from '@hackdevcode/dsh-subagent'
+import { delegationDepthOf, STRUCTURED_OUTPUT_TOOL } from '@hackdevcode/dsh-subagent'
 import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@hackdevcode/dsh-tools'
 import type { ToolCallView, ToolResultView } from '@hackdevcode/dsh-tools'
 import { AgentToolRegistry } from '@hackdevcode/dsh-tools/pipeline'
 import { WorkflowError } from '@hackdevcode/dsh-workflow'
-import type { WorkflowResult, WorkflowRun } from '@hackdevcode/dsh-workflow'
+import type { WorkflowAgentInfo, WorkflowAgentOutcome, WorkflowResult, WorkflowRun } from '@hackdevcode/dsh-workflow'
 import type {} from '@hackdevcode/dsh-working-directory'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import { createWorkflowRecorder } from '@hackdevcode/dsh-tool-workflow'
@@ -77,6 +77,8 @@ const READ_ONLY_TOOLS = new Set([
   'compare_images', 'inspect_image', 'view_page', 'memory_recall',
   'list_agents', 'wait_agent', 'board_wait', 'list_subagent_models', 'team_task_list', 'team_task_get',
   'schedule_list', 'schedule_view', 'get_goal', 'job_list', 'job_output',
+  // Records the role's own schema-checked answer; without it a planning or reporting role cannot hand in its result.
+  STRUCTURED_OUTPUT_TOOL,
 ])
 
 /** Shell tools whose command is checked by the read-only allowlist. */
@@ -827,19 +829,78 @@ function requireFreshProvider(ctx: Context, providerName: string): SubagentProvi
   return provider
 }
 
-/** A non-clean workflow finish is an error, never a partial success. */
-function stopReasonError(result: WorkflowResult): WorkflowError | undefined {
+/** One agent of a run as its start and end events reported it; no outcome means it has not ended. */
+export interface RunMember extends Pick<WorkflowAgentInfo, 'label' | 'phase'> {
+  /** How the agent ended. */
+  outcome?: WorkflowAgentOutcome
+}
+
+/** Agents named in the error of a run that ended early. */
+const MAX_LISTED_MEMBERS = 40
+
+/** Longest account of the agents of a run that ended early, in characters. */
+export const MAX_MEMBERS_CHARS = 3_000
+
+/** Longest label or phase quoted for one agent. */
+const MAX_MEMBER_NAME_CHARS = 100
+
+const MEMBERS_HEADING = 'Agents of this run ("finished" means the agent ended normally, not that its work was verified):'
+
+const MEMBERS_ADVICE = 'Finished agents may already have changed files. Check the project (git status, and git worktree list '
+  + 'if isolation was on) and .hackdev/PROGRESS.md if it exists. If this work is still wanted, '
+  + 'continue from there instead of starting again.'
+
+/**
+ * Describe the agents of a run that ended early, so the lead agent continues their work instead of redoing it.
+ * Unfinished agents come first, then failed ones, then finished ones with the newest first.
+ * @param members - the run's agents in the order they started.
+ * @returns at most {@link MAX_MEMBERS_CHARS} characters, or an empty string when no agent started.
+ */
+export function describeMembers(members: readonly RunMember[]): string {
+  if (members.length === 0) return ''
+  const newest = members.toReversed()
+  const ordered = [
+    ...newest.filter(member => member.outcome === undefined || member.outcome === 'cancelled')
+      .map(member => ({ member, state: 'stopped before finishing' })),
+    ...newest.filter(member => member.outcome === 'failed').map(member => ({ member, state: 'failed' })),
+    ...newest.filter(member => member.outcome === 'completed').map(member => ({ member, state: 'finished' })),
+  ]
+  // The reserve holds the line that counts the agents left out, and the line breaks.
+  let room = MAX_MEMBERS_CHARS - MEMBERS_HEADING.length - MEMBERS_ADVICE.length - 40
+  const lines: string[] = []
+  for (const { member, state } of ordered.slice(0, MAX_LISTED_MEMBERS)) {
+    const phase = memberName(member.phase ?? '')
+    const line = `- ${state}: ${memberName(member.label)}${phase.length === 0 ? '' : ` [${phase}]`}`
+    room -= line.length + 1
+    if (room < 0) break
+    lines.push(line)
+  }
+  const omitted = ordered.length - lines.length
+  if (omitted > 0) lines.push(`- and ${omitted} more`)
+  return [MEMBERS_HEADING, ...lines, MEMBERS_ADVICE].join('\n')
+}
+
+/** One line of a label or phase, cut to its longest quoted form. */
+function memberName(text: string): string {
+  const line = text.replace(/\s+/gu, ' ').trim()
+  return line.length > MAX_MEMBER_NAME_CHARS ? `${line.slice(0, MAX_MEMBER_NAME_CHARS).toWellFormed()}...` : line
+}
+
+/** A non-clean workflow finish is an error, never a partial success; it names what the run's agents did. */
+function stopReasonError(result: WorkflowResult, members: readonly RunMember[]): WorkflowError | undefined {
+  const account = describeMembers(members)
+  const detail = account.length === 0 ? '' : `\n\n${account}`
   switch (result.stopReason) {
     case 'completed':
       return undefined
     case 'cancelled':
       return new WorkflowError(
-        `Hack Dev Code workflow was cancelled${result.error === undefined ? '' : ` (${result.error})`}`,
+        `Hack Dev Code workflow was cancelled${result.error === undefined ? '' : ` (${result.error})`}${detail}`,
         'CANCELLED',
       )
     case 'error':
       return new WorkflowError(
-        `Hack Dev Code workflow failed: ${result.error ?? 'unknown error'}`,
+        `Hack Dev Code workflow failed: ${result.error ?? 'unknown error'}${detail}`,
         result.errorCode ?? 'RUN_FAILED',
       )
     /* v8 ignore start -- WorkflowStopReason is closed; a future variant must fail loud here. */
@@ -972,9 +1033,16 @@ export function apply(ctx: Context, config: Config): void {
   // Members of this plugin's runs whose role only plans, checks or reports, by run. Their prompts say so, but small
   // models still build the mission from them, so the guard below refuses their edits to the project's files.
   const readOnlyMembers = new Map<string, Set<string>>()
+  // Every agent of this plugin's runs by sequence number, by run, so a run that ends early can say what was done.
+  const runMembers = new Map<string, Map<number, RunMember>>()
   ctx.on('workflow/agent-start', (info, member) => {
+    runMembers.get(info.id)?.set(member.seq, { label: member.label, ...member.phase === undefined ? {} : { phase: member.phase } })
     const members = readOnlyMembers.get(info.id)
     if (members !== undefined && READ_ONLY_ROLE.test(member.label)) members.add(member.childId)
+  })
+  ctx.on('workflow/agent-end', (info, member) => {
+    const started = runMembers.get(info.id)?.get(member.seq)
+    if (started !== undefined) started.outcome = member.outcome
   })
   ctx.tools.guard((exec) => {
     const id = exec.agent?.session.id
@@ -1012,6 +1080,8 @@ export function apply(ctx: Context, config: Config): void {
       hostFunctions: worktreeHostFunctions(() => ctx.workingDirectory.ensure(parent, exec.signal)),
     })
     readOnlyMembers.set(run.id, new Set())
+    const members = new Map<number, RunMember>()
+    runMembers.set(run.id, members)
     const recordsRun = exec.parent === undefined
     // The engine publishes member events after start() returns and this record is active.
     if (recordsRun) recorder.start(parent.session, run)
@@ -1021,7 +1091,7 @@ export function apply(ctx: Context, config: Config): void {
     let settled: WorkflowResult | undefined
     try {
       settled = await run.result
-      const error = stopReasonError(settled)
+      const error = stopReasonError(settled, [...members.values()])
       if (error !== undefined) throw error
       const report = read(settled.value)
       return { runId: run.id, agentsStarted: settled.agentsStarted, result: report as JsonValue }
@@ -1033,6 +1103,7 @@ export function apply(ctx: Context, config: Config): void {
         if (recordsRun && settled !== undefined) recorder.finish(run.id, settled.stopReason)
       } finally {
         readOnlyMembers.delete(run.id)
+        runMembers.delete(run.id)
         if (recordsRun) recorder.abandon(run.id)
       }
     }

@@ -43,6 +43,13 @@ function addressee(raw) {
   return member(name) === undefined ? 'coordinator' : name
 }
 
+/** Normalize a post kind. A kind is only a label, so an unlisted one (done, note, ...) counts as a status. */
+function postKind(raw) {
+  const kind = String(raw).trim().toLowerCase()
+  if (kind === 'warning') return 'problem'
+  return POST_KINDS.indexOf(kind) >= 0 ? kind : 'status'
+}
+
 function post(from, to, kind, text, round) {
   if (!isText(text)) return null
   const list = unique((Array.isArray(to) ? to : [to]).map(addressee))
@@ -51,7 +58,7 @@ function post(from, to, kind, text, round) {
     round: round,
     from: from,
     to: list.length === 0 ? ['all'] : list,
-    kind: POST_KINDS.indexOf(kind) >= 0 ? kind : 'status',
+    kind: postKind(kind),
     text: clip(text.trim(), 600),
   }
   board.push(entry)
@@ -106,7 +113,8 @@ const postSchema = {
   type: 'object',
   properties: {
     to: { type: 'string' },
-    kind: { type: 'string', enum: POST_KINDS },
+    // No enum: one unusual label would make a worker write its whole report again.
+    kind: { type: 'string', description: 'question, answer, diff, test, problem, status or decision; anything else counts as status' },
     text: { type: 'string' },
   },
   required: ['to', 'kind', 'text'],

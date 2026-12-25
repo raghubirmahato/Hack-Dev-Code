@@ -4093,6 +4093,8 @@ export interface Config {
   appCheckDelayMs?: number | undefined
   /** Test seam: milliseconds between those checks; six hours when unset. */
   appCheckIntervalMs?: number | undefined
+  /** Test seam: longest wait for a saved or refreshed app's restarted server to offer its tools; 15 s when unset. */
+  appRestartWaitMs?: number | undefined
 }
 
 /** One server the person turned on. */
@@ -6368,7 +6370,9 @@ export interface Config {
    * Invalid fields fail at load. At assembly each listed name must be offered
    * by the scope's own or inherited contributions or declared by its root, and
    * any other name fails the assembly; a known name the scope does not declare
-   * is absent from its order. Omitted means lexicographic order.
+   * is absent from its order. Omitted means lexicographic order, with the
+   * tools an Agent loaded on demand after the always-offered ones; the rest
+   * entry orders unlisted tools the same way.
    */
   toolOrder?: string[]
 }
@@ -7717,7 +7721,7 @@ export interface Config {
   maxBodyChars?: number
   /** Default fetch timeout in milliseconds, within Node's timer range. */
   timeoutMs?: number
-  /** Maximum number of same-origin redirect hops to follow. */
+  /** Maximum number of redirect hops to follow within one site. */
   maxRedirects?: number
   /** `User-Agent` header sent on every request. */
   userAgent?: string

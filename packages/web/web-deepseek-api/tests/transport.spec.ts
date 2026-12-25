@@ -337,6 +337,42 @@ describe('DeepSeek web account authentication', () => {
     expect(rejectToken).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['a JSON body', () => jsonResponse({ error: { message: 'Insufficient Balance' } }, { status: 402 }), 'HTTP 402): Insufficient Balance\n'],
+    ['a body that is not JSON', () => new Response('<h1>Payment Required</h1>', { status: 402 }), 'HTTP 402)\n'],
+  ] as const)('reports missing credit without endpoint guidance for a 402 with %s', async (_name, response, detail) => {
+    const { fetchMock } = captureFetch(response)
+    for (const source of [keySource(), accountSource(async () => 'account-token')]) {
+      const error = await rejectedWebError(search([source]))
+      expect(error.code).toBe('WEB_PROVIDER_ERROR')
+      expect(error.message).toContain(detail)
+      expect(error.message).toContain('has no credit left')
+      expect(error.message).toContain('Do not repeat it now')
+      expect(error.message).toContain('tell the user once that Search needs credit')
+      expect(error.message).not.toContain('endpoint')
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('reports cancellation while a 402 body is read as the cancellation', async () => {
+    const controller = new AbortController()
+    const response = jsonResponse({}, { status: 402 })
+    vi.spyOn(response, 'json').mockImplementation(async (): Promise<unknown> => {
+      controller.abort(new Error('caller stopped'))
+      throw new DOMException('The operation was aborted.', 'AbortError')
+    })
+    vi.stubGlobal('fetch', vi.fn(async () => response))
+    const error = await rejectedWebError(search([keySource()], controller.signal))
+    expect(error.code).toBe('WEB_ABORTED')
+  })
+
+  it.each([429, 500])('keeps endpoint guidance for HTTP %i', async (status) => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({}, { status })))
+    const error = await rejectedWebError(search([keySource()]))
+    expect(error.message).toContain('If that endpoint is not intended')
+    expect(error.message).not.toContain('credit')
+  })
+
   it('keeps endpoint guidance for other account-authenticated HTTP failures', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({}, { status: 503 })))
     const error = await rejectedWebError(search([accountSource(async () => 'account-token')]))

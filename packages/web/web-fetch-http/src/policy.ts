@@ -56,7 +56,8 @@ export function validateFetchUrl(input: string): URL {
 
 /**
  * Two URLs are same-origin when scheme, hostname, and port match. A redirect
- * that crosses origins is refused so each new origin requires a fresh tool call.
+ * to another site is refused so each new site requires a fresh tool call;
+ * {@link isSameSiteRedirect} names the origin changes that are followed.
  *
  * @param a - one of the two URLs to compare.
  * @param b - the other URL to compare.
@@ -67,20 +68,77 @@ export function isSameOrigin(a: URL, b: URL): boolean {
 }
 
 /**
+ * Whether a redirect to another origin stays on the same site: both URLs use default ports, their hosts are equal or
+ * differ only by a leading `www.`, and the scheme stays or becomes https. A redirect from https down to http is refused.
+ *
+ * @param from - the URL that answered with the redirect.
+ * @param target - the validated redirect target.
+ * @returns true when the redirect may be followed like a same-origin one.
+ */
+export function isSameSiteRedirect(from: URL, target: URL): boolean {
+  if (from.port !== '' || target.port !== '') return false
+  if (from.protocol !== target.protocol && target.protocol !== 'https:') return false
+  return from.hostname === target.hostname || from.hostname === `www.${target.hostname}` || target.hostname === `www.${from.hostname}`
+}
+
+/**
  * Classify a response `Content-Type` into a decodable body kind, or `undefined`
  * for an unsupported (e.g. binary) type. `text/html` and `application/xhtml+xml`
  * are `html`; other `text/*` plus a few structured text types are `text`.
  *
  * @param contentType - the raw `Content-Type` header, or `null` when the
- *   response carries none (unsupported).
+ *   response carries none ({@link isUndeclaredContentType} covers that case).
  * @returns the decodable kind, or `undefined` for an unsupported type.
  */
 export function classifyContentType(contentType: string | null): FetchableKind | undefined {
-  const mime = (contentType ?? '').replace(/;.*$/s, '').trim().toLowerCase()
+  const mime = mimeOf(contentType)
   if (mime === 'text/html' || mime === 'application/xhtml+xml') return 'html'
   if (mime.startsWith('text/')) return 'text'
   if (mime === 'application/json' || mime === 'application/xml' || mime.endsWith('+json') || mime.endsWith('+xml')) return 'text'
   return undefined
+}
+
+/**
+ * Whether a response says nothing about its content: no `Content-Type`, or the generic `application/octet-stream`.
+ * Such a body is judged by its bytes.
+ *
+ * @param contentType - the raw header, or `null` when absent.
+ * @returns true when the bytes decide whether the body is text.
+ */
+export function isUndeclaredContentType(contentType: string | null): boolean {
+  const mime = mimeOf(contentType)
+  return mime === '' || mime === 'application/octet-stream'
+}
+
+/**
+ * Classify the text of a body without a declared type.
+ *
+ * @param text - the decoded body.
+ * @returns `html` when the text starts with a doctype or html tag, otherwise `text`.
+ */
+export function classifyUndeclaredText(text: string): FetchableKind {
+  return /^\s*<(?:!doctype\s+html|html)\b/i.test(text) ? 'html' : 'text'
+}
+
+/** Media types of PDF and office documents, whose text needs a document reader. */
+const DOCUMENT_TYPE
+  = /^application\/(?:pdf$|msword|vnd\.ms-(?:excel|powerpoint|word)|vnd\.(?:openxmlformats-officedocument|oasis\.opendocument)\.)/
+
+/**
+ * Describe an unsupported content type, with the next step for a PDF or office document.
+ *
+ * @param contentType - the raw header, or `null` when absent.
+ * @returns the failure message.
+ */
+export function unsupportedContentTypeMessage(contentType: string | null): string {
+  const message = `unsupported content type "${contentType ?? 'unknown'}"`
+  if (DOCUMENT_TYPE.test(mimeOf(contentType))) return `${message}; download the file, then read it with a document tool if you have one`
+  return isUndeclaredContentType(contentType) ? `${message}; the body is not UTF-8 text` : message
+}
+
+/** The lower-cased media type without its parameters; empty when none is declared. */
+function mimeOf(contentType: string | null): string {
+  return (contentType ?? '').replace(/;.*$/s, '').trim().toLowerCase()
 }
 
 /**

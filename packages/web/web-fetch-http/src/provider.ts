@@ -1,6 +1,6 @@
 /**
- * Bounded HTTP(S) retrieval for `ctx.web`: validates URLs, follows only same-origin redirects,
- * enforces time and size limits, classifies and decodes text, and leaves presentation to
+ * Bounded HTTP(S) retrieval for `ctx.web`: validates URLs, follows only redirects
+ * within one site, enforces time and size limits, classifies and decodes text, and leaves presentation to
  * `@hackdevcode/dsh-tool-web`. Requests carry no browser cookies
  * or ambient credentials.
  * @module @hackdevcode/dsh-web-fetch-http/provider
@@ -11,7 +11,10 @@ import type { WebFetchBody, WebFetchProvider, WebFetchRequest, WebFetchResult } 
 import { deadline, timeoutOf } from '@hackdevcode/dsh-timeout'
 import type { Response } from 'undici'
 import { classifyTransportFailure } from './transport-failure.ts'
-import { classifyContentType, decoderForCharset, isNonPublicAddress, isSameOrigin, parseCharset, validateFetchUrl } from './policy.ts'
+import {
+  classifyContentType, classifyUndeclaredText, decoderForCharset, isNonPublicAddress, isSameOrigin, isSameSiteRedirect,
+  isUndeclaredContentType, parseCharset, unsupportedContentTypeMessage, validateFetchUrl,
+} from './policy.ts'
 
 /** Resolved provider limits (the plugin's schemastery Config supplies defaults). */
 export interface HttpFetchLimits {
@@ -21,7 +24,7 @@ export interface HttpFetchLimits {
   maxBodyChars: number
   /** Default fetch timeout in milliseconds. */
   timeoutMs: number
-  /** Maximum number of (same-origin) redirect hops to follow. */
+  /** Maximum number of redirect hops to follow within one site. */
   maxRedirects: number
   /** `User-Agent` header sent on every request. */
   userAgent: string
@@ -57,7 +60,7 @@ export class HttpFetchProvider implements WebFetchProvider {
     return await this.followAndRead(request.url, d.signal)
   }
 
-  /** Follow same-origin redirects up to the hop cap, then read the final response. */
+  /** Follow redirects within one site up to the hop cap, then read the final response. */
   private async followAndRead(initialUrl: string, signal: AbortSignal): Promise<WebFetchResult> {
     let currentUrl = validateFetchUrl(initialUrl)
     let redirectsFollowed = 0
@@ -85,9 +88,10 @@ export class HttpFetchProvider implements WebFetchProvider {
         let validatedTarget: URL
         try {
           validatedTarget = validateFetchUrl(target.toString())
-          if (!isSameOrigin(validatedTarget, currentUrl)) {
+          if (!isSameOrigin(validatedTarget, currentUrl) && !isSameSiteRedirect(currentUrl, validatedTarget)) {
             throw new WebError(
-              `cross-origin redirect to ${validatedTarget.origin} is not followed automatically; retry against that URL directly`,
+              `${currentUrl.origin} redirects to ${validatedTarget.href} on another site, which is not followed automatically; `
+              + 'fetch that URL if it is what you want',
               'WEB_REDIRECT_BLOCKED',
             )
           }
@@ -123,34 +127,42 @@ export class HttpFetchProvider implements WebFetchProvider {
   /** Read, byte-cap, classify, and decode the final response body. */
   private async readBody(response: Response, finalUrl: URL, signal: AbortSignal): Promise<WebFetchResult> {
     const contentType = response.headers.get('content-type')
-    const kind = classifyContentType(contentType)
-    if (kind === undefined) {
+    const declaredKind = classifyContentType(contentType)
+    const undeclared = isUndeclaredContentType(contentType)
+    if (declaredKind === undefined && !undeclared) {
       await response.body?.cancel()
-      throw new WebError(`unsupported content type "${contentType ?? 'unknown'}"`, 'WEB_UNSUPPORTED_CONTENT_TYPE')
+      throw new WebError(unsupportedContentTypeMessage(contentType), 'WEB_UNSUPPORTED_CONTENT_TYPE')
     }
 
     // Reject unsupported declarations before reading, releasing the response stream.
     let decoder: TextDecoder
     try {
-      decoder = decoderForCharset(parseCharset(contentType))
+      // Without a declared type only strict UTF-8 shows that the body is text.
+      decoder = undeclared ? new TextDecoder('utf-8', { fatal: true }) : decoderForCharset(parseCharset(contentType))
     } catch (error: unknown) {
       await response.body?.cancel()
       throw error
     }
     const { bytes, truncatedByBytes } = await this.readCapped(response, signal)
+    if (undeclared && bytes.includes(0)) {
+      throw new WebError(unsupportedContentTypeMessage(contentType), 'WEB_UNSUPPORTED_CONTENT_TYPE')
+    }
     let decoded: string
     try {
       // Only a real byte-cap truncation permits an incomplete UTF-8 suffix.
       decoded = decoder.decode(bytes, { stream: decoder.fatal && truncatedByBytes })
     } catch (error: unknown) {
       throw new WebError(
-        'response body is not valid UTF-8 for the malformed charset declaration',
+        undeclared
+          ? unsupportedContentTypeMessage(contentType)
+          : 'response body is not valid UTF-8 for the malformed charset declaration',
         'WEB_UNSUPPORTED_CONTENT_TYPE',
         { cause: error },
       )
     }
     const truncatedByChars = decoded.length > this.limits.maxBodyChars
     const content = truncatedByChars ? decoded.slice(0, this.limits.maxBodyChars) : decoded
+    const kind = declaredKind ?? classifyUndeclaredText(content)
     const body: WebFetchBody = kind === 'html' ? { kind: 'html', content } : { kind: 'text', content }
 
     return {
@@ -230,7 +242,7 @@ function isRedirectStatus(status: number): boolean {
 
 /**
  * Refuse a destination whose host is, or resolves to, a non-public address. Every hop is
- * checked, so a same-origin redirect cannot reach one either. The name is resolved here and
+ * checked, so a followed redirect cannot reach one either. The name is resolved here and
  * again by the connection, so a host that changes its answer between the two (DNS rebinding)
  * or a proxy that resolves names itself can still reach an internal address: this guards
  * against internal URLs in model input, it does not confine the network.

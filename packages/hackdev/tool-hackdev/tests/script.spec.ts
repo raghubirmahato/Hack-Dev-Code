@@ -1238,6 +1238,11 @@ describe('readOnlyRefusal', () => {
     expect(readOnlyRefusal('team_board', { action: 'read' })).toBeUndefined()
   })
 
+  it('allows a role to hand in its own structured result', () => {
+    expect(readOnlyRefusal('structured_output', {})).toBeUndefined()
+    expect(readOnlyRefusal('structured_output_file', {})).toBe(READ_ONLY_REFUSAL)
+  })
+
   it('refuses delegation, messaging and agent-control tools', () => {
     for (const tool of ['workflow', 'subagent', 'subagent_fork', 'fork_agent', 'send_message', 'session_send_message', 'interrupt_agent', 'select_agent_model', 'team_task_create', 'team_task_update']) {
       expect([tool, readOnlyRefusal(tool, {})]).toEqual([tool, DELEGATION_REFUSAL])

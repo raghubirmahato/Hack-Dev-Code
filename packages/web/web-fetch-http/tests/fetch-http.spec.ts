@@ -8,10 +8,14 @@ import type { HttpFetchLimits } from '@hackdevcode/dsh-web-fetch-http'
 import * as fetchPlugin from '@hackdevcode/dsh-web-fetch-http'
 import {
   classifyContentType,
+  classifyUndeclaredText,
   decoderForCharset,
   isSameOrigin,
+  isSameSiteRedirect,
+  isUndeclaredContentType,
   parseCharset,
   parseFetchUrl,
+  unsupportedContentTypeMessage,
   validateFetchUrl,
   WEB_FETCH_MAX_URL_LENGTH,
 } from '../src/policy.ts'
@@ -74,6 +78,53 @@ describe('policy helpers', () => {
     expect(isSameOrigin(new URL('https://a.com/x'), new URL('https://a.com/y'))).toBe(true)
     expect(isSameOrigin(new URL('https://a.com'), new URL('https://b.com'))).toBe(false)
     expect(isSameOrigin(new URL('http://a.com'), new URL('https://a.com'))).toBe(false)
+  })
+
+  it.each([
+    ['http://a.com/x', 'https://a.com/x', true],
+    ['http://a.com', 'http://www.a.com', true],
+    ['https://www.a.com', 'https://a.com', true],
+    ['http://a.com', 'https://www.a.com', true],
+    ['https://a.com', 'http://a.com', false],
+    ['https://a.com', 'http://www.a.com', false],
+    ['http://a.com:8080', 'https://a.com', false],
+    ['http://a.com', 'https://a.com:8443', false],
+    ['https://a.com', 'https://b.com', false],
+    ['https://a.com', 'https://docs.a.com', false],
+    ['https://a.com', 'https://www.www.a.com', false],
+    ['https://a.com', 'https://wwwa.com', false],
+  ] as const)('decides whether a redirect from %s to %s stays on the site: %s', (from, target, followed) => {
+    expect(isSameSiteRedirect(new URL(from), new URL(target))).toBe(followed)
+  })
+
+  it('recognizes responses that do not declare a type', () => {
+    expect(isUndeclaredContentType(null)).toBe(true)
+    expect(isUndeclaredContentType('')).toBe(true)
+    expect(isUndeclaredContentType('Application/Octet-Stream; charset=binary')).toBe(true)
+    expect(isUndeclaredContentType('application/pdf')).toBe(false)
+    expect(isUndeclaredContentType('text/plain')).toBe(false)
+  })
+
+  it('takes undeclared text for HTML only when it starts with a doctype or html tag', () => {
+    expect(classifyUndeclaredText('\n <!DOCTYPE html><p>x')).toBe('html')
+    expect(classifyUndeclaredText('<html lang="en">')).toBe('html')
+    expect(classifyUndeclaredText('# Notes about <html>')).toBe('text')
+    expect(classifyUndeclaredText('<htmlish>')).toBe('text')
+  })
+
+  it.each([
+    'application/pdf',
+    'application/msword',
+    'application/vnd.ms-excel',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/vnd.oasis.opendocument.text',
+  ])('names the next step for %s', (type) => {
+    expect(unsupportedContentTypeMessage(`${type}; x=y`))
+      .toBe(`unsupported content type "${type}; x=y"; download the file, then read it with a document tool if you have one`)
+  })
+
+  it('gives no document advice for other types', () => {
+    expect(unsupportedContentTypeMessage('image/png')).toBe('unsupported content type "image/png"')
   })
 
   it('parses the charset parameter', () => {
@@ -169,10 +220,45 @@ describe('HttpFetchProvider caps', () => {
       .rejects.toThrow(expect.objectContaining({ code: 'WEB_UNSUPPORTED_CONTENT_TYPE' }))
   })
 
-  it('rejects a response with no content type at all', async () => {
+  it('tells what to do with a PDF', async () => {
+    handler = (_req, res) => { res.writeHead(200, { 'content-type': 'application/pdf' }); res.end('%PDF-1.7') }
+    await expect(provider().fetch({ url: base })).rejects.toThrow(expect.objectContaining({
+      code: 'WEB_UNSUPPORTED_CONTENT_TYPE', message: expect.stringContaining('read it with a document tool') as string,
+    }))
+  })
+
+  it('accepts UTF-8 text with no content type at all', async () => {
     handler = (_req, res) => { res.writeHead(200); res.end('no type') }
-    await expect(provider().fetch({ url: base }))
-      .rejects.toThrow(expect.objectContaining({ code: 'WEB_UNSUPPORTED_CONTENT_TYPE' }))
+    expect((await provider().fetch({ url: base })).body).toEqual({ kind: 'text', content: 'no type' })
+  })
+
+  it('classifies an untyped page as HTML', async () => {
+    handler = (_req, res) => { res.writeHead(200); res.end('<!doctype html><p>hi</p>') }
+    expect((await provider().fetch({ url: base })).body).toEqual({ kind: 'html', content: '<!doctype html><p>hi</p>' })
+  })
+
+  it('accepts a Markdown file served as application/octet-stream', async () => {
+    handler = (_req, res) => { res.writeHead(200, { 'content-type': 'application/octet-stream' }); res.end('# Title\n\u304b') }
+    expect((await provider().fetch({ url: `${base}/README.md` })).body).toEqual({ kind: 'text', content: '# Title\n\u304b' })
+  })
+
+  it('omits an untyped character cut by the byte cap', async () => {
+    handler = (_req, res) => { res.writeHead(200); res.end('\u304b\u306a') }
+    const result = await provider({ maxResponseBytes: 5 }).fetch({ url: base })
+    expect(result.body.content).toBe('\u304b')
+    expect(result.truncated).toBe(true)
+  })
+
+  it.each([
+    ['a NUL byte', undefined, [0x61, 0x00, 0x62]],
+    ['invalid UTF-8', undefined, [0x89, 0x50, 0x4E, 0x47]],
+    ['a NUL byte', 'application/octet-stream', [0x50, 0x4B, 0x00]],
+    ['an incomplete character at the end', 'application/octet-stream', [0x61, 0xE3, 0x81]],
+  ] as const)('rejects a body with %s and content type %s', async (_name, type, bytes) => {
+    handler = (_req, res) => { res.writeHead(200, type === undefined ? {} : { 'content-type': type }); res.end(Buffer.from(bytes)) }
+    await expect(provider().fetch({ url: base })).rejects.toThrow(expect.objectContaining({
+      code: 'WEB_UNSUPPORTED_CONTENT_TYPE', message: `unsupported content type "${type ?? 'unknown'}"; the body is not UTF-8 text`,
+    }))
   })
 
   it('accepts a declared content-length within the cap', async () => {
@@ -307,10 +393,31 @@ describe('HttpFetchProvider redirects', () => {
     expect(result.url).toBe(`${base}/end`)
   })
 
-  it('blocks a cross-origin redirect with WEB_REDIRECT_BLOCKED', async () => {
-    handler = (_req, res) => { res.writeHead(302, { location: 'https://example.com/' }); res.end() }
-    await expect(provider().fetch({ url: base }))
-      .rejects.toThrow(expect.objectContaining({ code: 'WEB_REDIRECT_BLOCKED' }))
+  it('blocks a cross-origin redirect with WEB_REDIRECT_BLOCKED and gives the full target', async () => {
+    handler = (_req, res) => { res.writeHead(302, { location: 'https://example.com/docs/page?lang=en&v=2#top' }); res.end() }
+    await expect(provider().fetch({ url: base })).rejects.toThrow(expect.objectContaining({
+      code: 'WEB_REDIRECT_BLOCKED',
+      message: `${base} redirects to https://example.com/docs/page?lang=en&v=2#top on another site, which is not followed automatically; `
+        + 'fetch that URL if it is what you want',
+    }))
+  })
+
+  it('does not contact another origin or show credentials from its Location', async () => {
+    let contacted = 0
+    const other = createServer((_req, res) => { contacted++; res.end() })
+    await new Promise<void>(resolve => other.listen(0, '127.0.0.1', resolve))
+    const { port } = other.address() as AddressInfo
+    try {
+      handler = (_req, res) => { res.writeHead(302, { location: `http://127.0.0.1:${port}/` }); res.end() }
+      await expect(provider().fetch({ url: base })).rejects.toThrow(expect.objectContaining({ code: 'WEB_REDIRECT_BLOCKED' }))
+      handler = (_req, res) => { res.writeHead(302, { location: `http://user:pass@127.0.0.1:${port}/` }); res.end() }
+      await expect(provider().fetch({ url: base })).rejects.toThrow(expect.objectContaining({
+        code: 'WEB_BLOCKED_URL', message: 'credentials in URLs are not allowed',
+      }))
+      expect(contacted).toBe(0)
+    } finally {
+      await new Promise<void>(resolve => other.close(() => { resolve() }))
+    }
   })
 
   it('re-validates a redirect target, rejecting same-origin credentials in the Location', async () => {

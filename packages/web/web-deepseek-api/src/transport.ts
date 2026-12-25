@@ -189,6 +189,7 @@ export async function dispatchDeepSeekWeb<T>(
       if (auth.kind === 'account') throw aborted ?? accountRejectedError(message)
     }
     if (aborted !== undefined) throw aborted
+    if (status === 402) throw noCreditError(guidance, message)
     throw searchEndpointError(guidance, endpoint, message)
   }
   /* jscpd:ignore-end */
@@ -242,6 +243,21 @@ function accountRejectedError(message: string): WebError {
   return new WebError(
     `${message}\n\nDeepSeek rejected the account sign-in used for this web request. `
     + 'Guide the user to sign in to DeepSeek again; the endpoint does not need changing.',
+    'WEB_PROVIDER_ERROR',
+  )
+}
+
+/**
+ * Replace endpoint guidance when the account behind the credential has no credit: neither the endpoint nor a retry helps.
+ * @param options - the capability whose request failed.
+ * @param message - the failure description.
+ * @returns the provider failure with the next step for the model.
+ */
+function noCreditError({ subject }: DeepSeekWebGuidance, message: string): WebError {
+  return new WebError(
+    `${message}\n\nThe account behind the credential ${subject} uses has no credit left, so ${subject} will keep failing`
+    + ' until it is topped up. Do not repeat it now. Use another search or fetch tool, the browser or a known address if you'
+    + ` have one, and tell the user once that ${subject} needs credit.`,
     'WEB_PROVIDER_ERROR',
   )
 }

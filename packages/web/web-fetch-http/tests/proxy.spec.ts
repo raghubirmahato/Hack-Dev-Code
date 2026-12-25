@@ -88,6 +88,21 @@ describe('fetching through a proxy', () => {
     expect(proxied).toEqual([])
   })
 
+  it('follows a redirect that only adds www. on the default port', async () => {
+    proxy.removeAllListeners('request')
+    proxy.on('request', (request: IncomingMessage, response: ServerResponse) => {
+      proxied.push(request.url ?? '')
+      if (request.url === proxyTarget) response.writeHead(301, { location: 'http://www.origin.test/page' }).end()
+      else respond(request, response, 'www page')
+    })
+    disposeProxy = await installProxy()
+
+    const result = await new HttpFetchProvider(limits).fetch({ url: proxyTarget })
+
+    expect(result).toMatchObject({ url: 'http://www.origin.test/page', body: { content: 'www page' } })
+    expect(proxied).toEqual([proxyTarget, 'http://www.origin.test/page'])
+  })
+
   it('still refuses a cross-origin redirect on the proxied path', async () => {
     proxy.removeAllListeners('request')
     proxy.on('request', (request, response) => {

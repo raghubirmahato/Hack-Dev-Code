@@ -1,5 +1,7 @@
 import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
+import { validateJsonSchemaValue } from '@hackdevcode/dsh-tools'
+import type { JsonSchemaNode } from '@hackdevcode/dsh-tools'
 import { HACKDEV_SWARM_SCRIPT } from '../src/swarm.ts'
 import { swarmBudget, ENGINE_AGENT_CEILING } from '../src/index.ts'
 import { compactReport, renderReport } from '../src/render.ts'
@@ -292,6 +294,28 @@ describe('HACKDEV_SWARM_SCRIPT', () => {
     expect(calls.find(c => c.label === '@parser (round 2)')!.prompt).toContain('@coordinator -> @parser (answer): Yes, GFM tables.')
     // An answered question is not asked again.
     expect(calls.filter(c => c.label.startsWith('@coordinator: answer'))).toHaveLength(1)
+    expect(value.status).toBe('complete')
+  })
+
+  it('accepts a report whose post has an unlisted kind and shows the post under a listed one', async () => {
+    const report = work({
+      posts: [
+        { to: 'all', kind: 'done', text: 'Parser finished.' },
+        { to: 'all', kind: 'warning', text: 'Tables are slow.' },
+        { to: 'all', kind: 'Diff', text: 'Added src/parser.' },
+        { to: 'all', kind: 'test', text: 'npm test: 4 passed.' },
+      ],
+    })
+    const { calls, value } = await runSwarm(ARGS, impl(['parser'], { '@parser': () => report }))
+    // The engine checks the report against this schema, and a violation makes the worker write all of it again.
+    const schema = JSON.parse(JSON.stringify(calls.find(c => c.label === '@parser (round 1)')!.schema)) as JsonSchemaNode
+    expect(validateJsonSchemaValue(schema, report)).toEqual([])
+    expect(calls.filter(c => c.label.startsWith('@parser'))).toHaveLength(1)
+    const verifier = calls.find(c => c.label.startsWith('@verify'))!
+    expect(verifier.prompt).toContain('@parser -> @all (status): Parser finished.')
+    expect(verifier.prompt).toContain('@parser -> @all (problem): Tables are slow.')
+    expect(verifier.prompt).toContain('@parser -> @all (diff): Added src/parser.')
+    expect(verifier.prompt).toContain('@parser -> @all (test): npm test: 4 passed.')
     expect(value.status).toBe('complete')
   })
 
