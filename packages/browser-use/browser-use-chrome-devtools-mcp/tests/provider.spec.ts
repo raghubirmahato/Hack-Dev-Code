@@ -145,7 +145,7 @@ it.skipIf(process.platform === 'darwin')('uses the person\'s running Chrome thro
   }
 })
 
-it('attaches site mode to the signed-in website browser profile selected from the directory', async () => {
+it('attaches site mode to the website session named in its settings', async () => {
   const ctx = new Context()
   const sites = [
     { id: 'plain', enabled: true },
@@ -161,7 +161,7 @@ it('attaches site mode to the signed-in website browser profile selected from th
   }), { status: 200, headers: { 'content-type': 'application/json' } }))
   try {
     await Provider.apply(ctx, Provider.Config({
-      mode: 'site', headless: false, vision: true, screenshotMaxWidth: 1280,
+      mode: 'site', site: 'work', headless: false, vision: true, screenshotMaxWidth: 1280,
     }))
     const options = vi.mocked(mountSessionMcp).mock.calls.at(-1)![1]
     const args = await options.resolveArgs!()
@@ -177,6 +177,18 @@ it('attaches site mode to the signed-in website browser profile selected from th
   } finally {
     fetchMock.mockRestore()
   }
+})
+
+it('never takes a signed-in website browser by itself, so no task lands in an account it has nothing to do with', async () => {
+  const ctx = new Context()
+  const siteEndpoint = vi.fn(async () => 'http://127.0.0.1:4567/secret/bank')
+  ctx.provide('mcpDirectory', {
+    sites: async () => [{ id: 'bank', enabled: true, profile: { kind: 'chrome', directory: 'Default', name: 'Bank' } }], siteEndpoint,
+  } as never)
+  await Provider.apply(ctx, Provider.Config({ mode: 'site', headless: false }))
+  const args = await vi.mocked(mountSessionMcp).mock.calls.at(-1)![1].resolveArgs!()
+  expect(args).not.toContain('--ws-endpoint')
+  expect(siteEndpoint).not.toHaveBeenCalled()
 })
 
 it('requires an explicitly selected website session to exist and rejects a non-WebSocket version response', async () => {

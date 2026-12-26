@@ -9,7 +9,7 @@
 
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { closeSync, openSync } from 'node:fs'
+import { closeSync, existsSync, openSync } from 'node:fs'
 import { mkdir, readFile, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
@@ -72,6 +72,13 @@ export interface SiteBrowsersOptions {
   headless?: (() => boolean) | undefined
   /** How long a starting browser has to open its DevTools port. */
   startTimeoutMs?: number | undefined
+  /**
+   * Whether the browser lets other programs drive the person's own profile folder. Chrome refuses it since version 136,
+   * whoever asks, so the default is no and nothing is started that could only fail.
+   */
+  ownProfileDriveable?: (() => boolean) | undefined
+  /** Called when a session's browser failed to start, and when it works again. */
+  onProblemChanged?: ((id: string) => void) | undefined
 }
 
 /** File the browser writes into its profile with its DevTools port (first line) and browser path (second line). */
@@ -93,9 +100,11 @@ const SITE_CACHE_BYTES = 50 * 1024 * 1024
  * Arguments that start a session's browser on its own profile with DevTools on a free local port. The cookie-store
  * flags keep one key store for the profile whoever starts it, so cookies written while the person signs in stay
  * readable when an agent drives it (on macOS and Linux a different key store would make them unreadable). Every site
- * has a profile of its own, so each keeps a small page cache and downloads no on-device models.
+ * has a profile of its own, so each keeps a small page cache and downloads no on-device models. The last session is
+ * restored: many banks, schools and offices keep a sign-in only until the browser closes, and such cookies come back
+ * only together with their tabs.
  * @param profile - the session's profile folder.
- * @param url - the page to open; a blank page when unset.
+ * @param url - the page to open; none when unset, for a profile whose tabs come back.
  * @param headless - run without a window, for machines with no screen.
  * @returns the browser arguments.
  */
@@ -104,8 +113,9 @@ export function siteBrowserArgs(profile: string, url: string | undefined, headle
     `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
     '--no-first-run', '--no-default-browser-check', '--password-store=basic', '--use-mock-keychain',
     `--disk-cache-size=${SITE_CACHE_BYTES}`, '--disable-features=OptimizationGuideModelDownloading',
+    '--restore-last-session', '--hide-crash-restore-bubble',
     ...headless ? ['--headless=new'] : [],
-    url ?? 'about:blank',
+    ...url === undefined ? [] : [url],
   ]
 }
 
@@ -226,6 +236,15 @@ export async function profileLocked(profile: string, platform: string = process.
 /** The message for a profile a browser holds without DevTools. */
 const LOCKED = 'a browser window on this session\'s profile is open but cannot be driven (a sign-in window from before this update, '
   + 'or one opened by hand). Ask the person to close every window of that browser profile, then try again'
+
+/** The message for a session bound to the person's own Chrome profile, which Chrome does not let anybody drive. */
+function ownProfileMessage(name: string): string {
+  return `Chrome does not let other programs drive your own profile ("${name}"). Change this website to its own profile and sign in there once; `
+    + 'for websites you are signed in to in your normal Chrome, an agent can use its Chrome tools instead.'
+}
+
+/** Tabs a browser may bring back from its last session; older ones are closed, their cookies stay. */
+const RESTORED_TABS = 3
 
 /** The message when Chrome already holds the selected profile without an attachable DevTools port. */
 function chromeLockedMessage(name: string): string {
@@ -434,10 +453,13 @@ export class SiteBrowsers {
     const pending = this.#starting.get(id)
     if (pending !== undefined) return pending
     const started = this.#start(id, url).then((running) => {
-      this.#problems.delete(id)
+      if (this.#problems.delete(id)) this.#options.onProblemChanged?.(id)
       return running
     }, (error: unknown) => {
-      this.#problems.set(id, error instanceof Error ? error.message : String(error))
+      const problem = error instanceof Error ? error.message : String(error)
+      const news = this.#problems.get(id) !== problem
+      this.#problems.set(id, problem)
+      if (news) this.#options.onProblemChanged?.(id)
       throw error
     }).finally(() => { this.#starting.delete(id) })
     this.#starting.set(id, started)
@@ -473,10 +495,13 @@ export class SiteBrowsers {
       )
     }
     await mkdir(profile, { recursive: true })
+    // Used before, its tabs come back; the start page would be one more on every start.
+    const used = existsSync(join(profile, 'Default', 'Preferences'))
     // A port file from a browser that crashed would point at a dead port until the new browser replaces it.
     await rm(join(profile, DEVTOOLS_PORT_FILE), { force: true })
     const logFile = join(dirname(profile), BROWSER_LOG_FILE)
-    const launched = (this.#options.launcher ?? launchBrowser)(browser.path, siteBrowserArgs(profile, url, this.#headless()), logFile)
+    const args = siteBrowserArgs(profile, used ? undefined : url, this.#headless())
+    const launched = (this.#options.launcher ?? launchBrowser)(browser.path, args, logFile)
     let exit: BrowserExit | undefined
     let exitDeadline: number | undefined
     void launched?.exited.then((result) => {
@@ -486,7 +511,10 @@ export class SiteBrowsers {
     const deadline = Date.now() + (this.#options.startTimeoutMs ?? 30_000)
     while (Date.now() < deadline && !this.#disposed) {
       const running = await this.running(id)
-      if (running !== undefined) return running
+      if (running !== undefined) {
+        if (used) await this.#tidyTabs(running)
+        return running
+      }
       // A browser that handed its window to another instance, or failed, exits at once without a port file.
       if (exit !== undefined && (exit.error !== undefined || exit.code !== 0)) break
       if (exitDeadline !== undefined && Date.now() >= exitDeadline) break
@@ -512,6 +540,7 @@ export class SiteBrowsers {
       this.#noteUse(id, target, current)
       return current
     }
+    if (this.#options.ownProfileDriveable?.() !== true) throw new SiteError(ownProfileMessage(target.profileName), 'SITE_PROFILE_NOT_DRIVEABLE')
     const browser = this.#options.browser()
     if (browser === undefined) {
       throw new SiteError(
@@ -581,10 +610,30 @@ export class SiteBrowsers {
     }
   }
 
+  /** Close tabs that came back twice, and all but the latest few, so that they do not pile up from start to start. */
+  async #tidyTabs(running: RunningBrowser): Promise<void> {
+    const devTools = this.#options.devTools ?? callDevTools
+    try {
+      const { targetInfos = [] } = await devTools(running.webSocketDebuggerUrl, 'Target.getTargets') as {
+        targetInfos?: { targetId: string; type: string; url: string }[]
+      }
+      const seen = new Set<string>()
+      // Chrome lists the tab used last first.
+      for (const { targetId, url } of targetInfos.filter(({ type }) => type === 'page')) {
+        if (!seen.has(url) && seen.size < RESTORED_TABS) seen.add(url)
+        else await devTools(running.webSocketDebuggerUrl, 'Target.closeTarget', { targetId })
+      }
+    } catch (error) {
+      // Only a few tabs too many: the browser works.
+      void error
+    }
+  }
+
   /**
    * Show a session's page to the person: a new window in its running browser, or the browser started on that page.
    * @param id - the session id.
    * @param url - the page to show.
+   * @throws when no window can be shown, with the reason.
    */
   async open(id: string, url: string): Promise<void> {
     if (this.#headless()) {
@@ -615,14 +664,15 @@ export class SiteBrowsers {
         this.#problems.set(id, message)
         throw new SiteError(message, 'SITE_BROWSER_LOCKED')
       }
-      // The browser starts on the page; how that went shows in the session's status.
-      void this.ensure(id, url).catch(() => undefined)
+      await this.ensure(id, url)
       return
     }
     const current = await this.running(id)
     if (current === undefined) {
-      // The browser starts on the page; how that went shows in the session's status.
-      void this.ensure(id, url).catch(() => undefined)
+      const used = existsSync(join(this.#options.profileOf(id), 'Default', 'Preferences'))
+      const started = await this.ensure(id, url)
+      // A profile used before starts with its old tabs instead of the page.
+      if (used) await this.#createTarget(started, url)
       return
     }
     await this.#createTarget(current, url)

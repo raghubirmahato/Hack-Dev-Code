@@ -9,7 +9,7 @@ import { extractTextContent } from '@hackdevcode/dsh-llm/message'
 import { mountSessionMcp, validateBrowserMcpConfig } from '@hackdevcode/dsh-browser-use-runtime/mcp'
 import type { BrowserFileArguments, BrowserMcpAttachConfig, BrowserMcpLaunchConfig } from '@hackdevcode/dsh-browser-use-runtime/mcp'
 // Type-only: the optional website-session directory resolved through `ctx.get`.
-import type { McpDirectoryControl, SiteStatus } from '@hackdevcode/dsh-mcp-directory'
+import type { McpDirectoryControl } from '@hackdevcode/dsh-mcp-directory'
 import type {} from '@hackdevcode/dsh-working-directory'
 import { chromeExecutable, openRemoteDebuggingPage, shouldAskForRemoteDebugging } from './chrome-access.ts'
 import { BrowserChoice, type BrowserChoiceOptions } from './choice.ts'
@@ -78,7 +78,7 @@ export interface ChromeConnectConfig extends ChromeCapabilities {
 export interface ChromeSiteConfig extends ChromeCapabilities {
   /** Attach to a signed-in website session when one exists; otherwise launch with the fallback options below. */
   mode: 'site'
-  /** Website session id to attach to; omission selects the first enabled session with a Chrome profile binding. */
+  /** Website session id to attach to; without one, no website session is used. */
   site?: string
   /** Whether the fallback launched browser runs without a visible window; defaults to true. */
   headless: boolean
@@ -481,23 +481,13 @@ async function askForRemoteDebugging(ctx: Context, channel: ChromeChannel | unde
  * @returns a browser WebSocket URL, or undefined when no website session should be used.
  */
 async function siteWebSocketUrl(ctx: Context, config: ChromeSiteConfig): Promise<string | undefined> {
+  // Only the one that was asked for by name: a task that has nothing to do with a bank must not land in its browser.
+  if (config.site === undefined) return undefined
   const directory = ctx.get('mcpDirectory')
-  if (config.site !== undefined) {
-    if (directory === undefined) {
-      throw new Error(`browser-use: website session "${config.site}" was selected, but the MCP directory service is not mounted`)
-    }
-    return connectSiteWebSocket(directory, config.site)
+  if (directory === undefined) {
+    throw new Error(`browser-use: website session "${config.site}" was selected, but the MCP directory service is not mounted`)
   }
-  if (directory === undefined) return undefined
-  let sites: SiteStatus[]
-  try {
-    sites = await directory.sites()
-  } catch (error) {
-    throw new Error(`browser-use: could not read website sessions: ${errorMessage(error)}`, { cause: error })
-  }
-  const selected = sites.find(site => site.enabled && site.profile !== undefined)
-  if (selected === undefined) return undefined
-  return connectSiteWebSocket(directory, selected.id)
+  return connectSiteWebSocket(directory, config.site)
 }
 
 /**

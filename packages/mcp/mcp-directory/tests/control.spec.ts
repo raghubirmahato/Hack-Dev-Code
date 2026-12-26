@@ -199,6 +199,10 @@ describe('the mcpDirectory service', () => {
     /** The browser website sessions find; none when null. */
     browser?: SiteBrowser | null
     /** How the fake browser behaves when started. */
+    /** False: the browser keeps its own profile folder to itself, as Chrome does since version 136. */
+    ownProfile?: boolean
+    /** The data folder of an earlier start; a new one when unset. */
+    home?: string
     browserBehaviour?: 'answer' | 'exit'
     /** Chrome profiles the control lists and validates bindings against. */
     chromeDiscovery?: () => Promise<ChromeProfilesListing>
@@ -225,7 +229,7 @@ describe('the mcpDirectory service', () => {
       servers: start.servers ?? {}, custom: start.custom ?? {}, connectors: start.connectors ?? {},
       sites: start.sites ?? {}, apps: start.apps ?? {},
     }
-    const home = await mkdtemp(join(tmpdir(), 'hackdev-directory-'))
+    const home = start.home ?? await mkdtemp(join(tmpdir(), 'hackdev-directory-'))
     onTestFinished(() => rm(home, { recursive: true, force: true }))
     const browser = fakeBrowser(start.browserBehaviour ?? 'answer')
     const devToolsCalls: { method: string; params?: Record<string, unknown> }[] = []
@@ -331,6 +335,8 @@ describe('the mcpDirectory service', () => {
           home,
           browserFinder: () => start.browser === null ? undefined : start.browser ?? { path: '/opt/chrome', channel: 'chrome' },
           browserLauncher,
+          // What Chrome did before it kept its own profile folder to itself; the default is tested on its own.
+          browserOwnProfile: () => start.ownProfile !== false,
           browserDevTools,
           browserHeadless: () => start.browserHeadless === true,
           browserStartTimeoutMs: 3_000,
@@ -711,7 +717,7 @@ describe('the mcpDirectory service', () => {
       const result = await executeToolFixture(ctx, { name: 'site_connector', callId: ToolCallId('c1'), arguments: args, signal: new AbortController().signal })
       return { isError: result.isError, text: result.content.map(block => block.type === 'text' ? block.text : '').join('') }
     }
-    expect((await run({ action: 'list' })).text).toContain('reddit (www.reddit.com, www.reddit.com) [ready]: tools in group mcp-reddit, instructions in skill site-reddit')
+    expect((await run({ action: 'list' })).text).toContain('reddit (www.reddit.com, www.reddit.com) [sign-in not confirmed]: tools in group mcp-reddit, instructions in skill site-reddit')
     await run({ action: 'learn', id: 'reddit', notes: '## Post to a subreddit\nOpen /r/<name>/submit.' })
     await run({ action: 'learn', id: 'reddit', notes: 'Wait for the "Post" button to enable.' })
     const playbook = await readFile(join(home, 'site-sessions', 'reddit', 'PLAYBOOK.md'), 'utf8')
@@ -788,6 +794,75 @@ describe('the mcpDirectory service', () => {
     expect(state.sites).toEqual({})
     expect(await control.sites()).toEqual([])
     expect(browser.launches).toEqual([])
+  })
+
+  it('turns a website session off and on, renames it and keeps what is known about its sign-in', async () => {
+    const { control, state, browser } = await mount()
+    const { id } = await control.addSite({ url: 'https://reddit.com' })
+    expect((await control.sites())[0]!.signIn).toBeUndefined()
+    await control.setSite(id, { signedIn: true, title: '  My Reddit ' })
+    expect((await control.sites())[0]).toMatchObject({ title: 'My Reddit', enabled: true, signIn: { state: 'signed-in' } })
+    // Adding the address again keeps the session and what is known about it.
+    expect(await control.addSite({ url: 'www.reddit.com' })).toEqual({ id })
+    expect(state.sites[id]).toMatchObject({ title: 'My Reddit', signIn: { state: 'signed-in' } })
+    expect(browser.up()).toBe(true)
+    await control.setSite(id, { enabled: false })
+    expect(browser.up()).toBe(false)
+    expect(state.sites[id]).toMatchObject({ enabled: false, signIn: { state: 'signed-in' } })
+    await control.setSite(id, { enabled: true, signedIn: false })
+    expect((await control.sites())[0]).toMatchObject({ enabled: true, signIn: { state: 'needed' } })
+    // Another browser profile is another sign-in.
+    const binding = { kind: 'chrome' as const, directory: 'Default', name: 'Work' }
+    const bound = await mount({ sites: { shop: { enabled: true, url: 'https://shop.example.com/', profile: binding, signIn: { state: 'signed-in', at: 1 } } } })
+    await bound.control.setSiteProfile('shop', { kind: 'dedicated' })
+    expect(bound.state.sites['shop']).not.toHaveProperty('signIn')
+  })
+
+  it('keeps a second account of one website apart, under the name it was given', async () => {
+    const { control, state } = await mount()
+    const first = await control.addSite({ url: 'https://reddit.com', title: 'Private' })
+    await expect(control.addSite({ url: 'https://reddit.com', newAccount: true })).rejects.toThrow('a second account needs a name')
+    const second = await control.addSite({ url: 'https://reddit.com', title: 'Work', newAccount: true })
+    expect(second.id).not.toBe(first.id)
+    expect(Object.values(state.sites).map(site => site.title)).toEqual(['Private', 'Work'])
+  })
+
+  it('says why the person\'s own Chrome profile cannot be used instead of waiting for it', async () => {
+    const fixture = await chromeFixture()
+    const { control, browser } = await mount({ ownProfile: false, chromeDiscovery: async () => fixture.listing })
+    const error = await control.addSite({ url: 'https://reddit.com', profile: { kind: 'chrome', directory: 'Default', name: 'Work' } }).catch((reason: unknown) => reason)
+    expect((error as Directory.SiteError).code).toBe('SITE_PROFILE_NOT_DRIVEABLE')
+    expect(browser.launches).toEqual([])
+  })
+
+  it('deletes the saved sign-in of a removed session at the next start when a browser still held it', async () => {
+    const { control, home, ctx } = await mount()
+    const { id } = await control.addSite({ url: 'https://reddit.com' })
+    const folder = join(home, 'site-sessions', id)
+    await control.removeSite(id)
+    await expect(stat(folder)).rejects.toThrow()
+    // As a deletion that failed leaves it, next to a folder nobody asked to delete.
+    await mkdir(join(home, 'site-sessions', 'kept'), { recursive: true })
+    await mkdir(folder, { recursive: true })
+    await writeFile(join(folder, 'removed'), '')
+    await ctx.fiber.dispose()
+    await mount({ home })
+    await expect.poll(() => stat(folder).then(() => true, () => false)).toBe(false)
+    expect((await stat(join(home, 'site-sessions', 'kept'))).isDirectory()).toBe(true)
+  })
+
+  it('records through the site_connector tool whether the person is signed in', async () => {
+    const { ctx, state } = await mount({ sites: { reddit: { enabled: true, url: 'https://www.reddit.com/' } } })
+    const run = async (args: Record<string, unknown>) => {
+      const result = await executeToolFixture(ctx, { name: 'site_connector', callId: ToolCallId('c1'), arguments: args, signal: new AbortController().signal })
+      return { isError: result.isError, text: result.content.map(block => block.type === 'text' ? block.text : '').join('') }
+    }
+    expect((await run({ action: 'status', id: 'reddit' })).isError).toBe(true)
+    await run({ action: 'status', id: 'reddit', signed_in: true })
+    expect(state.sites['reddit']!.signIn!.state).toBe('signed-in')
+    expect((await run({ action: 'list' })).text).toContain('[signed in]')
+    expect((await run({ action: 'status', id: 'reddit', signed_in: false })).text).toContain('needs a new sign-in')
+    expect((await run({ action: 'list' })).text).toContain('[sign-in needed]')
   })
 
   it('changes a site profile binding, validates input and removes only the site folder', async () => {

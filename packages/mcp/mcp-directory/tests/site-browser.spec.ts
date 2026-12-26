@@ -24,6 +24,7 @@ async function manager(options: Partial<SiteBrowsersOptions> = {}) {
     return Promise.resolve(method === 'Target.createTarget' ? { targetId: 'T1' } : {})
   }
   const browsers = new SiteBrowsers({
+    ownProfileDriveable: () => true,
     browser: () => ({ path: '/opt/chrome', channel: 'chrome' }),
     profileOf,
     urlOf: id => id === 'reddit' ? 'https://www.reddit.com/' : undefined,
@@ -59,9 +60,11 @@ describe('website session browsers', () => {
       '--user-data-dir=/p/reddit', '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
       '--no-first-run', '--no-default-browser-check', '--password-store=basic', '--use-mock-keychain',
       '--disk-cache-size=52428800', '--disable-features=OptimizationGuideModelDownloading',
+      '--restore-last-session', '--hide-crash-restore-bubble',
       'https://www.reddit.com/login',
     ])
-    expect(siteBrowserArgs('/p/reddit', undefined, true).slice(-2)).toEqual(['--headless=new', 'about:blank'])
+    // Without a page, the browser brings back the tabs of last time, and with them sign-ins that name no end date.
+    expect(siteBrowserArgs('/p/reddit', undefined, true).slice(-3)).toEqual(['--restore-last-session', '--hide-crash-restore-bubble', '--headless=new'])
   })
 
   it('starts one browser for concurrent requests and reuses it while it runs', async () => {
@@ -86,6 +89,27 @@ describe('website session browsers', () => {
     const second = await browsers.ensure('reddit')
     expect(second.port).not.toBe(first.port)
     expect(fake.launches).toHaveLength(2)
+  })
+
+  it('brings back the tabs of last time, but neither twice nor all of them', async () => {
+    const fake = fakeBrowser()
+    const closed: unknown[] = []
+    const tabs = ['a', 'b', 'a', 'c', 'd'].map((page, index) => ({ targetId: `T${String(index)}`, type: 'page', url: `https://${page}.example.com/` }))
+    const { browsers, profileOf } = await manager({
+      launcher: fake.launcher,
+      devTools: (_url, method, params) => {
+        if (method === 'Target.closeTarget') closed.push(params?.['targetId'])
+        return Promise.resolve(method === 'Target.getTargets' ? { targetInfos: [{ targetId: 'W', type: 'service_worker', url: 'x' }, ...tabs] } : {})
+      },
+    })
+    await browsers.ensure('reddit', 'https://www.reddit.com/')
+    expect(closed).toEqual([])
+    await fake.quit()
+    await mkdir(join(profileOf('reddit'), 'Default'), { recursive: true })
+    await writeFile(join(profileOf('reddit'), 'Default', 'Preferences'), '{}')
+    await browsers.ensure('reddit', 'https://www.reddit.com/')
+    expect(fake.launches[1]!.args.at(-1)).toBe('--hide-crash-restore-bubble')
+    expect(closed).toEqual(['T2', 'T4'])
   })
 
   it('waits for a cleanly exited launcher to be followed by a relaunched browser', async () => {

@@ -14,7 +14,10 @@ describe('website sessions', () => {
     expect(siteUrl('  https://www.reddit.com/login ')?.href).toBe('https://www.reddit.com/login')
     expect(siteUrl('http://intranet.example.com:8080/a?b=1')?.href).toBe('http://intranet.example.com:8080/a?b=1')
     expect(siteUrl('')).toBeUndefined()
-    expect(siteUrl('localhost')).toBeUndefined()
+    // A device or program of one's own answers over http and needs its port or scheme, so a stray word is no address.
+    expect(siteUrl('192.168.1.1')?.href).toBe('http://192.168.1.1/')
+    expect(siteUrl('localhost:3000/admin')?.href).toBe('http://localhost:3000/admin')
+    expect(siteUrl('intranet')).toBeUndefined()
     expect(siteUrl('ftp://files.example.com')).toBeUndefined()
     expect(siteUrl('javascript:alert(1)')).toBeUndefined()
     expect(siteUrl('not a link')).toBeUndefined()
@@ -28,8 +31,9 @@ describe('website sessions', () => {
     expect(id('bbc.co.uk')).toMatch(/^bbc-[0-9a-f]{12}$/u)
     expect(id('news.ycombinator.com')).toMatch(/^news-ycombinator-[0-9a-f]{12}$/u)
     expect(id('xn--bcher-kva.example')).toMatch(/^xn-bcher-kva-[0-9a-f]{12}$/u)
-    // An address made of numbers gives no name that starts with a letter.
-    expect(id('192.168.1.10')).toBeUndefined()
+    expect(id('192.168.1.10')).toMatch(/^site-192-168-1-10-[0-9a-f]{12}$/u)
+    // Two programs on one machine are two websites.
+    expect(id('http://localhost:3000')).not.toBe(id('http://localhost:4000'))
     expect(id(`${'a'.repeat(40)}.com`)).toHaveLength(32)
   })
 

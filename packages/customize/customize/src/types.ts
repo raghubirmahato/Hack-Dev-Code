@@ -167,6 +167,17 @@ export interface CustomizeSiteChoice {
    * uses the legacy dedicated isolated profile.
    */
   profile?: CustomizeSiteProfileBinding | undefined
+  /** Add a second account of a website that is there already; it needs a title. */
+  newAccount?: boolean
+}
+
+/** A change to one website session. */
+export interface CustomizeSiteChange {
+  /** On or off; a session turned off keeps its sign-in. */
+  enabled?: boolean
+  title?: string
+  /** Whether the person is signed in. */
+  signedIn?: boolean
 }
 
 /** One website session as the settings page shows it. */
@@ -183,6 +194,8 @@ export interface CustomizeSite {
   playbook: boolean
   /** The session's browser profile binding; absent when the session uses the legacy dedicated isolated profile. */
   profile?: CustomizeSiteProfileBinding | undefined
+  /** What is known about the sign-in; absent while nobody confirmed it. */
+  signIn?: { state: 'signed-in' | 'needed'; at: number } | undefined
 }
 
 /** The result of adding a website session. */

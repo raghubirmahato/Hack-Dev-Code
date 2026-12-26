@@ -6,13 +6,11 @@ export type CustomizeLocaleKey =
   | 'loading' | 'retry' | 'dismiss' | 'close' | 'cancel' | 'copy' | 'copied' | 'errorFallback'
   | 'website' | 'badName' | 'name' | 'search' | 'noMatch'
   | 'skillsIntro' | 'skillsCount' | 'skillsCountOne' | 'skillInstall' | 'skillRemove' | 'skillInstalled' | 'skillOther' | 'skillBuiltin'
-  | 'sitesTitle' | 'sitesIntro' | 'siteUrl' | 'siteAdd' | 'siteOpened' | 'siteOpen' | 'siteRemove' | 'siteReady'
-  | 'sitePlaybook' | 'siteTools' | 'siteProfileTitle' | 'siteProfileHint' | 'siteProfileChoose' | 'siteProfileRefresh'
-  | 'siteProfileRefreshing' | 'siteProfileLoading' | 'siteProfileLoadFailed' | 'siteProfileEmpty' | 'siteProfileNoEmail'
-  | 'siteProfileRunning' | 'siteProfileRunningHint' | 'siteProfileDedicated' | 'siteProfileDedicatedHint'
-  | 'siteProfileDedicatedInitial'
-  | 'siteProfileSourceChrome' | 'siteProfileSourceChromium' | 'siteProfileSourceEdge' | 'siteProfileRequired'
-  | 'siteProfileRemoved' | 'siteProfileBound' | 'siteProfileForSite' | 'siteProfileChange'
+  | 'sitesTitle' | 'sitesIntro' | 'siteUrl' | 'siteName' | 'siteNameOptional' | 'siteAdd' | 'siteOpening' | 'siteOpened'
+  | 'siteOpen' | 'siteOpenAgain' | 'siteConfirm' | 'siteRename' | 'siteAccount' | 'siteRemove' | 'siteUse' | 'siteOff'
+  | 'siteProblem' | 'siteUnconfirmed' | 'siteSignInNeeded' | 'siteSignedIn' | 'sitePlaybook' | 'siteDetails' | 'siteTools'
+  | 'siteOwnChrome' | 'siteOwnProfile' | 'siteRemoveTitle' | 'siteRemoveWarning' | 'siteRemovePlaybook' | 'siteRemovePause'
+  | 'siteRenameTitle' | 'siteAccountTitle' | 'siteAccountHint'
   | 'connectorsIntro' | 'connectorsCount' | 'connectorsCountOne' | 'connectorConnect' | 'connectorSignIn' | 'connectorDisconnect' | 'connectorConnected'
   | 'connectorPending' | 'connectorOpened' | 'connectorAddTitle' | 'connectorUrl' | 'connectorAdd'
   | 'connectorOauthToggle' | 'connectorOauthHint' | 'connectorClientId' | 'connectorClientSecret'
@@ -71,42 +69,39 @@ export const en = {
   skillInstalled: 'Installed',
   skillOther: 'Installed separately',
   skillBuiltin: 'Built in',
-  sitesTitle: 'Sign in to any website',
-  sitesIntro: 'Choose a Chrome profile or the dedicated isolated profile, then paste a link. A browser window opens; sign in there. '
-    + 'The agent then uses that same signed-in browser when a task needs your account, so you can leave the window open. '
-    + 'Your password is never seen or stored by Hack Dev Code.',
-  siteUrl: 'Website, such as reddit.com',
+  sitesTitle: 'Your websites',
+  sitesIntro: 'Paste the address of any website and sign in once in the browser window that opens. Agents then use that same signed-in browser '
+    + 'when a task needs your account. Hack Dev Code never sees or stores your password.',
+  siteUrl: 'Website, such as reddit.com or 192.168.1.1',
+  siteName: 'Website name',
+  siteNameOptional: 'Website name (optional)',
   siteAdd: 'Open sign-in',
-  siteOpened: 'Sign in to {name} in the browser window that opened. You can leave it open: the agent works in the same browser.',
-  siteOpen: 'Sign in again',
+  siteOpening: 'Opening the browser window…',
+  siteOpened: 'Sign in to {name} in the browser window that opened. You can leave it open: agents work in the same browser.',
+  siteOpen: 'Sign in',
+  siteOpenAgain: 'Sign in again',
+  siteConfirm: 'I have signed in',
+  siteRename: 'Rename',
+  siteAccount: 'Add another account',
   siteRemove: 'Remove',
-  siteReady: 'Session kept',
+  siteUse: 'Let agents use {name}',
+  siteOff: 'Off',
+  siteProblem: 'Not working',
+  siteUnconfirmed: 'Sign-in not confirmed',
+  siteSignInNeeded: 'Sign-in needed',
+  siteSignedIn: 'Signed in',
   sitePlaybook: 'Playbook recorded',
+  siteDetails: 'Details',
   siteTools: 'Tools: mcp-{id} · Skill: site-{id}',
-  siteProfileTitle: 'Choose a browser profile',
-  siteProfileHint: 'Pick the Chrome profile to sign in with, or use a dedicated isolated profile just for Hack Dev Code. '
-    + 'No profile is selected by default.',
-  siteProfileChoose: 'Browser profile for this sign-in',
-  siteProfileRefresh: 'Refresh profiles',
-  siteProfileRefreshing: 'Refreshing…',
-  siteProfileLoading: 'Looking for Chrome profiles…',
-  siteProfileLoadFailed: 'Could not read the Chrome profile list.',
-  siteProfileEmpty: 'No Chrome profiles were found. Choose the dedicated isolated profile, or open Chrome once and refresh.',
-  siteProfileNoEmail: 'Not signed in',
-  siteProfileRunning: 'Running',
-  siteProfileRunningHint: 'Chrome is open on this profile. If remote debugging is off, close Chrome before signing in, '
-    + 'or choose the dedicated isolated profile.',
-  siteProfileDedicated: 'Dedicated isolated profile',
-  siteProfileDedicatedInitial: 'D',
-  siteProfileDedicatedHint: 'A separate browser profile kept for Hack Dev Code. Nothing from your main Chrome is shared.',
-  siteProfileSourceChrome: 'Google Chrome',
-  siteProfileSourceChromium: 'Chromium (fallback)',
-  siteProfileSourceEdge: 'Microsoft Edge (fallback)',
-  siteProfileRequired: 'Choose a Chrome profile or the dedicated isolated profile before opening sign-in.',
-  siteProfileRemoved: 'The profile you selected is no longer available. Choose another profile.',
-  siteProfileBound: 'Profile: {profile}',
-  siteProfileForSite: 'Browser profile for {name}',
-  siteProfileChange: 'Change profile',
+  siteOwnChrome: 'This website uses your own Chrome profile "{profile}", which Chrome no longer lets other programs drive.',
+  siteOwnProfile: 'Give it its own profile and sign in',
+  siteRemoveTitle: 'Remove {name}?',
+  siteRemoveWarning: 'The saved sign-in to {name} is deleted from this computer. To use it again, you have to sign in again.',
+  siteRemovePlaybook: 'What agents recorded about this website is deleted too.',
+  siteRemovePause: 'To only stop agents from using it, turn its switch off instead: the sign-in is kept.',
+  siteRenameTitle: 'Rename {name}',
+  siteAccountTitle: 'Another account of {name}',
+  siteAccountHint: '{name} stays as it is. Name the other account, such as Work; then sign in with it in the window that opens.',
   connectorsIntro: 'A connector signs in to a service in your browser and lets the agent use it. '
     + 'The sign-in is kept in the credential store.',
   connectorsCount: '{count} connectors',

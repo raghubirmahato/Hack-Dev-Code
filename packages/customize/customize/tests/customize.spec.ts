@@ -45,6 +45,7 @@ function fakeDirectory(calls: unknown[][]): McpDirectoryControl {
       }
     },
     setSiteProfile: record('setSiteProfile'),
+    setSite: record('setSite'),
     installedApps: async (refresh) => {
       calls.push(['installedApps', refresh])
       return [{ key: 'calc', name: 'Calculator', kind: 'store', version: '11', publisher: 'Microsoft', executable: 'calc.exe', description: '', connected: '' }]
@@ -101,7 +102,7 @@ describe('Customize', () => {
     const customize = await harness(fakeDirectory([]))
     expect(remoteMethods(customize).map(entry => entry.method).sort()).toEqual([
       'addSite', 'chromeProfiles', 'connect', 'connectApp', 'disconnect', 'improveApp', 'installSkill', 'installedApps', 'openSite', 'read',
-      'refreshApp', 'removeApp', 'removeCustom', 'removeSite', 'removeSkill', 'saveCustom', 'setApp', 'setServer', 'setSiteProfile',
+      'refreshApp', 'removeApp', 'removeCustom', 'removeSite', 'removeSkill', 'saveCustom', 'setApp', 'setServer', 'setSite', 'setSiteProfile',
     ])
   })
 
@@ -137,8 +138,11 @@ describe('Customize', () => {
     const customize = await harness(fakeDirectory(calls))
     expect(await customize.addSite({ url: 'reddit.com' })).toEqual({ id: 'reddit' })
     await customize.openSite('reddit')
+    await customize.setSite('reddit', { enabled: false })
     await customize.removeSite('reddit')
-    expect(calls).toEqual([['addSite', { url: 'reddit.com' }], ['openSite', 'reddit'], ['removeSite', 'reddit']])
+    expect(calls).toEqual([
+      ['addSite', { url: 'reddit.com' }], ['openSite', 'reddit'], ['setSite', 'reddit', { enabled: false }], ['removeSite', 'reddit'],
+    ])
   })
 
   it('lists Chrome profiles and changes a site profile binding through the directory', async () => {

@@ -21,7 +21,8 @@ import * as McpClient from '@hackdevcode/dsh-mcp-client'
 import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@hackdevcode/dsh-tools'
 import type {} from '@hackdevcode/dsh-settings'
 import type {} from '@hackdevcode/cordis-plugin-loader'
-import { appendFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
 import { credentialRef } from '@hackdevcode/dsh-credentials'
@@ -80,7 +81,7 @@ export {
   browserCandidates, findBrowser, normalizeSiteProfileBinding, playwrightMcpCommand, PLAYWRIGHT_MCP_VERSION, siteClientConfig,
   siteHostKey, siteId, siteSkillBody, siteUrl,
 } from './sites.ts'
-export type { SiteBrowser, SiteEntry, SiteProfileBinding } from './sites.ts'
+export type { SiteBrowser, SiteEntry, SiteProfileBinding, SiteSignIn } from './sites.ts'
 export {
   assertSafeChromeProfileDirectory, chromeUserDataCandidates, directoryLocked, discoverChromeProfiles, isSafeChromeProfileDirectory,
   MAX_CHROME_PROFILES,
@@ -197,6 +198,8 @@ export interface Config {
   browserDevTools?: DevToolsCall | undefined
   /** Test seam: whether no window can be shown; true on Linux without a display when unset. */
   browserHeadless?: (() => boolean) | undefined
+  /** Test seam: whether the browser lets others drive the person's own profile folder; Chrome does not, so false when unset. */
+  browserOwnProfile?: (() => boolean) | undefined
   /** Test seam: how long a website session's browser has to start; 30 s when unset. */
   browserStartTimeoutMs?: number | undefined
   /** Test seam: lists the local Chrome profiles; Local State discovery across platform locations when unset. */
@@ -222,6 +225,9 @@ export interface Config {
 
 /** Rank of a skill that ships with the app (mirrors `BUNDLED_SKILL_RANK` of the skill registry): the person's own skills win. */
 const BUILTIN_SKILL_RANK = 600
+
+/** Marks the folder of a website session that was removed and is still to be deleted. */
+const REMOVED_FILE = 'removed'
 
 /** Longest playbook kept for one website, so its skill stays small enough to load. */
 const MAX_PLAYBOOK_CHARS = 20_000
@@ -254,6 +260,7 @@ export const Config: z<Config> = z.object({
       z.object({ kind: z.const('dedicated') }),
       z.object({ kind: z.const('chrome'), directory: z.string().required(), name: z.string().required(), email: z.string() }),
     ]),
+    signIn: z.object({ state: z.union([z.const('signed-in'), z.const('needed')]).required(), at: z.number().required() }),
   })).default({}).volatile(),
   apps: z.dict(z.object({
     enabled: z.boolean().default(true),
@@ -383,6 +390,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     devTools: config.browserDevTools,
     headless: config.browserHeadless,
     startTimeoutMs: config.browserStartTimeoutMs,
+    ownProfileDriveable: config.browserOwnProfile,
+    onProblemChanged: () => { ctx.emit('mcp-directory/changed') },
   })
   ctx.effect(() => () => { void siteBrowsers.dispose() }, 'mcp-directory: website session browser address')
   const readPlaybook = (id: string): Promise<string> => readFile(playbookOf(id), 'utf8').catch(() => '')
@@ -1023,6 +1032,30 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     else await mkdir(profileOf(id), { recursive: true })
     await siteBrowsers.open(id, site.url)
   }
+  /** Close a session's browser and forget what is known about it. */
+  const letGo = async (id: string): Promise<void> => {
+    await siteBrowsers.close(id).catch((error: unknown) => {
+      ctx.logger.warn('mcp-directory: could not close the browser of website session %s: %s', id, error)
+    })
+    siteBrowsers.forget(id)
+  }
+  /** Whether two bindings are the same browser profile; none is the dedicated one. */
+  const sameProfile = (one: SiteProfileBinding | undefined, other: SiteProfileBinding | undefined): boolean => {
+    const key = (binding: SiteProfileBinding | undefined): string => binding?.kind === 'chrome' ? `chrome:${binding.directory}` : 'dedicated'
+    return key(one) === key(other)
+  }
+  const deleteSiteFiles = async (id: string): Promise<void> => {
+    await rm(siteDirOf(id), { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }).catch((error: unknown) => {
+      ctx.logger.warn('mcp-directory: could not delete the profile of website session %s yet; it is tried again at the next start: %s', id, error)
+    })
+  }
+  // Sessions removed earlier whose files a browser still held then. Only marked ones: settings may have failed to load.
+  void readdir(sitesDir).catch(() => []).then(async (ids) => {
+    for (const id of ids) {
+      const marked = ID_PATTERN.test(id) && existsSync(join(sitesDir, id, REMOVED_FILE))
+      if (marked && !Object.hasOwn(config.sites.get(), id)) await deleteSiteFiles(id)
+    }
+  })
   const siteOf = (id: string): SiteEntry => {
     const site = config.sites.get()[id]
     if (site === undefined) throw new ToolArgsError([`no website session has the id "${id}"`])
@@ -1282,6 +1315,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           note,
           playbook: (await readPlaybook(id)).trim() !== '',
           ...site.profile === undefined ? {} : { profile: site.profile },
+          ...site.signIn === undefined ? {} : { signIn: site.signIn },
         }
       }))
     },
@@ -1291,13 +1325,13 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         throw new ToolArgsError(['enter the website\'s address, such as reddit.com or https://www.reddit.com/login'])
       }
       const base = siteId(url)
-      if (base === undefined) {
-        throw new ToolArgsError([`a session cannot be named after "${url.hostname}"; use the website's domain name`])
-      }
+      const title = choice.title?.trim()
+      const another = choice.newAccount === true
+      if (another && (title === undefined || title === '')) throw new ToolArgsError(['a second account needs a name, such as Work'])
       const current = config.sites.get()
       const host = siteHostKey(url)
       // A stored session for the same host keeps its id, including ids saved before the host fingerprint existed.
-      const existing = Object.entries(current).find(([, site]) => {
+      const existing = another ? undefined : Object.entries(current).find(([, site]) => {
         const stored = siteUrl(site.url)
         return stored !== undefined && siteHostKey(stored) === host
       })
@@ -1310,16 +1344,18 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           id = `${base.slice(0, 32 - tail.length).replace(/-+$/u, '')}${tail}`
         }
       }
-      const title = choice.title?.trim()
       const keptTitle = existing?.[1].title
       const finalTitle = title === undefined || title === '' ? keptTitle : title
       const chosenProfile = choice.profile === undefined ? undefined : await resolveProfileBinding(choice.profile)
       const keptProfile = chosenProfile ?? existing?.[1].profile
+      if (existing !== undefined && chosenProfile !== undefined && !sameProfile(existing[1].profile, chosenProfile)) await letGo(id)
+      const keptSignIn = existing !== undefined && sameProfile(existing[1].profile, keptProfile) ? existing[1].signIn : undefined
       const entry: SiteEntry = {
         enabled: true,
         ...finalTitle === undefined || finalTitle === '' ? {} : { title: finalTitle },
         url: url.href,
         ...keptProfile === undefined ? {} : { profile: keptProfile },
+        ...keptSignIn === undefined ? {} : { signIn: keptSignIn },
       }
       if (siteBrowser() === undefined) throw new Error('no Chrome, Edge or Chromium browser was found on this machine; install one to sign in to websites')
       // Persist the binding before opening the sign-in window: the browser launch reads the stored profile binding,
@@ -1354,33 +1390,37 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     async setSiteProfile(id, profile) {
       const site = siteOf(id)
       const binding = await resolveProfileBinding(profile)
-      const previous = site.profile
-      const previousKind = previous?.kind ?? 'dedicated'
-      const changed = previousKind !== binding.kind
-        || (previous?.kind === 'chrome' && binding.kind === 'chrome' && previous.directory !== binding.directory)
-      if (changed) {
-        // Close the running browser under the old binding before storing the new one, whichever direction it changes:
-        // once the new binding is saved, lookups for this id no longer reach the old dedicated browser.
-        await siteBrowsers.close(id).catch((error: unknown) => {
-          ctx.logger.warn('mcp-directory: could not close the browser of website session %s: %s', id, error)
-        })
-        siteBrowsers.forget(id)
-      }
-      const next: SiteEntry = { ...site, profile: binding }
+      const changed = !sameProfile(site.profile, binding)
+      // Before the new binding is stored: afterwards, lookups for this id no longer reach the old browser.
+      if (changed) await letGo(id)
+      const { signIn, ...rest } = site
+      const next: SiteEntry = { ...rest, profile: binding, ...changed || signIn === undefined ? {} : { signIn } }
       await patch({ sites: { ...config.sites.get(), [id]: next } })
+    },
+    async setSite(id, change) {
+      const site = siteOf(id)
+      const title = change.title?.trim()
+      const next: SiteEntry = {
+        ...site,
+        ...change.enabled === undefined ? {} : { enabled: change.enabled },
+        ...title === undefined || title === '' ? {} : { title: title.slice(0, 80) },
+        ...change.signedIn === undefined ? {} : { signIn: { state: change.signedIn ? 'signed-in' : 'needed', at: Date.now() } },
+      }
+      await patch({ sites: { ...config.sites.get(), [id]: next } })
+      if (change.enabled === false) await letGo(id)
+      invalidateSkills()
+      ctx.emit('mcp-directory/changed')
     },
     async removeSite(id) {
       siteOf(id)
       // Its browser holds the profile open; close it so the folder can go.
-      await siteBrowsers.close(id).catch((error: unknown) => {
-        ctx.logger.warn('mcp-directory: could not close the browser of website session %s: %s', id, error)
-      })
+      await letGo(id)
       await patch({ sites: without(config.sites.get(), id) })
-      siteBrowsers.forget(id)
-      // A profile a browser still locks is left behind and removed with the next session of that name.
-      await rm(siteDirOf(id), { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }).catch((error: unknown) => {
-        ctx.logger.warn('mcp-directory: could not delete the profile of website session %s: %s', id, error)
+      // The mark outlives a failed deletion, so that the saved sign-in is deleted at the next start at the latest.
+      await mkdir(siteDirOf(id), { recursive: true }).then(() => writeFile(join(siteDirOf(id), REMOVED_FILE), '')).catch((error: unknown) => {
+        ctx.logger.warn('mcp-directory: could not mark website session %s as removed: %s', id, error)
       })
+      await deleteSiteFiles(id)
       invalidateSkills()
     },
     async installedApps(refresh) {
@@ -1516,13 +1556,16 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       + 'then drive that signed-in browser (any website works: no API key or app registration). list shows the sessions; add opens the sign-in '
       + 'window for a website on the person\'s screen and creates its session, whose tools load with the group mcp-<id> and whose instructions '
       + 'are the skill site-<id>; open shows the sign-in window again (to sign in afresh); check starts the session\'s browser and says what is '
-      + 'wrong when its tools cannot reach it; learn records how to do something on that website in its playbook for later sessions; remove '
-      + 'deletes the session and its profile. Never type the person\'s password yourself.',
+      + 'wrong when its tools cannot reach it; status records whether the person is signed in, so they see it; learn records how to do something '
+      + 'on that website in its playbook for later sessions; remove deletes the session and its profile, only when the person asks for it. '
+      + 'Never type the person\'s password yourself.',
     parameters: {
-      action: { type: 'string', required: true, description: 'list, add, open, check, learn or remove.' },
+      action: { type: 'string', required: true, description: 'list, add, open, check, status, learn or remove.' },
       url: { type: 'string', description: 'For add: the website, such as reddit.com or https://www.reddit.com/login.' },
-      title: { type: 'string', description: 'For add: an optional name for the session.' },
-      id: { type: 'string', description: 'For open, check, learn and remove: the session id from list.' },
+      title: { type: 'string', description: 'For add: an optional name for the session, required with another_account.' },
+      another_account: { type: 'boolean', description: 'For add: true to sign in to a second account of a website that has a session already.' },
+      id: { type: 'string', description: 'For open, check, status, learn and remove: the session id from list.' },
+      signed_in: { type: 'boolean', description: 'For status: true once you saw the account, false when you met the sign-in page instead.' },
       notes: { type: 'string', description: 'For learn: Markdown notes on how to do a task on this website (the page, the controls, what to wait for, pitfalls).' },
       replace: { type: 'boolean', description: 'For learn: replace the whole playbook with notes instead of adding to it.' },
     },
@@ -1532,16 +1575,17 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         const rows = await control.sites()
         return rows.length === 0
           ? 'No website sessions yet. Add one with action add and the website\'s address; the person then signs in in the window that opens.'
-          : rows.map(row => `${row.id} (${row.title}, ${row.host}) [${row.note === '' ? 'ready' : row.note}]: tools in group mcp-${row.id}, instructions in skill site-${row.id}${row.playbook ? ', playbook recorded' : ''}`).join('\n')
+          : rows.map(row => `${row.id} (${row.title}, ${row.host}) [${row.note !== '' ? row.note : !row.enabled ? 'turned off by the person' : row.signIn === undefined ? 'sign-in not confirmed' : row.signIn.state === 'needed' ? 'sign-in needed' : 'signed in'}]: tools in group mcp-${row.id}, instructions in skill site-${row.id}${row.playbook ? ', playbook recorded' : ''}`).join('\n')
       }
       if (args.action === 'add') {
         if (args.url === undefined || args.url.trim() === '') throw new ToolArgsError(['add needs url, the website to sign in to'])
         await approve(exec, `open a sign-in window for ${args.url.trim()} and keep its browser session`)
-        const { id } = await control.addSite({ url: args.url, title: args.title })
+        const { id } = await control.addSite({ url: args.url, title: args.title, newAccount: args.another_account })
         return `A browser window opened at ${siteOf(id).url} on the person's screen. Ask them to sign in there and to tell you when they are done; do not continue until they say so. They can leave the window open: you work in the same browser. Then load the tools with the group mcp-${id} and read the skill site-${id}. After you have worked out how the website's main tasks are done, record them with action learn so later sessions can repeat them.`
       }
-      if (args.action !== 'open' && args.action !== 'check' && args.action !== 'learn' && args.action !== 'remove') {
-        throw new ToolArgsError(['action must be list, add, open, check, learn or remove'])
+      if (args.action !== 'open' && args.action !== 'check' && args.action !== 'status' && args.action !== 'learn'
+        && args.action !== 'remove') {
+        throw new ToolArgsError(['action must be list, add, open, check, status, learn or remove'])
       }
       const id = (args.id ?? '').trim()
       const site = siteOf(id)
@@ -1560,6 +1604,13 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         const state = notes.get(id) ?? ''
         return `The browser of ${id} is running (${running.product === '' ? 'Chromium' : running.product}, DevTools on 127.0.0.1:${String(running.port)}).`
           + (state === '' ? ` Its tools are in group mcp-${id}.` : ` Its tool server reports: ${state}.`)
+      }
+      if (args.action === 'status') {
+        if (args.signed_in === undefined) throw new ToolArgsError(['status needs signed_in'])
+        await control.setSite(id, { signedIn: args.signed_in })
+        return args.signed_in
+          ? `Recorded that the person is signed in to ${id}.`
+          : `Recorded that ${id} needs a new sign-in. Open its window with action open and ask the person to sign in there.`
       }
       if (args.action === 'remove') {
         await approve(exec, `remove the website session ${id} and its sign-in`)

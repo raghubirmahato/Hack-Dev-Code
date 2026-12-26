@@ -77,7 +77,7 @@ export function apply(ctx: ClientContext): void {
     disconnect: async (id) => { unwrap(await remote.disconnect(id)) },
     addSite: async site => unwrap(await remote.addSite(site)).id,
     openSite: async (id) => { unwrap(await remote.openSite(id)) },
-    chromeProfiles: async refresh => unwrap(await remote.chromeProfiles(refresh)),
+    setSite: async (id, change) => { unwrap(await remote.setSite(id, change)) },
     setSiteProfile: async (id, profile) => { unwrap(await remote.setSiteProfile(id, profile)) },
     removeSite: async (id) => { unwrap(await remote.removeSite(id)) },
     installedApps,

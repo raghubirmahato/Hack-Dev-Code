@@ -19,6 +19,7 @@ import type {
   CustomizeConnectorChoice,
   CustomizeCustomServer,
   CustomizeServerChange,
+  CustomizeSiteChange,
   CustomizeSiteChoice,
   CustomizeSiteProfileBinding,
   CustomizeSiteResult,
@@ -174,9 +175,18 @@ export class Customize extends TypertRemoteService {
   }
 
   /**
+   * Turn a website session on or off, rename it, or record whether the person is signed in.
+   * @param id - the session id.
+   * @param change - what changes.
+   */
+  @Remote('setSite')
+  async setSite(id: string, change: CustomizeSiteChange): Promise<void> {
+    await this.run(directory => directory.setSite(id, change))
+  }
+
+  /**
    * Remove a website session with its browser profile and playbook.
    * @param id - the session id.
-   * @throws {RemoteError} `customize/unavailable` or `customize/failed`.
    */
   @Remote('removeSite')
   async removeSite(id: string): Promise<void> {

@@ -6,7 +6,7 @@
 
 import type { AppChoice, AppStatus, InstalledAppRow } from './apps.ts'
 import type { ChromeProfilesListing } from './chrome-profiles.ts'
-import type { SiteProfileBinding } from './sites.ts'
+import type { SiteProfileBinding, SiteSignIn } from './sites.ts'
 
 /** One of the person's own MCP servers: a command to start, or an address to reach. */
 export interface CustomServer {
@@ -117,6 +117,8 @@ export interface SiteChoice {
    * session keeps the legacy dedicated isolated profile behavior.
    */
   profile?: SiteProfileBinding | undefined
+  /** Add a second account of a website that is there already, under the name in `title`; otherwise that session is kept. */
+  newAccount?: boolean | undefined
 }
 
 /** One website session as a settings page shows it. */
@@ -133,6 +135,18 @@ export interface SiteStatus {
   playbook: boolean
   /** The session's browser profile binding; absent entries use the legacy dedicated isolated profile. */
   profile?: SiteProfileBinding | undefined
+  /** What is known about the sign-in; absent while nobody confirmed it. */
+  signIn?: SiteSignIn | undefined
+}
+
+/** A change to one website session. */
+export interface SiteChange {
+  /** On or off; a session turned off keeps its sign-in, and its browser is closed. */
+  enabled?: boolean | undefined
+  /** Name shown for the session. */
+  title?: string | undefined
+  /** Whether the person is signed in. */
+  signedIn?: boolean | undefined
 }
 
 /** The directory's changes for a settings page. The person makes these directly, so none asks for approval. */
@@ -219,6 +233,12 @@ export interface McpDirectoryControl {
    * @param id - the session id.
    */
   removeSite(id: string): Promise<void>
+  /**
+   * Turn a website session on or off, rename it, or record whether the person is signed in.
+   * @param id - the session id.
+   * @param change - what changes.
+   */
+  setSite(id: string, change: SiteChange): Promise<void>
   /**
    * List the apps installed on this machine (App Control).
    * @param refresh - read the list again instead of the one kept for two minutes.

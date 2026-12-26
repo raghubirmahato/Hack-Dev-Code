@@ -7,7 +7,7 @@ import { bindSnapshotSelector } from '@hackdevcode/dsh-client-test-runtime'
 import { createAppsController } from '../src/client/apps-store.ts'
 import { CustomizeSection } from '../src/client/CustomizeSection.tsx'
 import type { CustomizeSectionProps } from '../src/client/CustomizeSection.tsx'
-import type { ChromeProfilesListing, ConnectorConnectChoice, SiteProfileBinding } from '../src/client/forms.ts'
+import type { ConnectorConnectChoice, SiteProfileBinding } from '../src/client/forms.ts'
 import { en, type CustomizeLocaleKey } from '../src/client/locales.ts'
 
 afterEach(cleanup)
@@ -79,23 +79,6 @@ const CALC_INSTALLED: CustomizeInstalledApp = {
   executable: 'C:/Calc.exe', description: '', connected: '',
 }
 
-const EMPTY_CHROME_PROFILES: ChromeProfilesListing = {
-  browser: 'none',
-  userDataDir: '',
-  profiles: [],
-  note: 'Google Chrome was not found on this machine.',
-}
-
-const CHROME_PROFILES: ChromeProfilesListing = {
-  browser: 'chrome',
-  userDataDir: 'C:/Users/me/AppData/Local/Google/Chrome/User Data',
-  profiles: [
-    { directory: 'Default', name: 'Work', email: 'work@example.com', initials: 'W', color: 'blue', running: true },
-    { directory: 'Profile 1', name: 'Personal', email: '', initials: 'P1', color: 'green', running: false },
-  ],
-  note: '',
-}
-
 const SEARCH_SNAPSHOT: CustomizeSnapshot = {
   ...SNAPSHOT,
   skills: [
@@ -132,7 +115,6 @@ interface MountOverrides {
   read?: ReturnType<typeof vi.fn<() => Promise<CustomizeSnapshot>>>
   connect?: ReturnType<typeof vi.fn<(choice: ConnectorConnectChoice) => Promise<string | undefined>>>
   installedApps?: ReturnType<typeof vi.fn<(refresh: boolean) => Promise<CustomizeInstalledApp[]>>>
-  chromeProfiles?: ReturnType<typeof vi.fn<(refresh: boolean) => Promise<ChromeProfilesListing>>>
 }
 
 function mount(over: MountOverrides = {}) {
@@ -140,7 +122,6 @@ function mount(over: MountOverrides = {}) {
   const read = over.read ?? vi.fn(async () => SNAPSHOT)
   const connect = over.connect ?? vi.fn(async (): Promise<string | undefined> => undefined)
   const installedApps = over.installedApps ?? vi.fn(async (): Promise<CustomizeInstalledApp[]> => [])
-  const chromeProfiles = over.chromeProfiles ?? vi.fn(async (): Promise<ChromeProfilesListing> => EMPTY_CHROME_PROFILES)
   const apps = createAppsController(installedApps)
   const face = {
     t,
@@ -150,9 +131,9 @@ function mount(over: MountOverrides = {}) {
     removeCustom: vi.fn(async () => {}),
     connect,
     disconnect: vi.fn(async () => {}),
-    addSite: vi.fn(async () => 'shop'),
+    addSite: vi.fn(async (_site: { url: string; title?: string; newAccount?: boolean }) => 'shop'),
     openSite: vi.fn(async (_id: string) => {}),
-    chromeProfiles,
+    setSite: vi.fn(async (_id: string, _change: { enabled?: boolean; title?: string; signedIn?: boolean }) => {}),
     setSiteProfile: vi.fn(async (_id: string, _profile: SiteProfileBinding) => {}),
     removeSite: vi.fn(async (_id: string) => {}),
     installedApps,
@@ -305,30 +286,6 @@ describe('CustomizeSection', () => {
     await act(async () => { lateRead.reject(new Error('after unmount')) })
   })
 
-  it('requires an explicit profile choice before opening a website sign-in with Enter', async () => {
-    const { face } = mount()
-    await open('Connectors')
-    const dedicated = await screen.findByRole('radio', { name: /Dedicated isolated profile/u })
-    expect((dedicated as HTMLInputElement).checked).toBe(false)
-    const box = screen.getByLabelText(en.siteUrl)
-    fireEvent.keyDown(box, { key: 'Enter' })
-    expect(face.addSite).not.toHaveBeenCalled()
-    type(en.siteUrl, 'shop.example.com')
-    const add = screen.getByRole('button', { name: en.siteAdd }) as HTMLButtonElement
-    expect(add.disabled).toBe(true)
-    fireEvent.keyDown(box, { key: 'Enter' })
-    expect(face.addSite).not.toHaveBeenCalled()
-    expect((await screen.findByRole('alert')).textContent).toContain(en.siteProfileRequired)
-    fireEvent.keyDown(box, { key: 'a' })
-    expect(face.addSite).not.toHaveBeenCalled()
-    fireEvent.click(dedicated)
-    expect(add.disabled).toBe(false)
-    fireEvent.keyDown(box, { key: 'Enter' })
-    await waitFor(() => {
-      expect(face.addSite).toHaveBeenCalledWith({ url: 'shop.example.com', profile: { kind: 'dedicated' } })
-    })
-  })
-
   it('says why a kept website session cannot be used', async () => {
     const noted = {
       id: 'shop', title: 'Shop', url: 'https://shop.example.com/', host: 'shop.example.com',
@@ -336,8 +293,8 @@ describe('CustomizeSection', () => {
     }
     mount({ read: vi.fn(async () => ({ ...SNAPSHOT, sites: [noted] })) })
     await open('Connectors')
-    await screen.findByRole('radio', { name: /Dedicated isolated profile/u })
-    expect(screen.getByText('needs Chrome, Edge or Chromium installed')).toBeTruthy()
+    expect(await screen.findByText('needs Chrome, Edge or Chromium installed')).toBeTruthy()
+    expect(screen.getByText(en.siteProblem)).toBeTruthy()
   })
 
   it('marks a built-in skill and offers nothing to install or remove for it', async () => {
@@ -348,159 +305,105 @@ describe('CustomizeSection', () => {
     expect(card.querySelector('button')).toBeNull()
   })
 
-  it('signs in to a website from a pasted link, and reopens or removes a kept session', async () => {
+  it('signs in to a website from its address alone, by button or Enter, and gives it the name that was typed', async () => {
     const { face } = mount()
-    fireEvent.click(await screen.findByRole('tab', { name: en.tabConnectors }))
-    expect(await screen.findByText(en.sitesTitle)).toBeTruthy()
-    await screen.findByRole('radio', { name: /Dedicated isolated profile/u })
-    const forum = screen.getByText('Forum').closest('li') as HTMLElement
-    expect(forum.textContent).toContain(en.siteReady)
-    expect(forum.textContent).toContain(en.sitePlaybook)
-    expect(forum.textContent).toContain('Tools: mcp-forum · Skill: site-forum')
-    const add = screen.getByRole('button', { name: en.siteAdd }) as HTMLButtonElement
+    await open(en.tabConnectors)
+    const box = screen.getByLabelText(en.siteUrl)
+    const add = screen.getByRole<HTMLButtonElement>('button', { name: en.siteAdd })
     expect(add.disabled).toBe(true)
-    fireEvent.change(screen.getByLabelText(en.siteUrl), { target: { value: ' shop.example.com ' } })
-    expect(add.disabled).toBe(true)
-    fireEvent.click(screen.getByRole('radio', { name: /Dedicated isolated profile/u }))
-    expect(add.disabled).toBe(false)
+    fireEvent.keyDown(box, { key: 'Enter' })
+    expect(face.addSite).not.toHaveBeenCalled()
+    type(en.siteUrl, ' shop.example.com ')
     fireEvent.click(add)
-    await waitFor(() => {
-      expect(face.addSite).toHaveBeenCalledWith({ url: 'shop.example.com', profile: { kind: 'dedicated' } })
-    })
+    await waitFor(() => { expect(face.addSite).toHaveBeenCalledWith({ url: 'shop.example.com' }) })
     expect((await screen.findByRole('status')).textContent).toContain('Sign in to shop.example.com in the browser window that opened')
-    fireEvent.click(screen.getByRole('button', { name: en.siteOpen }))
-    await waitFor(() => { expect(face.openSite).toHaveBeenCalledWith('forum') })
-    fireEvent.click(within(forum).getByRole('button', { name: en.siteRemove }))
+    await waitFor(() => { expect(screen.getByLabelText<HTMLInputElement>(en.siteUrl).value).toBe('') })
+    type(en.siteUrl, '192.168.1.1')
+    type(en.siteName, 'Router')
+    fireEvent.keyDown(box, { key: 'Enter' })
+    await waitFor(() => { expect(face.addSite).toHaveBeenLastCalledWith({ url: '192.168.1.1', title: 'Router' }) })
+  })
+
+  it('shows what is known about each sign-in and lets the person confirm it', async () => {
+    const site = at(SNAPSHOT.sites, 0)
+    const sites = [
+      { ...site, id: 'new', title: 'New' },
+      { ...site, id: 'in', title: 'In', signIn: { state: 'signed-in' as const, at: 1 } },
+      { ...site, id: 'gone', title: 'Gone', signIn: { state: 'needed' as const, at: 1 } },
+      { ...site, id: 'off', title: 'Off site', enabled: false },
+    ]
+    const { face } = mount({ read: vi.fn(async () => ({ ...SNAPSHOT, sites })) })
+    await open(en.tabConnectors)
+    const card = (title: string) => within(screen.getByText(title).closest('li') as HTMLElement)
+    expect(card('New').getByText(en.siteUnconfirmed)).toBeTruthy()
+    expect(card('In').getByText(en.siteSignedIn)).toBeTruthy()
+    expect(card('In').queryByRole('button', { name: en.siteConfirm })).toBeNull()
+    expect(card('Gone').getByText(en.siteSignInNeeded)).toBeTruthy()
+    expect(card('Off site').getByText(en.siteOff)).toBeTruthy()
+    expect(card('Off site').getByRole<HTMLButtonElement>('button', { name: en.siteOpen }).disabled).toBe(true)
+    fireEvent.click(card('New').getByRole('button', { name: en.siteConfirm }))
+    await waitFor(() => { expect(face.setSite).toHaveBeenCalledWith('new', { signedIn: true }) })
+    await waitFor(() => { expect(card('In').getByRole<HTMLButtonElement>('button', { name: en.siteOpenAgain }).disabled).toBe(false) })
+    fireEvent.click(card('In').getByRole('button', { name: en.siteOpenAgain }))
+    await waitFor(() => { expect(face.openSite).toHaveBeenCalledWith('in') })
+    fireEvent.click(card('In').getByRole('switch'))
+    await waitFor(() => { expect(face.setSite).toHaveBeenLastCalledWith('in', { enabled: false }) })
+  })
+
+  it('asks before it removes a website, and says what is deleted', async () => {
+    const { face } = mount()
+    await open(en.tabConnectors)
+    const forum = within(screen.getByText('Forum').closest('li') as HTMLElement)
+    fireEvent.click(forum.getByRole('button', { name: en.siteRemove }))
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(dialog.getByText(en.siteRemovePlaybook)).toBeTruthy()
+    expect(face.removeSite).not.toHaveBeenCalled()
+    fireEvent.click(dialog.getByRole('button', { name: en.cancel }))
+    await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull() })
+    expect(face.removeSite).not.toHaveBeenCalled()
+    fireEvent.click(forum.getByRole('button', { name: en.siteRemove }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: en.siteRemove }))
     await waitFor(() => { expect(face.removeSite).toHaveBeenCalledWith('forum') })
   })
 
-  it('shows Chrome profile cards, requires a selection, refreshes profiles and binds the chosen Chrome profile', async () => {
-    const chromeProfiles = vi.fn<(refresh: boolean) => Promise<ChromeProfilesListing>>(async () => CHROME_PROFILES)
-    const { face } = mount({ chromeProfiles })
-    await open('Connectors')
-    expect(await screen.findByText(en.siteProfileSourceChrome)).toBeTruthy()
-    expect(chromeProfiles).toHaveBeenNthCalledWith(1, false)
-    const group = screen.getByRole('radiogroup', { name: en.siteProfileChoose })
-    expect(within(group).getAllByRole('radio')).toHaveLength(3)
-    for (const radio of within(group).getAllByRole('radio')) expect((radio as HTMLInputElement).checked).toBe(false)
-    const work = screen.getByRole('radio', { name: /Work/u })
-    const workCard = work.closest('label') as HTMLElement
-    expect(workCard.textContent).toContain('W')
-    expect(workCard.textContent).toContain('work@example.com')
-    expect(workCard.textContent).toContain(en.siteProfileRunning)
-    const personal = screen.getByRole('radio', { name: /Personal/u })
-    expect((personal.closest('label') as HTMLElement).textContent).toContain(en.siteProfileNoEmail)
-
-    const add = screen.getByRole('button', { name: en.siteAdd }) as HTMLButtonElement
-    type(en.siteUrl, 'shop.example.com')
-    expect(add.disabled).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: en.siteProfileRefresh }))
-    await waitFor(() => { expect(chromeProfiles).toHaveBeenLastCalledWith(true) })
-    await screen.findByRole('radio', { name: /Work/u })
-    expect(add.disabled).toBe(true)
-    fireEvent.click(screen.getByRole('radio', { name: /Work/u }))
-    expect(screen.getByText(en.siteProfileRunningHint)).toBeTruthy()
-    expect(add.disabled).toBe(false)
-    fireEvent.click(add)
+  it('renames a website and adds a second account of it under a name of its own', async () => {
+    const { face } = mount()
+    await open(en.tabConnectors)
+    const forum = within(screen.getByText('Forum').closest('li') as HTMLElement)
+    fireEvent.click(forum.getByRole('button', { name: en.siteRename }))
+    let dialog = within(await screen.findByRole('dialog'))
+    fireEvent.change(dialog.getByLabelText(en.siteName), { target: { value: 'My forum' } })
+    fireEvent.click(dialog.getByRole('button', { name: en.siteRename }))
+    await waitFor(() => { expect(face.setSite).toHaveBeenCalledWith('forum', { title: 'My forum' }) })
+    await waitFor(() => { expect(forum.getByRole<HTMLButtonElement>('button', { name: en.siteAccount }).disabled).toBe(false) })
+    fireEvent.click(forum.getByRole('button', { name: en.siteAccount }))
+    dialog = within(await screen.findByRole('dialog'))
+    expect(dialog.getByRole<HTMLButtonElement>('button', { name: en.siteAdd }).disabled).toBe(true)
+    fireEvent.change(dialog.getByLabelText(en.siteName), { target: { value: 'Work' } })
+    fireEvent.keyDown(dialog.getByLabelText(en.siteName), { key: 'Enter' })
     await waitFor(() => {
-      expect(face.addSite).toHaveBeenCalledWith({
-        url: 'shop.example.com',
-        profile: { kind: 'chrome', directory: 'Default', name: 'Work', email: 'work@example.com' },
-      })
+      expect(face.addSite).toHaveBeenCalledWith({ url: 'https://forum.example.com/login', title: 'Work', newAccount: true })
     })
   })
 
-  it('shows profile loading and error states in place, keeps the dedicated choice available, and retries', async () => {
-    const pending = deferred<ChromeProfilesListing>()
-    const chromeProfiles = vi.fn<(refresh: boolean) => Promise<ChromeProfilesListing>>()
-      .mockImplementationOnce(() => pending.promise)
-      .mockResolvedValueOnce(CHROME_PROFILES)
-    mount({ chromeProfiles })
-    await open('Connectors')
-    expect(await screen.findByText(en.siteProfileLoading)).toBeTruthy()
-    expect(screen.queryByRole('radiogroup')).toBeNull()
-    await act(async () => { pending.reject(new Error('Local State could not be read')) })
-    const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toContain('Local State could not be read')
-    expect(screen.getByRole('radio', { name: /Dedicated isolated profile/u })).toBeTruthy()
-    expect(screen.queryByRole('radio', { name: /Work/u })).toBeNull()
-    fireEvent.click(within(alert).getByRole('button', { name: en.retry }))
-    expect(await screen.findByRole('radio', { name: /Work/u })).toBeTruthy()
-    expect(chromeProfiles).toHaveBeenLastCalledWith(true)
-    expect(screen.queryByRole('alert')).toBeNull()
+  it('offers a website that is bound to the person\'s own Chrome profile a profile that works', async () => {
+    const bound = { ...at(SNAPSHOT.sites, 0), profile: { kind: 'chrome' as const, directory: 'Default', name: 'Work' } }
+    const { face } = mount({ read: vi.fn(async () => ({ ...SNAPSHOT, sites: [bound] })) })
+    await open(en.tabConnectors)
+    expect(screen.queryByRole('button', { name: en.siteConfirm })).toBeNull()
+    press(en.siteOwnProfile)
+    await waitFor(() => { expect(face.setSiteProfile).toHaveBeenCalledWith('forum', { kind: 'dedicated' }) })
+    await waitFor(() => { expect(face.openSite).toHaveBeenCalledWith('forum') })
   })
 
-  it('shows an empty Chrome profile list with the host note and still offers the dedicated profile', async () => {
-    const chromeProfiles = vi.fn<(refresh: boolean) => Promise<ChromeProfilesListing>>(async () => EMPTY_CHROME_PROFILES)
-    mount({ chromeProfiles })
-    await open('Connectors')
-    expect(await screen.findByText(EMPTY_CHROME_PROFILES.note)).toBeTruthy()
-    expect(screen.getByText(en.siteProfileEmpty)).toBeTruthy()
-    expect(screen.getByRole('radio', { name: /Dedicated isolated profile/u })).toBeTruthy()
-    expect(screen.queryByRole('radio', { name: /Work/u })).toBeNull()
-  })
-
-  it('shows each site profile binding, changes it, and keeps the error visible when a change fails', async () => {
-    const boundSite = {
-      id: 'forum', title: 'Forum', url: 'https://forum.example.com/login', host: 'forum.example.com',
-      enabled: true, note: '', playbook: true,
-      profile: { kind: 'chrome' as const, directory: 'Default', name: 'Work', email: 'work@example.com' },
-    }
-    const dedicatedSite = {
-      id: 'shop', title: 'Shop', url: 'https://shop.example.com/', host: 'shop.example.com',
-      enabled: true, note: '', playbook: false, profile: { kind: 'dedicated' as const },
-    }
-    let snapshot: CustomizeSnapshot = { ...SNAPSHOT, sites: [boundSite, dedicatedSite] }
-    const read = vi.fn(async () => snapshot)
-    const { face } = mount({ read, chromeProfiles: vi.fn(async () => CHROME_PROFILES) })
-    await open('Connectors')
-    await screen.findByRole('radio', { name: /Work/u })
-    const forum = screen.getByText('Forum').closest('li') as HTMLElement
-    const shop = screen.getByText('Shop').closest('li') as HTMLElement
-    expect(forum.textContent).toContain('Profile: Work (work@example.com)')
-    expect(shop.textContent).toContain(`Profile: ${en.siteProfileDedicated}`)
-    const select = within(forum).getByRole('combobox', { name: en.siteProfileForSite.replace('{name}', 'Forum') }) as HTMLSelectElement
-    expect(select.value).toBe('chrome:Default')
-    expect(within(select).getAllByRole<HTMLOptionElement>('option').map(option => option.value)).toEqual([
-      'dedicated', 'chrome:Default', 'chrome:Profile 1',
-    ])
-
-    face.setSiteProfile.mockImplementationOnce(async (id, profile) => {
-      snapshot = {
-        ...snapshot,
-        sites: snapshot.sites.map(site => site.id === id ? { ...site, profile } : site),
-      }
-    })
-    fireEvent.change(select, { target: { value: 'chrome:Profile 1' } })
-    await waitFor(() => {
-      expect(face.setSiteProfile).toHaveBeenCalledWith('forum', { kind: 'chrome', directory: 'Profile 1', name: 'Personal' })
-    })
-    await waitFor(() => { expect(forum.textContent).toContain('Profile: Personal') })
-    expect(select.value).toBe('chrome:Profile 1')
-
-    face.setSiteProfile.mockRejectedValueOnce(new Error('The profile could not be changed.'))
-    fireEvent.change(select, { target: { value: 'dedicated' } })
-    expect((await screen.findByRole('alert')).textContent).toContain('The profile could not be changed.')
-    expect(select.value).toBe('chrome:Profile 1')
-  })
-
-  it('clears a selected Chrome profile when a refresh no longer lists it', async () => {
-    const chromeProfiles = vi.fn<(refresh: boolean) => Promise<ChromeProfilesListing>>()
-      .mockResolvedValueOnce(CHROME_PROFILES)
-      .mockResolvedValueOnce({
-        ...CHROME_PROFILES,
-        profiles: [CHROME_PROFILES.profiles[1]!],
-      })
-    mount({ chromeProfiles })
-    await open('Connectors')
-    const work = await screen.findByRole('radio', { name: /Work/u })
-    fireEvent.click(work)
-    type(en.siteUrl, 'shop.example.com')
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.siteAdd }).disabled).toBe(false)
-    fireEvent.click(screen.getByRole('button', { name: en.siteProfileRefresh }))
-    expect((await screen.findByRole('alert')).textContent).toContain(en.siteProfileRemoved)
-    expect(screen.queryByRole('radio', { name: /Work/u })).toBeNull()
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.siteAdd }).disabled).toBe(true)
+  it('finds a website with the page search', async () => {
+    mount()
+    await open(en.tabConnectors)
+    type(en.search, 'forum.exam')
+    await waitFor(() => { expect(screen.queryByText('Tracker')).toBeNull() })
+    expect(screen.getByText('Forum')).toBeTruthy()
+    type(en.search, 'tracker')
+    await waitFor(() => { expect(screen.queryByText('Forum')).toBeNull() })
   })
 
   it('shows a loading skeleton, then the skills with what each one allows', async () => {
@@ -594,7 +497,7 @@ describe('CustomizeSection', () => {
     fireEvent.click(screen.getByRole('tab', { name: en.tabConnectors }))
 
     // A connector that needs no browser step opens nothing and leaves no notice.
-    press('Sign in')
+    fireEvent.click(within(screen.getByText('Wiki').closest('li') as HTMLElement).getByRole('button', { name: 'Sign in' }))
     await settled(3, face.read)
     expect(connect).toHaveBeenLastCalledWith({ id: 'wiki', url: 'https://wiki.example.com/mcp', title: 'Wiki' })
     expect(screen.queryByRole('status')).toBeNull()
@@ -717,7 +620,6 @@ describe('CustomizeSection', () => {
     const { face } = mount()
     face.addSite.mockRejectedValueOnce(new Error('The address was refused.'))
     await open('Connectors')
-    fireEvent.click(await screen.findByRole('radio', { name: /Dedicated isolated profile/u }))
     type(en.siteUrl, 'shop.example.com')
     press(en.siteAdd)
     const alert = await screen.findByRole('alert')
