@@ -6,7 +6,7 @@
  */
 
 import { Context } from '@hackdevcode/cordis'
-import type { OAuthClientProvider } from '@modelcontextprotocol/client'
+import type { AuthProvider, OAuthClientProvider } from '@modelcontextprotocol/client'
 import z from '@hackdevcode/schemastery'
 import { scopeOf } from '@hackdevcode/dsh-scope'
 import { resolveReconnectPolicy, startConnection } from './connection.ts'
@@ -42,9 +42,10 @@ export interface McpAuth {
   /**
    * The stored sign-in for one server.
    * @param serverName - the connection's `serverName`.
-   * @returns the provider the transport authenticates with, or `undefined` when the server has no sign-in.
+   * @returns the provider the transport authenticates with, or `undefined` when the server has no sign-in. An
+   *   `AuthProvider` refreshes in its own way; with an `OAuthClientProvider` the SDK runs one refresh per refused request.
    */
-  provider(serverName: string): OAuthClientProvider | undefined
+  provider(serverName: string): AuthProvider | OAuthClientProvider | undefined
 }
 
 declare module '@hackdevcode/cordis' {

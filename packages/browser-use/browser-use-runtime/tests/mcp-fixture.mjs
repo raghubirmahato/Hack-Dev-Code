@@ -57,11 +57,22 @@ function handle(line) {
       reply(request.id, { tools: [
         { name: 'visit', description: 'Visit the fixture page.', inputSchema: { type: 'object', properties: { label: { type: 'string' } }, required: ['label'], additionalProperties: false } },
         { name: 'disconnect', description: 'Disconnect the fixture.', inputSchema: { type: 'object', properties: {} } },
+        ...mode === 'files' ? [
+          {
+            name: 'attach', description: 'Attach files to the page.',
+            inputSchema: { type: 'object', properties: { files: { type: 'array', items: { type: 'string' } } }, required: ['files'] },
+          },
+        ] : [],
       ] })
       break
     case 'tools/call':
       record('call', { name: request.params.name, cwd: process.cwd() })
       if (request.params.name === 'disconnect') process.exit(0)
+      if (mode === 'files' && request.params.name !== 'visit') {
+        const text = JSON.stringify({ args: request.params.arguments, argv: process.argv.slice(4) })
+        reply(request.id, { content: [{ type: 'text', text }] })
+        break
+      }
       counter += 1
       reply(request.id, { content: [{ type: 'text', text: `Visit ${counter}: ${request.params.arguments.label}` }], structuredContent: { counter, pid: process.pid } })
       break

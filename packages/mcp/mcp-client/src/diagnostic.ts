@@ -179,6 +179,15 @@ export function eventStreamRefused(error: unknown): boolean {
   return error instanceof SdkHttpError && error.code === SdkErrorCode.ClientHttpFailedToOpenStream
 }
 
+/**
+ * Whether the server did not answer a request within its limit.
+ * @param error - SDK error of one request.
+ * @returns true for a request timeout; the SDK reports a cancelled request the same way.
+ */
+export function requestTimedOut(error: unknown): boolean {
+  return SdkError.isInstance(error) && error.code === SdkErrorCode.RequestTimeout
+}
+
 /** Placeholder written in place of a known secret value. */
 const REDACTED = '[redacted]'
 

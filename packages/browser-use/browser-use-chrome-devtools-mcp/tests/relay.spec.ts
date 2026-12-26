@@ -724,4 +724,115 @@ describe('Chrome relay in the person\'s own profile', () => {
     await first.close()
     await second.close()
   })
+
+  /** A Chrome that answers `Target.createTarget` only when the test says so, and two clients on one relay to it. */
+  async function twoClients() {
+    const server = new WebSocketServer({ host: '127.0.0.1', port: 0 })
+    await new Promise<void>((resolve) => { server.once('listening', resolve) })
+    cleanups.push(() => new Promise<void>((resolve) => { server.close(() => { resolve() }) }))
+    const received: Array<{ id: number; method: string; params?: Record<string, unknown> }> = []
+    let chrome: WebSocket | undefined
+    server.on('connection', (connection) => {
+      chrome = connection
+      connection.on('message', (data: RawData) => {
+        const message = JSON.parse(textOf(data)) as { id: number; method: string; params?: Record<string, unknown> }
+        received.push(message)
+        if (message.method === 'Target.createTarget') return
+        const result = message.method === 'Target.createBrowserContext' ? { browserContextId: 'PRIVATE' } : {}
+        connection.send(JSON.stringify({ id: message.id, result }))
+      })
+    })
+    const port = (server.address() as { port: number }).port
+    const relay = new CdpRelay(async () => `ws://127.0.0.1:${String(port)}/devtools/browser/fake`, undefined, { isolateContexts: false })
+    const url = await relay.start()
+    cleanups.push(() => relay.close())
+    const first = await client(url)
+    const second = await client(url)
+    const creations = () => received.filter(message => message.method === 'Target.createTarget')
+    const attachedTo = (inbox: Array<Record<string, unknown>>) => inbox.filter(message => message['method'] === 'Target.attachedToTarget')
+      .map(message => (message['params'] as { sessionId: string }).sessionId)
+    return {
+      first, second, received, creations, attachedTo,
+      detached: () => received.filter(message => message.method === 'Target.detachFromTarget')
+        .map(message => message.params?.['sessionId']),
+      create: async (from: typeof first, id: number, params: Record<string, unknown> = {}) => {
+        const before = creations().length
+        from.send({ id, method: 'Target.createTarget', params: { url: 'about:blank', ...params } })
+        await from.until(() => creations().length === before + 1)
+      },
+      attach: (sessionId: string, targetId: string, info: Record<string, unknown> = {}) => {
+        chrome?.send(JSON.stringify({ method: 'Target.attachedToTarget', params: {
+          sessionId, waitingForDebugger: true,
+          targetInfo: { targetId, type: 'tab', url: 'about:blank', browserContextId: 'DEFAULT', ...info },
+        } }))
+      },
+      answer: (index: number, targetId: string) => {
+        chrome?.send(JSON.stringify({ id: creations()[index]?.id, result: { targetId } }))
+      },
+    }
+  }
+
+  it.each(['first', 'second'] as const)('hands a new tab to the %s of two clients when that one asked for it', async (asking) => {
+    const { create, attach, answer, attachedTo, detached, ...clients } = await twoClients()
+    const asker = clients[asking]
+    const other = clients[asking === 'first' ? 'second' : 'first']
+    await create(asker, 1)
+    attach('S1', 'TAB-1')
+    answer(0, 'PAGE-1')
+    await asker.until(() => asker.inbox.length === 2)
+    expect(attachedTo(asker.inbox)).toEqual(['S1'])
+    expect(asker.inbox[1]).toEqual({ id: 1, result: { targetId: 'PAGE-1' } })
+    // A popup of that page belongs to the same client.
+    attach('S2', 'TAB-2', { openerId: 'PAGE-1', url: 'https://popup.example' })
+    await asker.until(() => attachedTo(asker.inbox).length === 2)
+    expect(other.inbox).toEqual([])
+    expect(detached()).toEqual([])
+  })
+
+  it('gives two clients that open tabs together each their own, and leaves the person\'s own tab alone', async () => {
+    const { first, second, create, attach, answer, attachedTo, detached } = await twoClients()
+    await create(first, 1)
+    await create(second, 1)
+    // The person opens a page at the same moment.
+    attach('S-OWN', 'TAB-OWN', { url: 'https://person.example' })
+    attach('S1', 'TAB-1')
+    // Chrome may also answer before it reports the tab.
+    answer(0, 'PAGE-1')
+    answer(1, 'PAGE-2')
+    attach('S2', 'TAB-2')
+    await second.until(() => second.inbox.length === 2)
+    await first.until(() => first.inbox.length === 2)
+    expect(attachedTo(first.inbox)).toEqual(['S1'])
+    expect(attachedTo(second.inbox)).toEqual(['S2'])
+    expect(detached()).toEqual(['S-OWN'])
+    // Every request has its tab now, so the next blank tab is the person's.
+    attach('S3', 'TAB-3')
+    await first.until(() => detached().includes('S3'))
+    expect(attachedTo(first.inbox)).toEqual(['S1'])
+    expect(attachedTo(second.inbox)).toEqual(['S2'])
+  })
+
+  it('does not take a service worker for a requested tab', async () => {
+    const { first, second, create, attach, attachedTo, detached } = await twoClients()
+    await create(second, 1)
+    attach('S-WORKER', 'WORKER', { type: 'service_worker', url: '' })
+    attach('S1', 'TAB-1', { url: '' })
+    await second.until(() => attachedTo(second.inbox).length === 1)
+    expect(attachedTo(second.inbox)).toEqual(['S1'])
+    expect(first.inbox).toEqual([])
+    await second.until(() => detached().includes('S-WORKER'))
+  })
+
+  it('does not keep the person\'s blank tab for a request in a private context', async () => {
+    const { first, second, create, attach, attachedTo, detached } = await twoClients()
+    first.send({ id: 1, method: 'Target.createBrowserContext', params: {} })
+    await first.until(() => first.inbox.length === 1)
+    await create(first, 2, { browserContextId: 'PRIVATE' })
+    attach('S1', 'TAB-1', { browserContextId: 'PRIVATE' })
+    attach('S-OWN', 'TAB-OWN')
+    await first.until(() => detached().includes('S-OWN'))
+    await first.until(() => attachedTo(first.inbox).length === 1)
+    expect(attachedTo(first.inbox)).toEqual(['S1'])
+    expect(second.inbox).toEqual([])
+  })
 })

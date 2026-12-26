@@ -13,6 +13,8 @@ import { join } from 'node:path'
 import SkillRegistry from '@hackdevcode/dsh-skill'
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import { ToolCallId } from '@hackdevcode/dsh-llm'
+import { OAuthError, OAuthErrorCode } from '@modelcontextprotocol/client'
+import type { AuthProvider } from '@modelcontextprotocol/client'
 import * as Directory from '../src/index.ts'
 import { ConnectorAuth, OAUTH_ATTEMPT_TTL_MS } from '../src/oauth.ts'
 import type {
@@ -504,6 +506,27 @@ describe('the mcpDirectory service', () => {
     expect((await control.connectors()).find(row => row.id === 'acme')).toMatchObject({
       id: 'acme', title: 'Acme', custom: true, added: true, url: 'https://acme.example.test/mcp', signedIn: false,
     })
+  })
+
+  it('shows a connector whose sign-in the service ended as signed out', async () => {
+    const authRunner: AuthRunner = () => Promise.reject(new OAuthError(OAuthErrorCode.InvalidGrant, 'expired'))
+    const { ctx, control, records, changes } = await mount({
+      connectors: { mine: { enabled: false, title: 'Mine', url: 'https://example.test/mcp' } }, authRunner,
+    })
+    records.set('mcp-directory/mine', { kind: 'grant', payload: {
+      redirectUrl: 'http://127.0.0.1:3080/mcp/oauth/callback', client: { client_id: 'client-1' },
+      tokens: { access_token: 'old', refresh_token: 'refresh-1', token_type: 'Bearer' },
+    } })
+    expect((await control.connectors()).at(-1)).toMatchObject({ id: 'mine', signedIn: true })
+    const connection = ctx.get('mcpAuth')?.provider('mine') as Required<AuthProvider>
+    expect(await connection.token()).toBe('old')
+    const before = changes()
+    await expect(connection.onUnauthorized({
+      response: new Response('', { status: 401 }), serverUrl: new URL('https://example.test/mcp'),
+      fetchFn: () => Promise.reject(new Error('unused')),
+    })).rejects.toThrow('expired')
+    expect((await control.connectors()).at(-1)).toMatchObject({ id: 'mine', added: true, signedIn: false })
+    await vi.waitFor(() => { expect(changes()).toBeGreaterThan(before) })
   })
 
   it('leaves no connector row or OAuth grant behind when a sign-in cannot start or settings fail', async () => {

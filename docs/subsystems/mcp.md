@@ -152,9 +152,10 @@ The optional `mcpAuth` service: whoever keeps OAuth sign-ins for remote MCP serv
 /**
  * The stored sign-in for one server.
  * @param serverName - the connection's `serverName`.
- * @returns the provider the transport authenticates with, or `undefined` when the server has no sign-in.
+ * @returns the provider the transport authenticates with, or `undefined` when the server has no sign-in. An
+ *   `AuthProvider` refreshes in its own way; with an `OAuthClientProvider` the SDK runs one refresh per refused request.
  */
-provider(serverName: string): OAuthClientProvider | undefined
+provider(serverName: string): AuthProvider | OAuthClientProvider | undefined
 ```
 
 Source: [`packages/mcp/mcp-client/src/index.ts`](../../packages/mcp/mcp-client/src/index.ts)

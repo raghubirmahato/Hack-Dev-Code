@@ -3809,10 +3809,10 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'The optional `mcpAuth` service: whoever keeps OAuth sign-ins for remote MCP servers publishes it, and a Streamable HTTP connection asks it for the server\'s sign-in before it connects.',
     methods: [
       {
-        signature: 'provider(serverName: string): OAuthClientProvider | undefined',
+        signature: 'provider(serverName: string): AuthProvider | OAuthClientProvider | undefined',
         description: 'The stored sign-in for one server.',
         parameters: [{ name: 'serverName', description: 'the connection\'s `serverName`.' }],
-        returns: 'the provider the transport authenticates with, or `undefined` when the server has no sign-in.',
+        returns: 'the provider the transport authenticates with, or `undefined` when the server has no sign-in. An `AuthProvider` refreshes in its own way; with an `OAuthClientProvider` the SDK runs one refresh per refused request.',
       },
     ],
   },
@@ -5212,6 +5212,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Update or delete one task and record the acting Agent\'s Session as involved; the Remote form omits that Session.\n\nAn update applies every patch field in one write and recomputes the next occurrence when the rule changes or the task resumes. A supplied `expectedUpdatedAt` that differs from the stored value returns `schedule_conflict`.',
         parameters: [{ name: 'request', description: 'Task identity and one update or delete operation.' }, { name: 'actorSessionId', description: 'Session of the acting Agent, or undefined for a human caller.' }, { name: 'signal', description: 'Cancellation checked before the durable write begins, including after FIFO waits.' }],
         returns: 'The updated task, the deletion outcome, or a non-mutating miss or conflict.',
+      },
+      {
+        signature: 'async retargetSession( from: SessionId, to: SessionId, undone: readonly { readonly startedAt: number; readonly endedAt?: number }[], ): Promise<number>',
+        description: 'Move the tasks that deliver to one Session to the Session an undo continues in, so archiving the first does not delete them. Active and paused tasks move with their timing, failure, and delivery history; tasks created while an undone turn ran stay. Each task is its own write: a rejection can leave earlier ones moved and the rest in place. Involved Sessions receive no notice.',
+        parameters: [{ name: 'from', description: 'Session being replaced.' }, { name: 'to', description: 'existing Session that continues it.' }, { name: 'undone', description: 'When each undone turn ran, in epoch milliseconds; a turn that still runs has no end.' }],
+        returns: 'the number of moved tasks.',
       },
     ],
   },

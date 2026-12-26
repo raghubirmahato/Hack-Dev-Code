@@ -10,11 +10,15 @@ import type { McpConnectionStatusHandle } from '@hackdevcode/dsh-mcp-client'
 import { createScope } from '@hackdevcode/dsh-scope'
 import type { Scope } from '@hackdevcode/dsh-scope'
 import { BrowserSessionError, SessionResources } from './index.ts'
+import { SessionFiles } from './session-files.ts'
+import type { BrowserFileArguments } from './session-files.ts'
 import type {} from '@hackdevcode/dsh-browser-use'
 import { ToolContextUnavailableError, ToolRegistryUnavailableError } from '@hackdevcode/dsh-tools'
 import type { ToolDefinition } from '@hackdevcode/dsh-tools'
 import type {} from '@hackdevcode/dsh-system-prompt'
 import type {} from '@hackdevcode/dsh-working-directory'
+
+export type { BrowserFileArguments } from './session-files.ts'
 
 /** Browser launch settings shared by the MCP integrations. */
 export interface BrowserMcpLaunchConfig {
@@ -103,6 +107,11 @@ export interface SessionMcpOptions {
   toolCallTimeoutMs?: number
   /** On-demand tool group the browser tools belong to; omission keeps them always available. */
   toolGroup?: { name: string; description: string; hint?: string }
+  /**
+   * How the server names local files. The server is then started with access to the Session's folder, uploads of other
+   * files the agent may read are copied for it, and files it writes follow the Session's sandbox mode.
+   */
+  files?: BrowserFileArguments
 }
 
 interface ClientState {
@@ -111,12 +120,15 @@ interface ClientState {
   mask?: Scope
   /** The Agent's own MCP client, which records the browser tools it registered; absent unless ready. */
   client?: McpConnectionStatusHandle
+  /** The files this Agent's browser calls may name; absent unless ready and the provider describes its file arguments. */
+  files?: SessionFiles
 }
 
 /** One Agent's browser scope and the MCP client mounted in it. */
 interface SessionClient {
   readonly scope: Scope
   readonly client: McpConnectionStatusHandle
+  readonly files?: SessionFiles
 }
 
 /**
@@ -201,25 +213,32 @@ export function mountSessionMcp(ctx: Context, options: SessionMcpOptions): void 
           // A host per Agent mounts the client in the Agent's scope and reports the tools that client registered.
           const host = new McpClient.McpClientHost(scope.ctx.isolate('mcpClientHost'))
           const args = options.resolveArgs === undefined ? options.args : await options.resolveArgs()
+          const folder = await workingDirectory.ensure(agent, signal)
           signal.throwIfAborted()
           const client = await host.mount(McpClient.Config({
             transport: 'stdio',
             serverName: options.name,
             command: options.command,
-            args,
+            args: options.files === undefined ? args : [...args, options.files.folderOption, folder],
             ...options.env === undefined ? {} : { env: options.env },
-            cwd: await workingDirectory.ensure(agent, signal),
+            cwd: folder,
             ...options.toolCallTimeoutMs === undefined ? {} : { toolCallTimeoutMs: options.toolCallTimeoutMs },
             ...options.toolGroup === undefined ? {} : { toolGroup: options.toolGroup },
             failOnStartupError: true,
             reconnect: { enabled: false },
           })).ready
           signal.throwIfAborted()
+          const files = options.files === undefined ? undefined : new SessionFiles(ctx, options.name, folder, options.files)
           return {
-            value: { scope, client },
-            close() {
+            value: { scope, client, ...files === undefined ? {} : { files } },
+            async close() {
               clients.delete(agent)
-              return scope.dispose()
+              // The copies go last: until the browser closes, a page may still read them.
+              try {
+                await scope.dispose()
+              } finally {
+                await files?.close()
+              }
             },
           }
         } catch (error) {
@@ -248,7 +267,9 @@ export function mountSessionMcp(ctx: Context, options: SessionMcpOptions): void 
       return
     }
     try {
-      state.client = (await resources.get(agent, signal)).client
+      const session = await resources.get(agent, signal)
+      state.client = session.client
+      if (session.files !== undefined) state.files = session.files
     } catch (error) {
       // A canceled creation or an unloading provider still rolls the creation back.
       if (stopping || signal?.aborted === true) throw error
@@ -261,6 +282,14 @@ export function mountSessionMcp(ctx: Context, options: SessionMcpOptions): void 
     clients.set(agent, state)
   }, { prepend: true })
   ctx.on('tools/change', refreshBlockedMasks)
+  // Outermost, so that every other policy judges the files the model named and not their copies.
+  if (options.files !== undefined) ctx.on('tools/pre-execute', async (exec, next) => {
+    const decision = await next()
+    if ((decision.kind !== 'allow' && decision.kind !== 'ask') || !exec.name.startsWith(toolPrefix)) return decision
+    const files = exec.agent === undefined ? undefined : clients.get(exec.agent)?.files
+    const updatedArguments = await files?.admit(exec.name.slice(toolPrefix.length), decision.updatedArguments ?? exec.arguments, exec)
+    return updatedArguments === undefined ? decision : { ...decision, updatedArguments }
+  }, { prepend: true })
   ctx.on('tools/execute', async (exec, next) => {
     const ownResource = resourceTools.has(exec.name)
       && typeof exec.arguments === 'object' && exec.arguments !== null

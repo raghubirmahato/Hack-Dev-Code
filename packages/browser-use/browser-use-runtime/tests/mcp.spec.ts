@@ -1,12 +1,12 @@
 import { executeDefinitionFixture, executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
 import * as PtcToolRegistry from '@hackdevcode/dsh-tool-registry-ptc'
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import Loader from '@hackdevcode/cordis-plugin-loader'
 import Include from '@hackdevcode/cordis-plugin-include'
@@ -31,7 +31,7 @@ import LocalFileSystem from '@hackdevcode/dsh-fs-local'
 import Projections from '@hackdevcode/dsh-session-projection'
 import WorkingDirectory from '@hackdevcode/dsh-working-directory'
 import { bindScopeParent } from '@hackdevcode/dsh-scope'
-import { BrowserMcpConfig, mountSessionMcp, validateBrowserMcpConfig } from '../src/mcp.ts'
+import { BrowserMcpConfig, mountSessionMcp, validateBrowserMcpConfig, type SessionMcpOptions } from '../src/mcp.ts'
 
 const fixture = fileURLToPath(new URL('./mcp-fixture.mjs', import.meta.url))
 const roots: string[] = []
@@ -87,7 +87,7 @@ class PresentationRuntime extends PtcRuntime {
 
 async function load(
   exclusive = false, mode?: string, toolCallTimeoutMs?: number, toolOrder?: string[], rootRegistry: 'native' | 'ptc' = 'native',
-  argsFor?: (root: string) => (() => Promise<string[]> | string[]),
+  argsFor?: (root: string) => (() => Promise<string[]> | string[]), files?: SessionMcpOptions['files'],
 ) {
   const root = await mkdtemp(join(tmpdir(), 'dsh-browser-mcp-'))
   roots.push(root)
@@ -104,6 +104,7 @@ async function load(
         args: argsFor === undefined ? [fixture, root, ...mode === undefined ? [] : [mode]] : [],
         ...argsFor === undefined ? {} : { resolveArgs: argsFor(root) },
         ...toolCallTimeoutMs === undefined ? {} : { toolCallTimeoutMs, env: {} },
+        ...files === undefined ? {} : { files },
       })
     } }],
   ])
@@ -769,5 +770,50 @@ describe('Session MCP Loader composition', () => {
     await warm(ctx, second.agent)
     expect(calls).toBe(2)
     expect((await execute(ctx, second.agent)).isError).toBe(false)
+  })
+
+  it('starts the server with the Session folder, uploads a copy of an outside file, and deletes it with the Session', async () => {
+    const { ctx, root } = await load(false, 'files', undefined, undefined, 'native', undefined, {
+      folderOption: '--workspace', upload: { tool: 'attach', argument: 'files' }, writes: ['filePath'],
+    })
+    const temp = join(root, 'temp')
+    const work = join(root, 'work')
+    for (const folder of [temp, work, join(root, 'documents')]) await mkdir(folder)
+    // os.tmpdir() reads these on every call, so the fixture's own folders lie outside the temp folder.
+    for (const name of ['TEMP', 'TMP', 'TMPDIR']) vi.stubEnv(name, temp)
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    const outside = join(root, 'documents', 'cv.pdf')
+    const inside = join(work, 'photo.png')
+    await writeFile(outside, 'my cv')
+    await writeFile(inside, 'photo')
+    ctx.tools.register({
+      name: 'read', description: 'Read a file.', parameters: { type: 'object' },
+      output: { schema: { type: 'boolean' }, render: () => [] }, execute: async () => true,
+    })
+    const seen: unknown[] = []
+    ctx.on('tools/pre-execute', (exec, next) => {
+      seen.push(exec.arguments)
+      return next()
+    })
+    const owner = await ctx.agents.create({ sessionId: brandString<SessionId>('files'), meta: { cwd: work } })
+    const attached = await executeToolFixture(ctx, {
+      agent: owner.agent, name: 'mcp__browser-fixture__attach', arguments: { files: [outside, inside] },
+      callId: brandString<ToolCallId>('attach'), signal: new AbortController().signal,
+    })
+    expect(attached.isError).toBe(false)
+    const text = attached.content[0]
+    const answer = JSON.parse(text?.type === 'text' ? text.text : '') as { args: { files: string[] }; argv: string[] }
+    expect(answer.argv).toEqual(['--workspace', work])
+    const [copy, kept] = answer.args.files
+    expect(kept).toBe(inside)
+    expect(copy).not.toBe(outside)
+    expect(copy!.startsWith(temp)).toBe(true)
+    expect(basename(copy!)).toBe('cv.pdf')
+    expect(await readFile(copy!, 'utf8')).toBe('my cv')
+    // Other policies judged the file the model named.
+    expect(seen).toEqual([{ files: [outside, inside] }])
+    await owner.dispose()
+    expect(await readdir(temp)).toEqual([])
+    expect(await readFile(outside, 'utf8')).toBe('my cv')
   })
 })

@@ -18,7 +18,7 @@ import type { ToolDefinition, ToolExecution, ToolExecutionResult } from '@hackde
 import { assertSupportedJsonSchema } from '@hackdevcode/dsh-tools'
 import type { JsonSchemaNode } from '@hackdevcode/dsh-tools'
 import type { JsonValue } from '@hackdevcode/dsh-util-values'
-import { describeError, McpLocalError, mcpRequestError, McpToolError } from './diagnostic.ts'
+import { describeError, McpLocalError, mcpRequestError, McpToolError, requestTimedOut } from './diagnostic.ts'
 import type { McpToolRegistrar } from './status.ts'
 import type { McpToolLoader } from './tool-loading.ts'
 
@@ -43,6 +43,19 @@ export interface ToolBridgeOptions {
   registrar: McpToolRegistrar
   /** Supervised connection: lets a call the server refused for its session be sent once more after the reconnect. */
   recovery?: McpCallRecovery
+  /**
+   * Observe one request being sent to the server.
+   * @returns what follows that request to its end.
+   */
+  watch?: () => McpCallWatch
+}
+
+/** Follows one tool call request, so that a server that answers nothing can be found out. */
+export interface McpCallWatch {
+  /** The request reached its timeout without an answer. */
+  timedOut(): void
+  /** The request settled, whatever its outcome. */
+  ended(): void
 }
 
 /**
@@ -246,6 +259,7 @@ export async function syncTools(
         throw invalidResult(`its output schema cannot be compiled: ${outputCheck.compileError}`)
       }
       let result: Awaited<ReturnType<Client['callTool']>>
+      const watch = opts.watch?.()
       try {
         result = await client.callTool(
           { name: tool.name, arguments: args },
@@ -257,7 +271,10 @@ export async function syncTools(
         // and generation closure are reported as their own reasons instead.
         execution.signal.throwIfAborted()
         opts.signal.throwIfAborted()
+        if (requestTimedOut(error)) watch?.timedOut()
         throw opts.recovery?.refusal(error) ?? mcpRequestError(error, `tool "${tool.name}"`, opts.redact)
+      } finally {
+        watch?.ended()
       }
       if (result.isError !== true) {
         const failure = outputCheck === undefined ? undefined : outputCheck.check(result.structuredContent)

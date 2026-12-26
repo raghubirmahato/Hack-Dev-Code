@@ -5,14 +5,15 @@
  * @module
  */
 
-import { Client } from '@modelcontextprotocol/client'
+import { Client, SdkError, SdkErrorCode } from '@modelcontextprotocol/client'
 import type { Context } from '@hackdevcode/cordis'
 import { assertNever, deepEqualJson, type JsonValue } from '@hackdevcode/dsh-util-values'
 import type { ServerContext } from './server-context.ts'
 import { MAX_TIMER_DELAY_MS } from '@hackdevcode/dsh-timeout'
 import { withDeadline } from './deadline.ts'
 import {
-  eventStreamRefused, McpAuthorizationRequired, McpLocalError, mcpRequestError, McpToolError, oauthFailure, sessionRejected,
+  eventStreamRefused, McpAuthorizationRequired, McpLocalError, mcpRequestError, McpToolError, oauthFailure,
+  requestTimedOut, sessionRejected,
 } from './diagnostic.ts'
 import type { McpOAuthCredentials, McpOAuthGrant } from './oauth-credentials.ts'
 import type { McpStatusCell } from './status.ts'
@@ -22,7 +23,7 @@ import { McpTemplateBinding } from './credentials.ts'
 import { MissingTemplateValue } from './templates.ts'
 import { McpSessionRefused, McpToolRegistrationError, syncTools } from './tools.ts'
 import { McpToolLoader } from './tool-loading.ts'
-import type { McpToolSend, ToolDisposers } from './tools.ts'
+import type { McpCallWatch, McpToolSend, ToolDisposers } from './tools.ts'
 import type { Config } from './index.ts'
 
 /** Automatic reconnect policy for one MCP server connection. */
@@ -56,6 +57,9 @@ const PROBE_INITIAL_DELAY_MS = 60_000
 
 /** Longest background probe delay. */
 const PROBE_MAX_DELAY_MS = 15 * 60_000
+
+/** How long a server that let two calls in a row time out in silence has to answer a ping. */
+const HANG_PING_TIMEOUT_MS = 30_000
 
 /** Default UTF-8 byte limit for attributed server instructions. */
 export const DEFAULT_MAX_INSTRUCTION_BYTES = 32_768
@@ -163,6 +167,12 @@ export function startConnection(
      * and open until `reconnectTimer` closes it.
      */
     expired?: McpSessionRefused['replacement']
+    /** Tool calls and resource requests sent and not settled. */
+    calls: number
+    /** Present from a timed-out call until the server sends anything; a new object for each silence. */
+    silence?: object | undefined
+    /** A ping is checking whether the server still answers. */
+    checking?: boolean
   }
   let current: Generation | undefined
   let bindingValue: { config?: Config; grantId?: string } | undefined
@@ -249,6 +259,7 @@ export function startConnection(
           ...binding.redacting ? { redact: (text: string) => binding.redact(text) } : {},
           ...loader === undefined ? {} : { loader },
           ...config.toolGroup === undefined ? {} : { toolGroup: config.toolGroup },
+          ...policy.enabled && config.transport === 'stdio' ? { watch: () => watchCall(record) } : {},
           registrar: status,
         }, disposers, () => isCurrent(record))
       })
@@ -321,6 +332,35 @@ export function startConnection(
       readiness.resolve({ error: new Error(error) })
       if (confirmed) scheduleReconnect(error, record.connectedAt)
     })
+  }
+
+  /**
+   * Follow one call to a local server. Only a call sent after another timed out, and timing out itself with nothing
+   * heard in between, puts the server in doubt: calls sent together may all wait for one slow answer.
+   */
+  function watchCall(record: Generation): McpCallWatch {
+    record.calls++
+    const silence = record.silence
+    return {
+      timedOut: () => {
+        if (record.silence === undefined) record.silence = {}
+        else if (record.silence === silence) void replaceIfHung(record, silence)
+      },
+      ended: () => { record.calls-- },
+    }
+  }
+
+  /** Replace a server process that does not even answer a ping, unless a call on it may still be answered. */
+  async function replaceIfHung(record: Generation, silence: object): Promise<void> {
+    if (record.checking === true || !isCurrent(record)) return
+    record.checking = true
+    try {
+      await record.wire.run(signal => ping(record.wire.client, { signal, timeout: HANG_PING_TIMEOUT_MS }))
+    } catch (error) {
+      if (requestTimedOut(error) && record.silence === silence && record.calls === 0) lost(record, 'the server stopped answering')
+    } finally {
+      record.checking = false
+    }
   }
 
   /**
@@ -439,7 +479,8 @@ export function startConnection(
       capabilities: {}, versionNegotiation: { mode: 'auto' },
       listChanged: { tools: { autoRefresh: false, debounceMs: 0, onChanged: () => { void refreshTools() } } },
     })
-    const record: Generation = { wire: new McpGeneration(client, config.closeTimeoutMs, error => diagnostic(error, 'cleanup')) }
+    const record: Generation = { calls: 0, wire: new McpGeneration(client, config.closeTimeoutMs, error => diagnostic(error, 'cleanup')) }
+    record.wire.onHeard = () => { record.silence = undefined }
     current = record
     status.opened()
     status.update({ state: 'connecting', attempt: failedAttempts })
@@ -561,6 +602,7 @@ export function startConnection(
       async request(request, exec): Promise<JsonValue> {
         const record = current
         if (record?.connectedAt === undefined) throw new McpToolError(`${label}: server is disconnected`, 'MCP_SERVER_UNAVAILABLE')
+        record.calls++
         try {
           return await record.wire.run(async (signal) => {
             const options = { signal: AbortSignal.any([signal, exec.signal]), timeout: config.toolCallTimeoutMs }
@@ -590,6 +632,8 @@ export function startConnection(
           exec.signal.throwIfAborted()
           throw refusal(record, error)
             ?? mcpRequestError(error, request.method, binding.redacting ? text => binding.redact(text) : undefined)
+        } finally {
+          record.calls--
         }
       },
     },
@@ -612,5 +656,15 @@ export function startConnection(
       status.update({ state: 'closed', result })
       if (!result.closeConfirmed || result.cleanupError !== undefined) ctx.logger.error(`${label}: cleanup incomplete`)
     },
+  }
+}
+
+/** Send the smallest request the negotiated protocol has; newer protocol versions have no `ping`. */
+async function ping(client: Client, options: { signal: AbortSignal; timeout: number }): Promise<void> {
+  try {
+    await client.ping(options)
+  } catch (error) {
+    if (!SdkError.isInstance(error) || error.code !== SdkErrorCode.MethodNotSupportedByProtocolVersion) throw error
+    await client.discover(options)
   }
 }

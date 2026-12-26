@@ -1322,6 +1322,74 @@ describe('reconnect supervisor', () => {
     expect(errors.some(line => line.includes('tool re-sync failed'))).toBe(false)
   })
 
+  describe('a local server that stops answering', () => {
+    const quick = { initialDelayMs: 2, maxDelayMs: 8, maxAttempts: 5 }
+    const silent = (): Promise<never> => Promise.reject(new SdkError(SdkErrorCode.RequestTimeout, 'Request timed out'))
+    const call = () => executeToolFixture(ctx, { name: 'mcp__srv__remote', arguments: {}, callId: nextCallId(), signal: testToolSignal })
+
+    it('is replaced after a second call in a row timed out in silence and a ping did too', async () => {
+      const { warns } = captureLogs(ctx)
+      await apply(ctx, stdioConfig(quick))
+      mockCallTool.mockImplementationOnce(silent).mockImplementationOnce(silent)
+      mockPing.mockImplementation(silent)
+      expect((await call()).error?.info).toMatchObject({ code: 'MCP_TIMEOUT' })
+      expect(mockPing).not.toHaveBeenCalled()
+      expect((await call()).error?.info).toMatchObject({ code: 'MCP_TIMEOUT' })
+      await vi.waitFor(() => {
+        expect(instances).toHaveLength(2)
+        expect(connectionStatusOf(ctx.fiber)!.current().state).toBe('connected')
+      })
+      expect(mockPing).toHaveBeenCalledTimes(1)
+      expect(warns).toEqual([expect.stringContaining('connection lost; reconnecting')])
+      // The timed-out calls are not repeated; the next one runs on the new process.
+      expect(mockCallTool).toHaveBeenCalledTimes(2)
+      expect((await call()).isError).toBe(false)
+      expect(mockCallTool.mock.contexts.at(-1)).toBe(instances[1])
+    })
+
+    it('keeps its process when anything was heard, when it answers the ping, and when calls sent together time out', async () => {
+      await apply(ctx, stdioConfig(quick))
+      mockCallTool.mockImplementation(silent)
+      await Promise.all([call(), call()])
+      expect(mockPing).not.toHaveBeenCalled()
+      instances[0]!.transport!.onmessage!({ jsonrpc: '2.0', method: 'notifications/progress', params: {} })
+      await call()
+      expect(mockPing).not.toHaveBeenCalled()
+      // The next call in silence asks the server, which answers.
+      await call()
+      expect(mockPing).toHaveBeenCalledTimes(1)
+      await sleep(20)
+      expect(instances).toHaveLength(1)
+    })
+
+    it('keeps its process while another call may still be answered', async () => {
+      await apply(ctx, stdioConfig(quick))
+      const answer: PromiseWithResolvers<unknown> = Promise.withResolvers()
+      mockPing.mockImplementation(silent)
+      mockCallTool.mockImplementationOnce(silent).mockImplementationOnce(() => answer.promise).mockImplementationOnce(silent)
+      await call()
+      const slow = call()
+      await call()
+      await vi.waitFor(() => { expect(mockPing).toHaveBeenCalledTimes(1) })
+      await sleep(20)
+      expect(instances).toHaveLength(1)
+      answer.resolve({ content: [{ type: 'text', text: 'done' }] })
+      expect((await slow).isError).toBe(false)
+    })
+
+    it.each([
+      ['a server that is not reconnected', () => stdioConfig({ enabled: false })],
+      ['a remote server', () => httpConfig(quick)],
+    ])('is not looked for on %s', async (_case, config) => {
+      await apply(ctx, config())
+      mockCallTool.mockImplementation(silent)
+      mockPing.mockImplementation(silent)
+      for (let i = 0; i < 3; i++) await call()
+      expect(mockPing).not.toHaveBeenCalled()
+      expect(instances).toHaveLength(1)
+    })
+  })
+
   it('a stale notification handler from a replaced generation is ignored', async () => {
     await apply(ctx, stdioConfig({ initialDelayMs: 2, maxDelayMs: 8, maxAttempts: 5 }))
     await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })

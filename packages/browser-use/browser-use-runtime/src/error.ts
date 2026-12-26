@@ -10,6 +10,7 @@ import { HarnessError } from '@hackdevcode/dsh-error'
  * - `BROWSER_CLOSED` — the Session's browser closed while the operation was admitted; a later call acquires a new browser.
  * - `BROWSER_CLEANUP_FAILED` — closing one or more browsers failed; the cause lists each failure and ownership is retained.
  * - `BROWSER_UNAVAILABLE` — the browser did not start for this activation; a new or resumed Session tries again.
+ * - `BROWSER_FILE_REFUSED` — a browser call names a file this Session may not upload or write; name another file.
  * - `BROWSER_INVALID_CONFIG` — the configured browser attachment endpoint is invalid; fix the configuration before starting.
  */
 export const BROWSER_SESSION_ERROR_CODES = [
@@ -19,6 +20,7 @@ export const BROWSER_SESSION_ERROR_CODES = [
   'BROWSER_CLOSED',
   'BROWSER_CLEANUP_FAILED',
   'BROWSER_UNAVAILABLE',
+  'BROWSER_FILE_REFUSED',
   'BROWSER_INVALID_CONFIG',
 ] as const
 

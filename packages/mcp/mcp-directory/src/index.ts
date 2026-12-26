@@ -753,7 +753,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     return webServer === undefined ? undefined : `${webServer.getOrigin()}${OAUTH_CALLBACK_PATH}`
   }
   const auth = new ConnectorAuth(grants, redirectUrl, () => { void sync() }, config.authRunner)
-  ctx.provide('mcpAuth', { provider: id => Object.hasOwn(config.connectors.get(), id) ? auth.provider(id) : undefined })
+  ctx.provide('mcpAuth', { provider: id => Object.hasOwn(config.connectors.get(), id) ? auth.connection(id) : undefined })
 
   /** What should run: the client config of every server and connector that is on and ready, and a note for the rest. */
   const wanted = async (): Promise<Map<string, { config: McpClient.Config; rev?: string } | { note: string }>> => {

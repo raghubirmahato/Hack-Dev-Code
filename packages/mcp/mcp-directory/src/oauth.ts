@@ -7,12 +7,19 @@
  */
 
 import { randomBytes } from 'node:crypto'
-import { auth as sdkAuth } from '@modelcontextprotocol/client'
-import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthClientProvider, OAuthTokens } from '@modelcontextprotocol/client'
+import {
+  auth as sdkAuth, extractWWWAuthenticateParams, OAuthError, OAuthErrorCode, UnauthorizedError,
+} from '@modelcontextprotocol/client'
+import type {
+  AuthProvider, FetchLike, OAuthClientInformationMixed, OAuthClientMetadata, OAuthClientProvider, OAuthTokens,
+} from '@modelcontextprotocol/client'
 import { McpDirectoryError } from './errors.ts'
 
 /** How long an unfinished sign-in attempt can be finished from its browser callback. */
 export const OAUTH_ATTEMPT_TTL_MS = 10 * 60_000
+
+/** Longest wait for each answer while tokens are refreshed, so that a silent service does not hold up later calls for good. */
+const REFRESH_REQUEST_TIMEOUT_MS = 30_000
 
 /** What one connector's sign-in left behind. */
 export interface ConnectorGrant {
@@ -60,6 +67,12 @@ export interface AuthStep {
   serverUrl: string
   /** The code the browser returned; absent when the flow is only starting. */
   authorizationCode?: string
+  /** Where the refused request said the server describes its authorization. */
+  resourceMetadataUrl?: URL
+  /** The scope the refused request asked for. */
+  scope?: string
+  /** Sends the flow's requests; the global `fetch` when unset. */
+  fetchFn?: FetchLike
 }
 
 /** Runs one step of the authorization flow; the MCP SDK's `auth` in production. */
@@ -75,9 +88,22 @@ interface Attempt {
   authorizeUrl?: string
 }
 
+/** What the MCP transport tells about a refused request. */
+type UnauthorizedContext = Parameters<Required<AuthProvider>['onUnauthorized']>[0]
+
+const INVALID_CLIENT: string = OAuthErrorCode.InvalidClient
+const SIGN_IN_ENDED = new Set<string>([OAuthErrorCode.InvalidGrant, INVALID_CLIENT])
+
+/** Whether the service itself said that this sign-in or this client is no longer good; nothing else ends a sign-in. */
+function endsSignIn(error: unknown): error is OAuthError {
+  return OAuthError.isInstance(error) && SIGN_IN_ENDED.has(error.code)
+}
+
 /** Sign-ins for connectors: starts and finishes authorization, and hands a connection its stored tokens. */
 export class ConnectorAuth {
   private readonly attempts = new Map<string, Attempt>()
+  /** The end of each connector's queue of refreshes. */
+  private readonly refreshes = new Map<string, Promise<void>>()
 
   /**
    * @param store - where grants are kept.
@@ -93,19 +119,98 @@ export class ConnectorAuth {
   ) {}
 
   /**
-   * The sign-in a connection to one connector authenticates with.
+   * The sign-in a connection to one connector authenticates with. Refused requests refresh the tokens one at a time
+   * for all connections, because a service may end a sign-in whose refresh token is used twice. When the service says
+   * the sign-in is over, its tokens are removed, so the connector asks for a new one.
    * @param id - the connector id.
    * @returns the provider the MCP transport reads tokens from and refreshes them through.
    */
-  provider(id: string): OAuthClientProvider {
+  connection(id: string): Required<AuthProvider> {
+    let handed: string | undefined
+    return {
+      token: async () => {
+        handed = (await this.store.read(id))?.tokens?.access_token
+        return handed
+      },
+      onUnauthorized: (context) => {
+        const refused = handed
+        const turn = (this.refreshes.get(id) ?? Promise.resolve()).then(() => this.refresh(id, refused, context))
+        const settled = turn.then(() => {}, () => {})
+        this.refreshes.set(id, settled)
+        void settled.then(() => { if (this.refreshes.get(id) === settled) this.refreshes.delete(id) })
+        return turn
+      },
+    }
+  }
+
+  /**
+   * Replace the tokens of a refused request, unless an earlier refresh or a new sign-in already did.
+   * @param id - the connector id.
+   * @param refused - the access token the request carried.
+   * @param context - the refusal, from the MCP transport.
+   * @throws UnauthorizedError when only a new sign-in helps or the service could not be reached; the stored tokens are
+   *   removed only in the first case.
+   */
+  private async refresh(id: string, refused: string | undefined, context: UnauthorizedContext): Promise<void> {
+    const grant = await this.store.read(id)
+    if (grant?.tokens === undefined) throw new UnauthorizedError()
+    if (grant.tokens.access_token !== refused) return
+    if (grant.tokens.refresh_token === undefined) {
+      await this.endSignIn(id, grant, false)
+      throw new UnauthorizedError()
+    }
+    const { resourceMetadataUrl, scope } = extractWWWAuthenticateParams(context.response)
+    let result: 'AUTHORIZED' | 'REDIRECT'
+    try {
+      result = await this.run(this.provider(id, grant), {
+        serverUrl: context.serverUrl.href,
+        ...resourceMetadataUrl === undefined ? {} : { resourceMetadataUrl },
+        ...scope === undefined ? {} : { scope },
+        fetchFn: (url, init) => {
+          const timeout = AbortSignal.timeout(REFRESH_REQUEST_TIMEOUT_MS)
+          return context.fetchFn(url, { ...init, signal: init?.signal ? AbortSignal.any([timeout, init.signal]) : timeout })
+        },
+      })
+    } catch (error) {
+      if (endsSignIn(error)) await this.endSignIn(id, grant, error.code === INVALID_CLIENT)
+      throw error
+    }
+    // The SDK also falls back to a new authorization after a network or server error, so this says nothing about the tokens.
+    if (result !== 'AUTHORIZED') throw new UnauthorizedError()
+  }
+
+  /**
+   * Remove tokens that no longer work; a newer sign-in is left alone.
+   * @param id - the connector id.
+   * @param ended - the grant holding the refused tokens.
+   * @param dropClient - also remove the client, unless the person registered it.
+   */
+  private async endSignIn(id: string, ended: ConnectorGrant, dropClient: boolean): Promise<void> {
+    if ((await this.store.read(id))?.tokens?.access_token !== ended.tokens?.access_token) return
+    await this.store.write(id, (current = ended) => {
+      if (current.tokens?.access_token !== ended.tokens?.access_token) return current
+      const { tokens: _tokens, client, ...rest } = current
+      return { ...rest, ...client === undefined || dropClient && current.preRegistered !== true ? {} : { client } }
+    })
+    this.changed(id)
+  }
+
+  /**
+   * What the authorization flow reads and stores for one connector.
+   * @param id - the connector id.
+   * @param refreshing - the grant whose tokens are being refreshed. The flow then takes no part in an open sign-in
+   *   attempt and cannot replace the grant's client or a newer sign-in; unset for a sign-in.
+   * @returns the provider for one run of the flow.
+   */
+  provider(id: string, refreshing?: ConnectorGrant): OAuthClientProvider {
     const redirect = (): string => {
-      const url = this.redirectUrl()
+      const url = refreshing?.redirectUrl ?? this.redirectUrl()
       if (url === undefined) {
         throw new McpDirectoryError('signing in needs the Web UI, which is not running', 'MCP_DIRECTORY_UNAVAILABLE')
       }
       return url
     }
-    const attemptOf = (): Attempt | undefined => this.attemptOf(id)
+    const attemptOf = (): Attempt | undefined => refreshing === undefined ? this.attemptOf(id) : undefined
     const store = this.store
     const changed = this.changed
     return {
@@ -123,12 +228,21 @@ export class ConnectorAuth {
         return grant.preRegistered === true || grant.redirectUrl === redirect() ? grant.client : undefined
       },
       async saveClientInformation(client) {
-        await store.write(id, () => ({ redirectUrl: redirect(), client }))
+        await store.write(id, (current) => {
+          // The SDK also saves the client it was given, to note which service it belongs to.
+          if (current?.client?.client_id === client.client_id) return { ...current, client }
+          return refreshing === undefined || current === undefined ? { redirectUrl: redirect(), client } : current
+        })
       },
       async tokens() {
         return (await store.read(id))?.tokens
       },
       async saveTokens(tokens) {
+        if (refreshing !== undefined) {
+          // Signed out, or signed in anew, while the service answered.
+          const current = (await store.read(id))?.tokens?.access_token
+          if (current !== refreshing.tokens?.access_token) return
+        }
         await store.write(id, current => ({
           redirectUrl: current?.redirectUrl ?? redirect(), client: current?.client,
           ...current?.preRegistered === true ? { preRegistered: true as const } : {}, tokens,

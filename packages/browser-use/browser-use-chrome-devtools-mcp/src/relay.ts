@@ -96,6 +96,10 @@ export function textOf(data: RawData): string {
 interface TargetInfo {
   targetId?: string
   browserContextId?: string
+  /** The target that opened this one, such as the page a popup came from. */
+  openerId?: string
+  url?: string
+  type?: string
   [key: string]: unknown
 }
 
@@ -165,6 +169,15 @@ interface PendingCommand {
   readonly targetId?: string
   readonly sessionId?: string
   readonly browserContextId?: string
+  readonly creation?: TabCreation
+}
+
+/** One tab a client asked Chrome to open in the person's own profile, until Chrome reports the attached tab. */
+interface TabCreation {
+  readonly client: ClientState
+  readonly url: string
+  /** When Chrome answered the command; undefined while it is unanswered. */
+  answeredAt?: number
 }
 
 /** One in-flight relay-originated command awaiting a response from upstream Chrome. */
@@ -178,6 +191,9 @@ const RELAY_IDS = 1_000_000_000
 
 /** Maximum recently disposed context ids retained to suppress late attach races. */
 const MAX_DISPOSED_CONTEXTS = 256
+
+/** How long after Chrome's answer to `Target.createTarget` the attached tab may still be reported. */
+const TAB_ATTACH_GRACE_MS = 1_000
 
 /** The endpoint of the running Chrome whose person said no; a Chrome started anew has another one. */
 export interface ChromeRefusal {
@@ -212,6 +228,8 @@ export class CdpRelay {
   private readonly contextOwner = new Map<string, ClientState>()
   /** Owned targetId to its owning client. */
   private readonly targetOwner = new Map<string, ClientState>()
+  /** Tabs requested in the person's own profile that Chrome has not reported as attached yet, oldest first. */
+  private creations: TabCreation[] = []
   /** Recently disposed context ids so late Target.attachedToTarget events are never handed to another client. */
   private readonly disposedContexts = new Set<string>()
   /** The secret path segment a client must present. */
@@ -311,6 +329,7 @@ export class CdpRelay {
     this.sessionOwner.clear()
     this.contextOwner.clear()
     this.targetOwner.clear()
+    this.creations = []
     this.disposedContexts.clear()
     this.upstream?.close()
     this.upstream = undefined
@@ -414,6 +433,7 @@ export class CdpRelay {
         this.sessionOwner.clear()
         this.contextOwner.clear()
         this.targetOwner.clear()
+        this.creations = []
         this.disposedContexts.clear()
         for (const state of [...this.clients.values()]) {
           state.released = true
@@ -561,6 +581,13 @@ export class CdpRelay {
       const targetId = typeof message.params?.targetId === 'string' ? message.params.targetId : undefined
       const sessionId = typeof message.params?.sessionId === 'string' ? message.params.sessionId : undefined
       const browserContextId = typeof message.params?.browserContextId === 'string' ? message.params.browserContextId : undefined
+      // A tab in a client's private context is recognized by that context.
+      const inPersonsProfile = message.method === 'Target.createTarget' && this.options.isolateContexts === false
+        && (browserContextId === undefined || !this.contextOwner.has(browserContextId))
+      const creation: TabCreation | undefined = inPersonsProfile
+        ? { client: state, url: typeof message.params?.url === 'string' ? message.params.url : '' }
+        : undefined
+      if (creation !== undefined) this.creations.push(creation)
       this.pending.set(id, {
         client: state,
         id: message.id,
@@ -568,6 +595,7 @@ export class CdpRelay {
         ...targetId === undefined ? {} : { targetId },
         ...sessionId === undefined ? {} : { sessionId },
         ...browserContextId === undefined ? {} : { browserContextId },
+        ...creation === undefined ? {} : { creation },
       })
       message.id = id
     }
@@ -631,6 +659,10 @@ export class CdpRelay {
     const owner = this.pending.get(upstreamId)
     this.pending.delete(upstreamId)
     if (owner === undefined) return
+    if (owner.creation !== undefined) {
+      if (message.error === undefined) owner.creation.answeredAt = Date.now()
+      else this.creations = this.creations.filter(creation => creation !== owner.creation)
+    }
 
     const client = owner.client
     if (client.released || !this.clients.has(client.socket) || client.socket.readyState !== WebSocket.OPEN) {
@@ -706,6 +738,9 @@ export class CdpRelay {
         : undefined
       if (owner === undefined && typeof ctxId === 'string') owner = this.contextOwner.get(ctxId)
       if (owner === undefined && typeof targetId === 'string') owner = this.targetOwner.get(targetId)
+      if (owner === undefined && this.options.isolateContexts === false && message.sessionId === undefined) {
+        owner = this.openerOf(targetInfo)
+      }
       if (owner === undefined && this.clients.size === 1) {
         const only = this.clients.values().next().value as ClientState
         const disposedForeign = typeof ctxId === 'string' && this.disposedContexts.has(ctxId)
@@ -789,6 +824,23 @@ export class CdpRelay {
 
     // Other global browser-level events broadcast to all open clients.
     for (const client of this.clients.values()) this.sendToClient(client, text)
+  }
+
+  /**
+   * The client that opened a tab in the person's own profile. Chrome reports a `tab` target, whose id differs from the
+   * page id that answers `Target.createTarget`, so the tab is matched to the request it came from. A tab that fits no
+   * request is the person's own and belongs to nobody.
+   */
+  private openerOf(targetInfo: TargetInfo | undefined): ClientState | undefined {
+    // Auto-attach reports service workers and other targets too; none of them answers a request for a tab.
+    if (targetInfo?.type !== 'tab' && targetInfo?.type !== 'page') return undefined
+    if (typeof targetInfo.openerId === 'string') return this.targetOwner.get(targetInfo.openerId)
+    const oldest = Date.now() - TAB_ATTACH_GRACE_MS
+    this.creations = this.creations.filter(creation => !creation.client.released
+      && (creation.answeredAt === undefined || creation.answeredAt >= oldest))
+    const url = targetInfo.url ?? ''
+    const index = this.creations.findIndex(creation => url === '' || url === creation.url)
+    return index < 0 ? undefined : this.creations.splice(index, 1)[0]?.client
   }
 
   /** Determine whether a target entry from Target.getTargets is visible to a specific client. */

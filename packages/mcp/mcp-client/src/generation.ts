@@ -16,6 +16,8 @@ export class McpGeneration {
   private transport: Transport | undefined
   private started = false
   private closeObserved = false
+  /** Called for every message the server sends, whatever it answers; set before {@link connect}. */
+  onHeard: (() => void) | undefined
   private closing: Promise<McpCloseResult> | undefined
 
   constructor(
@@ -30,15 +32,15 @@ export class McpGeneration {
    * @param timeoutMs - remaining operation budget; undefined leaves the SDK default.
    * @param fetch - optional OAuth request wrapper bound to the active grant.
    * @param authProvider - optional passive OAuth callbacks, tracked through actual settlement.
-   * @param oauthClient - an OAuth sign-in kept outside the server's own grants, used when no grant applies.
+   * @param signIn - an OAuth sign-in kept outside the server's own grants, used when no grant applies.
    * @returns completion of negotiation, or cancellation/deadline rejection.
    */
   connect(
     config: Config, timeoutMs: number | undefined, fetch?: FetchLike, authProvider?: Required<AuthProvider>,
-    oauthClient?: OAuthClientProvider,
+    signIn?: AuthProvider | OAuthClientProvider,
   ): Promise<void> {
     this.lifetime.signal.throwIfAborted()
-    const transport = this.transport = createTransport(config, fetch, authProvider === undefined ? oauthClient : {
+    const transport = this.transport = createTransport(config, fetch, authProvider === undefined ? signIn : {
       token: () => this.run(() => authProvider.token()),
       onUnauthorized: context => this.run(() => authProvider.onUnauthorized(context)),
     })
@@ -51,6 +53,8 @@ export class McpGeneration {
       this.started = true
       return start()
     }
+    // The SDK client calls a handler set before it connects ahead of its own.
+    transport.onmessage = () => { this.onHeard?.() }
     transport.onclose = () => {
       this.closeObserved = true
       this.closed.resolve()

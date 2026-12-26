@@ -24,6 +24,25 @@ it('resolves the installed DevTools CLI and explicitly selects isolated headed o
   expect('default' in Provider).toBe(false)
 })
 
+it('gives the server the Session folder and describes its file arguments in every mode', async () => {
+  const contexts: Context[] = []
+  for (const config of [
+    { mode: 'launch' as const }, { mode: 'attach' as const, endpoint: 'http://127.0.0.1:9222' },
+    { mode: 'connect' as const }, { mode: 'site' as const },
+  ]) {
+    const ctx = new Context()
+    contexts.push(ctx)
+    await Provider.apply(ctx, Provider.Config(config))
+    expect(vi.mocked(mountSessionMcp).mock.calls.at(-1)![1].files).toEqual({
+      folderOption: '--workspace',
+      upload: { tool: 'upload_file', argument: 'filePaths' },
+      writes: ['filePath', 'requestFilePath', 'responseFilePath', 'outputDirPath'],
+    })
+  }
+  expect(mountSessionMcp).toHaveBeenCalledTimes(4)
+  await Promise.all(contexts.map(ctx => ctx.fiber.dispose()))
+})
+
 it.each([
   ['http://127.0.0.1:9222', '--browser-url'],
   ['wss://browser.example/devtools/browser/id', '--ws-endpoint'],

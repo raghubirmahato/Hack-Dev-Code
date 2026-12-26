@@ -6,7 +6,7 @@ import type { Context } from '@hackdevcode/cordis'
 import Schema from '@hackdevcode/schemastery'
 import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
 import { mountSessionMcp, validateBrowserMcpConfig } from '@hackdevcode/dsh-browser-use-runtime/mcp'
-import type { BrowserMcpAttachConfig, BrowserMcpLaunchConfig } from '@hackdevcode/dsh-browser-use-runtime/mcp'
+import type { BrowserFileArguments, BrowserMcpAttachConfig, BrowserMcpLaunchConfig } from '@hackdevcode/dsh-browser-use-runtime/mcp'
 // Type-only: the optional website-session directory resolved through `ctx.get`.
 import type { McpDirectoryControl, SiteStatus } from '@hackdevcode/dsh-mcp-directory'
 import type {} from '@hackdevcode/dsh-working-directory'
@@ -121,7 +121,15 @@ export const CHROME_GROUP = {
     + 'Fill in a whole form with one fill_form call, using the uids of one take_snapshot: text as it is, a drop-down by the text of its option, '
     + 'a date on the Date element itself (not its month, day and year parts) as YYYY-MM-DD, a radio button or check box as true. '
     + 'Pass includeSnapshot to see the outcome of an action in the same call. '
+    + 'upload_file takes the path of any file you can read. Save screenshots and other output in the working folder or the temp folder. '
     + 'close_page cannot close the last tab: when that one is to be closed, close its window once with desktop_window, and try nothing else.',
+}
+
+/** How the server's tools name local files. */
+const CHROME_FILES: BrowserFileArguments = {
+  folderOption: '--workspace',
+  upload: { tool: 'upload_file', argument: 'filePaths' },
+  writes: ['filePath', 'requestFilePath', 'responseFilePath', 'outputDirPath'],
 }
 
 /** Accepted input: a launch may leave `headless` out, which means true. */
@@ -256,6 +264,7 @@ function mount(ctx: Context, config: Config, relay?: string): void {
     exclusive: config.mode === 'attach',
     command: process.execPath,
     args: [cli, ...chromeArgs(config, relay)],
+    files: CHROME_FILES,
     ...config.onDemand === false ? {} : { toolGroup: CHROME_GROUP },
     ...config.toolCallTimeoutMs === undefined ? {} : { toolCallTimeoutMs: config.toolCallTimeoutMs },
   })
@@ -291,6 +300,7 @@ function mountSite(ctx: Context, config: ChromeSiteConfig): void {
     exclusive: false,
     command: process.execPath,
     args: [],
+    files: CHROME_FILES,
     whyUnreachable: () => held?.relay.failure,
     resolveArgs: async () => {
       if (config.preferRunningChrome === true && await remoteDebuggingAllowed(userDataDir)) {

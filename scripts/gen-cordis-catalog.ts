@@ -1458,6 +1458,7 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   InstalledAppRow: 'App Control installed-app rows are owned by packages/mcp/mcp-directory/README.md',
   AppStatus: 'App Control connected-app rows are owned by packages/mcp/mcp-directory/README.md',
   AppChoice: 'App Control connect choices are owned by packages/mcp/mcp-directory/README.md',
+  AuthProvider: 'the MCP SDK owns the bearer token provider contract; see packages/mcp/mcp-client/README.md',
   OAuthClientProvider: 'the MCP SDK owns the OAuth client provider contract; see packages/mcp/mcp-client/README.md',
   McpAccountRegistration: 'Plugins page account registration is owned by packages/mcp/mcp-account/README.md',
   CustomServersList: 'custom MCP server list is owned by packages/experimental/client-ui-connectors/README.md',
