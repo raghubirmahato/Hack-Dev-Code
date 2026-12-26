@@ -151,8 +151,31 @@ describe.skipIf(PYTHON === undefined)('AT-SPI controls script', () => {
     expect(out).not.toMatch(/"Choice 1" @/u)
     const index = /\[(\d+)\] CheckBox "Option 8"/u.exec(out)?.[1] ?? ''
     expect((await python(atspiArgs('point', 50, 'Options', index), true)).trim()).toBe('70 296 21 27 483 185')
+    // Found by its name, the way it is clicked, it is not at that place either.
+    const backend = linuxBackend(async (file, args) => {
+      if (file === 'python3') return python(args, true)
+      return file === 'wmctrl' ? '0x04000007  0 50     0    0    500  520  host Options\n' : ''
+    }, { XDG_SESSION_TYPE: 'x11', DISPLAY: ':0' })
+    await backend.windows()
+    expect(await backend.findElements?.(0x04000007, { name: 'Option 8' })).toContain('(scrolled out of view)')
+    const view = { left: 21, top: 27, right: 483, bottom: 185 }
+    expect(await backend.elementPoint?.(0x04000007, Number(index))).toEqual({ x: 70, y: 296, view })
     const near = /\[(\d+)\] CheckBox "Option 1"/u.exec(out)?.[1] ?? ''
     expect((await python(atspiArgs('point', 50, 'Options', near), true)).trim()).toBe('70 80')
+  })
+
+  it('reaches the entries of an open Qt list that hangs out of the scrolled area around it', async () => {
+    const shown = ['sensitive', 'showing']
+    writeFileSync(treeFile, JSON.stringify([{ pid: 50, children: [{ name: 'Options', role: 'filler', states: shown, box: [0, 0, 500, 520], children: [
+      { role: 'filler', states: shown, box: [21, 27, 462, 158], children: [{ role: 'filler', states: shown, box: [21, 27, 462, 632], children: [
+        { name: 'Small', role: 'combo box', states: shown, box: [30, 150, 200, 27], children: [
+          { role: 'list', states: shown, box: [30, 177, 200, 81], children: [{ name: 'Large', role: 'list item', states: shown, box: [30, 231, 200, 27] }] },
+        ] },
+      ] }] },
+    ] }] }]))
+    const out = await python(atspiArgs('read', 50, 'Options'), true)
+    expect(out).toContain('ListItem "Large" @(130,244)')
+    expect(out).not.toContain('scrolled out of view')
   })
 
   it.each([false, true])('gives no point for a panel whose size is whatever was in memory (direct %s)', async (direct) => {

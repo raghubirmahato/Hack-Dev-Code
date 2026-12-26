@@ -192,7 +192,14 @@ describe('knowledge', () => {
     const [hit] = await store.recall('furrow lift', 1)
     await store.learnCue([hit?.passageId ?? 0], 'how do I escape from the pump merry-go-round')
     await store.add({ id: 'hand', kind: 'text', title: 'Handbook', location: '/h.md' }, passagesOf(textSections(HANDBOOK)))
-    expect((await store.recall('escape the merry thing', 1))[0]?.text).toBe(hit?.text)
+    const [again] = await store.recall('escape the merry thing', 1)
+    expect(again?.text).toBe(hit?.text)
+    // Words a person asked with are no notes: it still gets some, and keeps the words beside them.
+    const id = again?.passageId ?? 0
+    expect((await store.passagesOf('hand', true)).map(one => one.id)).toContain(id)
+    await store.addHints(new Map([[id, 'How is a furrow lifted?']]))
+    expect((await store.passagesOf('hand', true)).map(one => one.id)).not.toContain(id)
+    expect((await store.recall('escape the merry thing', 1))[0]?.passageId).toBe(id)
   })
 
   it('replaces a source studied again and forgets one completely', async () => {

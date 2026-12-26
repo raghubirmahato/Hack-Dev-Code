@@ -2064,6 +2064,9 @@ export const X11_APP_ENV: readonly string[] = [
   'ELECTRON_OZONE_PLATFORM_HINT=x11', 'GTK_IM_MODULE=gtk-im-context-simple',
 ]
 
+/** Marks a control in a read whose place in a scrolled area is not visible: something else is there. */
+const OUT_OF_VIEW = '(scrolled out of view)'
+
 /** Where to click a control. */
 export interface ControlPoint {
   readonly x: number
@@ -3113,7 +3116,8 @@ export function linuxBackend(
       }).join('\n')
       // A click right after the search uses the positions it found instead of walking the window again.
       foundPoints = { handle, at: Date.now(), points: new Map(rows.trim().split('\n').flatMap((line) => {
-        const match = /^[=~]\[(\d+)\] .* @\((-?\d+),(-?\d+)\)/u.exec(line)
+        // Where to scroll for one that is out of view is asked for when it is clicked.
+        const match = line.includes(OUT_OF_VIEW) ? null : /^[=~]\[(\d+)\] .* @\((-?\d+),(-?\d+)\)/u.exec(line)
         return match === null ? [] : [[Number(match[1]), { x: Number(match[2]), y: Number(match[3]) }] as const]
       })) }
       return rows
@@ -5643,9 +5647,10 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       }
       return `invoke [${String(freshIndex)}] (switched from ${args.action}); now ${out}`
     }
-    const at = await backend.elementPoint(window.handle, freshIndex)
-    await onDisplay(at.x, at.y)
+    const place = await backend.elementPoint(window.handle, freshIndex)
     await bringForward(window, signal)
+    const at = await intoView(window, freshIndex, place, signal)
+    await onDisplay(at.x, at.y)
     await backend.pointer(at.x, at.y, 'left', 1, undefined, signal)
     return `click on [${String(freshIndex)}] at (${String(at.x)}, ${String(at.y)}) in "${window.title}" (switched from invoke)`
   }
@@ -5984,7 +5989,9 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       return withNote(`${action} [${String(index)}] done; now ${moved}`)
     }
     await front()
-    const { x, y } = await intoView(window, index, { x: Number(fallback[2]), y: Number(fallback[3]) }, signal)
+    // Another control may be at the place of one that is scrolled out of view.
+    const hidden = await backend.elementPoint(window.handle, index).then(at => at.view === undefined ? undefined : at, () => undefined)
+    const { x, y } = await intoView(window, index, hidden ?? { x: Number(fallback[2]), y: Number(fallback[3]) }, signal)
     if (fallback[1] === 'CLICK') {
       await clickControl(x, y, 'left', 1, signal)
       onAttempt?.({ route: 'click', windowHandle: window.handle })
@@ -6408,7 +6415,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     /** The line that shows the text inside the window. */
     const shown = (text: string): string | undefined => text.split('\n').find((line) => {
       const place = /@\((-?\d+),(-?\d+)\)/u.exec(line)
-      if (place === null || !holdsWhole(oneLine(line).toLowerCase(), wanted)) return false
+      if (place === null || line.includes(OUT_OF_VIEW) || !holdsWhole(oneLine(line).toLowerCase(), wanted)) return false
       const [x, y] = [Number(place[1]), Number(place[2])]
       return x >= window.x && x < window.x + window.width && y >= window.y && y < window.y + window.height
     })?.trim()

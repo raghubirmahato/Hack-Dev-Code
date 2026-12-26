@@ -91,6 +91,14 @@ CREATE TABLE IF NOT EXISTS links (
 CREATE INDEX IF NOT EXISTS idx_links_b ON links (b, a, weight);
 `
 
+/** Starts a line of a passage's hints that holds words a person asked with; the other lines are notes on it. */
+const CUE = '~ '
+
+/** One kind of a passage's hints: the words people asked with, or the notes. */
+function hintLines(hints: string, cues: boolean): string {
+  return hints.split('\n').filter(line => line !== '' && line.startsWith(CUE) === cues).join('\n')
+}
+
 /** A passage without what differs from one reading of a file to the next. */
 function sameText(words: string): string {
   return words.normalize('NFC').replace(/\s+/gu, ' ').trim()
@@ -857,7 +865,11 @@ export class KnowledgeStore {
     const db = await this.open()
     this.write(db, () => {
       const set = db.prepare('UPDATE passages SET hints = ? WHERE id = ?')
-      for (const [id, hint] of hints) set.run(hint, id)
+      const read = db.prepare('SELECT hints FROM passages WHERE id = ?')
+      for (const [id, hint] of hints) {
+        const cues = hintLines(text(read.get(id) ?? { hints: '' }, 'hints'), true)
+        set.run([hint, cues].filter(part => part !== '').join('\n'), id)
+      }
     })
   }
 
@@ -881,7 +893,7 @@ export class KnowledgeStore {
         if (row === undefined) continue
         const held = new Set(contentStems(`${text(row, 'heading')} ${text(row, 'text')} ${text(row, 'hints')}`))
         const fresh = words.filter(word => !held.has(stem(word)))
-        if (fresh.length > 0) set.run(`${text(row, 'hints')}\n${fresh.join(' ')}`.trim().slice(-MAX_HINT_CHARS), id)
+        if (fresh.length > 0) set.run(`${text(row, 'hints')}\n${CUE}${fresh.join(' ')}`.trim().slice(-MAX_HINT_CHARS), id)
       }
     })
   }
@@ -913,7 +925,8 @@ export class KnowledgeStore {
    */
   async passagesOf(sourceId: string, bare: boolean = false): Promise<{ id: number; heading: string; text: string }[]> {
     const db = await this.open()
-    return db.prepare(`SELECT id, heading, text FROM passages WHERE source_id = ?${bare ? " AND hints = ''" : ''} ORDER BY seq`).all(sourceId)
+    return db.prepare('SELECT id, heading, text, hints FROM passages WHERE source_id = ? ORDER BY seq').all(sourceId)
+      .filter(row => !bare || hintLines(text(row, 'hints'), false) === '')
       .map(row => ({ id: int(row, 'id'), heading: text(row, 'heading'), text: text(row, 'text') }))
   }
 }

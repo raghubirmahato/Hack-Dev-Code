@@ -26,12 +26,13 @@ const PIXEL = Buffer.from(
 )
 
 describe('scored control matching (src/match.ts)', () => {
-  it('takes the button for the icon of the same name, and the Close of a dialog for the one in its title bar', () => {
+  it('takes the Close of a dialog for the one in its title bar', () => {
     const pick = (name: string, ...lines: string[]): string => {
       const selection = selectControlMatch(rankControlMatches(parseControlLines(lines), name))
       return selection.status === 'matched' ? selection.match.candidate.rawLine : selection.status
     }
-    expect(pick('Add', '[50] Icon "Add" @(390,417)', '[100] Button "Add" @(1512,857)')).toContain('[100]')
+    // A folder in an icon view and the button of the same name in the path bar are not the same thing.
+    expect(pick('app', '[50] Icon "app" @(390,417)', '[100] Button "app" @(1512,857)')).toBe('tied')
     expect(pick('Close', '[1] Button "Close" @(1251,385)', '[10] Button "Close" @(1196,520)')).toContain('[10]')
     // Two panels side by side both have one: which is meant is for the caller to say.
     expect(pick('Close', '[7] Button "Close" @(300,385)', '[10] Button "Close" @(1196,390)')).toBe('tied')

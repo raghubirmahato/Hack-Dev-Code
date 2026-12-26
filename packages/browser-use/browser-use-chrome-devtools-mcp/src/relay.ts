@@ -909,7 +909,8 @@ export class CdpRelay {
         }
         if (offered !== undefined) {
           owner = offered
-          shared = true
+          // One of its own that was left out for a while stays its own.
+          shared = this.targetOwner.get(targetId) !== offered
         }
       }
       if (owner === undefined && typeof ctxId === 'string') owner = this.contextOwner.get(ctxId)

@@ -451,6 +451,34 @@ describe('lessons from finished tasks', () => {
     expect((await ctx.memoryStore.listPlaybooks()).map(({ name }) => name)).toContain('a-guess')
   })
 
+  it('judges what it noted on the way once a task that was broken off is finished', async () => {
+    const { ctx, adapter } = await host()
+    const guess = { ...LESSON, name: 'a-guess', steps: ['./try.sh --fast'] }
+    const scripted = adapter.stream.bind(adapter)
+    adapter.stream = (options) => {
+      const running = JSON.stringify(options.messages).includes('unfinished')
+      adapter.reply = JSON.stringify(running ? { lessons: [guess] } : { lessons: [LESSON], wrong: ['a-guess'] })
+      return scripted(options)
+    }
+    const session = await play(ctx, [...WORK, ...WORK], { kind: 'aborted' }, 50)
+    await ctx.memoryStore.finishLessons()
+    expect((await ctx.memoryStore.listPlaybooks()).map(({ name }) => name)).toEqual(['a-guess'])
+    type Append = (type: string, data: object, op?: object) => void
+    const next: Append = (type, data, op) => { (session.append.bind(session) as Append)(type, data, op) }
+    next('turn/start', { turn: 2 })
+    next('user/message', createUserMessage({ content: [{ type: 'text', text: 'continue' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
+    WORK.forEach(([name, args, error], at) => {
+      const callId = ToolCallId(`more-${String(at)}`)
+      next('tool/call', { turn: 2, step: 1, callId, name, arguments: JSON.stringify(args) })
+      next('tool/result', { turn: 2, step: 1, message: {
+        role: 'tool', toolCallId: callId, content: [{ type: 'text', text: error ?? 'done' }], ...error === undefined ? {} : { isError: true },
+      } }, { surfaceOp: 'append' })
+    })
+    next('turn/end', { turn: 2, reason: { kind: 'completed' } })
+    await ctx.memoryStore.finishLessons()
+    expect((await ctx.memoryStore.listPlaybooks()).map(({ name }) => name)).toEqual(['deploy-script-needs-region'])
+  })
+
   it('counts no run that ended with a failure', async () => {
     const { ctx } = await host()
     await play(ctx, WORK)

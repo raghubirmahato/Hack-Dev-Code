@@ -94,8 +94,9 @@ describe('assertSafeOpenTarget', () => {
   })
 
   it('knows the plain name of an app from a file, folder or address', () => {
-    for (const name of ['Settings', 'Visual Studio Code', 'gnome-control-center']) expect(namesApp(name)).toBe(true)
-    for (const target of ['notes.txt', '/home/me', 'C:\\x', 'https://example.com', 'ms-settings:display', 'src']) expect(namesApp(target === 'src' ? import.meta.dirname : target)).toBe(false)
+    for (const name of ['Settings', 'Visual Studio Code', 'gnome-control-center']) expect(namesApp(name, 'linux')).toBe(true)
+    for (const target of ['notes.txt', '/home/me', 'C:\\x', 'https://example.com', 'ms-settings:display', 'src']) expect(namesApp(target === 'src' ? import.meta.dirname : target, 'linux')).toBe(false)
+    expect(namesApp('cmd', 'win32')).toBe(false)
   })
 
   it('refuses empty targets and targets containing control characters', () => {

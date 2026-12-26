@@ -607,6 +607,9 @@ def view_beyond(node, point):
     try:
         while isinstance(node, Node) and node.parent is not None and node.parent.parent is not None:
             node, content = node.parent, node
+            if kind(node) in ('ComboBox', 'MenuItem'):
+                # An open list lies above the area its button is in.
+                return None
             if kind(node) not in ('Filler', 'Panel', 'ScrollPane', 'Viewport'):
                 continue
             x, y, width, height = on_screen(node)

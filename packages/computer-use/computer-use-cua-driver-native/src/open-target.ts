@@ -155,8 +155,9 @@ export function assertSafeOpenTarget(target: string): string {
 /**
  * Whether what is to be opened is the plain name of an app, such as `Settings`, and not a file, folder or address.
  * @param target - what was asked for.
+ * @param platform - the system; Windows finds a program by such a name itself.
  * @returns true for words without a path, scheme or file ending that name no file here.
  */
-export function namesApp(target: string): boolean {
-  return /^[\p{L}\p{N}][\p{L}\p{N} +_-]*$/u.test(target) && !existsSync(target)
+export function namesApp(target: string, platform: string = process.platform): boolean {
+  return platform !== 'win32' && /^[\p{L}\p{N}][\p{L}\p{N} +_-]*$/u.test(target) && !existsSync(target)
 }

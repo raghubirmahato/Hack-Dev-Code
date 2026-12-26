@@ -391,7 +391,8 @@ export class Reflector {
     })
     const lessons = [...wrong, ...alike.filter(own).filter(({ name }) => !failed.has(name))].slice(0, KNOWN_LESSONS)
     const early = this.provisional.get(session) ?? new Set<string>()
-    const ended = !running && !tasks.some(task => task.unfinished === true)
+    // A task that was broken off and then finished is judged by its end.
+    const ended = !running && tasks.length > 0 && tasks.at(-1)?.unfinished !== true
     const noted = ended ? await Promise.all([...early].map(name => this.store.getPlaybook(name))) : []
     // One that has helped already was right.
     const notedEarly = noted.filter(lesson => lesson !== undefined).filter(({ successCount }) => successCount === 0).map(({ name }) => name)
@@ -453,8 +454,9 @@ export class Reflector {
       kept.add(name)
       this.ctx.logger.info('memory-store: learned "%s" from session %s', name, session.id)
     }
-    if (running) this.provisional.set(session, new Set([...early, ...fresh]))
-    else {
+    if (!ended) {
+      if (tasks.length > 0) this.provisional.set(session, new Set([...early, ...fresh]))
+    } else {
       this.provisional.delete(session)
       // Only what the end of the task proved wrong goes: another lesson, or silence about this one, proves nothing.
       const rejected: unknown = answer['wrong']

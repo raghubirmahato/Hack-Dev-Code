@@ -42,7 +42,7 @@ export type ControlSelection =
 const ROLE_BONUS = 5
 
 /** Roles that only show something. Their name loses a tie against a control's, which is what a person would press. */
-const PASSIVE_ROLES: ReadonlySet<string> = new Set(['text', 'image', 'label', 'icon', 'pane', 'panel', 'group', 'grouping', 'statusbar'])
+const PASSIVE_ROLES: ReadonlySet<string> = new Set(['text', 'image', 'label', 'pane', 'panel', 'group', 'grouping', 'statusbar'])
 
 /** What a control loses that is not on screen, such as the item of a closed menu beside the toolbar button that is. */
 const HIDDEN_PENALTY = 2

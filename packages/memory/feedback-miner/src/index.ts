@@ -564,29 +564,28 @@ export class FeedbackMinerService extends Service {
   private async open(): Promise<DatabaseSync> {
     if (this.db !== undefined) return this.db
     if (this.opening !== undefined) return this.opening
-    this.opening = this.openFile().catch(async (error: unknown) => {
-      if (!await this.replace(error)) throw error
-      return this.openFile()
-    }).finally(() => { this.opening = undefined })
-    return this.opening
+    return this.startOpening(this.openFile().catch((error: unknown) => this.exchange(error)))
   }
 
-  /** Exchange a damaged file, once in this process. */
-  private async replace(error: unknown): Promise<boolean> {
-    if (this.replaced || this.dbPath === ':memory:' || !isDamaged(error)) return false
+  private startOpening(work: Promise<DatabaseSync>): Promise<DatabaseSync> {
+    const opening = work.finally(() => { if (this.opening === opening) this.opening = undefined })
+    this.opening = opening
+    return opening
+  }
+
+  /** Exchange a damaged file, once in this process, and open what is in its place; any other failure stays one. */
+  private async exchange(error: unknown): Promise<DatabaseSync> {
+    if (this.replaced || this.dbPath === ':memory:' || !isDamaged(error)) throw error
     this.replaced = true
-    this.db?.close()
-    this.db = undefined
     try {
-      const restored = await replaceDamaged(this.dbPath)
-      this.ctx.logger.warn(
-        'feedback-miner: the database "%s" was damaged and set aside; %s', this.dbPath, restored ? 'its last daily copy is used' : 'a new one was started',
-      )
-      return true
+      const now = await replaceDamaged(this.dbPath)
+      const place = { copy: 'its last daily copy is used', new: 'a new one was started', mended: 'another process has mended it' }[now]
+      this.ctx.logger.warn('feedback-miner: the database "%s" was damaged and set aside; %s', this.dbPath, place)
     } catch (failed) {
       this.ctx.logger.warn('feedback-miner: the damaged database could not be replaced: %s', failed instanceof Error ? failed.message : String(failed))
-      return false
+      throw error
     }
+    return this.openFile()
   }
 
   private async openFile(): Promise<DatabaseSync> {
@@ -656,7 +655,15 @@ export class FeedbackMinerService extends Service {
       return fn(db)
     } catch (error) {
       if (error instanceof FeedbackMinerError) throw error
-      if (await this.replace(error)) return this.runDb(operation, fn)
+      if (isDamaged(error) && !this.replaced && this.dbPath !== ':memory:') {
+        if (this.db === db) {
+          db.close()
+          this.db = undefined
+          // Whoever asks meanwhile waits for the exchange instead of opening the file in the middle of it.
+          void this.startOpening(this.exchange(error)).catch(() => undefined)
+        }
+        return this.runDb(operation, fn)
+      }
       throw new FeedbackMinerError(
         `Feedback miner SQLite failure during ${operation}: ${error instanceof Error ? error.message : String(error)}`,
         'FEEDBACK_DB_ERROR',

@@ -231,6 +231,10 @@ describe('what another computer learned', () => {
     expect(await memory.importLearned(from)).toMatchObject({ facts: 3 })
     const holding = contents(await memory.aboutPerson(10, new Set()))
     expect(holding.toSorted()).toEqual(['The person drinks tea.', 'The person lives in Pokhara.'])
+    // One that was only set aside there for not being used stays here, where it came up since.
+    await memory.recallEpisodes('Pokhara')
+    const unused = { lessons: [], facts: [{ ...fact, content: 'The person lives in Pokhara.', updatedAt: 3, archivedAt: Date.now() - 1_000 }] }
+    expect(await memory.importLearned(unused)).toMatchObject({ facts: 0 })
     // The same file once more changes nothing.
     expect(await memory.importLearned(from)).toMatchObject({ facts: 0 })
   })
