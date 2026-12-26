@@ -199,6 +199,11 @@ function voicePreferenceToView(preference: VoicePreference): LearningVoicePrefer
   }
 }
 
+/** The day as the person's calendar has it, such as `2026-12-27`. */
+function localDay(now: Date): string {
+  return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(part => String(part).padStart(2, '0')).join('-')
+}
+
 function errorCodeOf(error: unknown): string | undefined {
   if (!(error instanceof Error) || !('code' in error)) return undefined
   const value: unknown = Reflect.get(error, 'code')
@@ -388,7 +393,7 @@ export class LearningController extends TypertRemoteService {
       const learned = await memory.exportLearned()
       const sources = await this.ctx.get('brain')?.store.exportSources() ?? []
       const downloads = join(homedir(), 'Downloads')
-      const path = join(existsSync(downloads) ? downloads : homedir(), `${SAVED_KIND}-${new Date().toISOString().slice(0, 10)}.json`)
+      const path = join(existsSync(downloads) ? downloads : homedir(), `${SAVED_KIND}-${localDay(new Date())}.json`)
       // Readable by its owner only: it tells much about the person.
       await writeFile(path, `${JSON.stringify({ kind: SAVED_KIND, format: 1, ...learned, sources })}\n`, { mode: 0o600 })
       return { path, facts: learned.facts.length, lessons: learned.lessons.length, sources: sources.length }

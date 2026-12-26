@@ -3,7 +3,7 @@
 /** English copy for the Settings Learning page. */
 export const en = {
   'title': 'Learning',
-  'intro': 'Review recurring issues, experience metrics, and reusable or self-healed playbooks from past tasks.',
+  'intro': 'What was learned from you and from past tasks: facts about you, lessons, recurring problems and how well things went.',
   'refresh': 'Refresh',
   'retry': 'Retry',
   'reload': 'Reload',
@@ -18,8 +18,8 @@ export const en = {
   'transfer.path': 'Full path of a saved file',
   'transfer.bringIn': 'Bring in',
   'transfer.busy': 'Working…',
-  'transfer.saved': 'Saved {facts} facts, {lessons} lessons and {sources} studied sources to {path}.',
-  'transfer.added': 'New here: {facts} facts, {lessons} lessons and {sources} studied sources. Nothing here was lost; lessons with a newer version in the file were updated.',
+  'transfer.saved': 'Saved to {path}. Facts: {facts}, lessons: {lessons}, studied sources: {sources}.',
+  'transfer.added': 'New here: facts {facts}, lessons {lessons}, studied sources {sources}. Nothing here was lost; lessons with a newer version in the file were updated.',
   'pitfalls.title': 'Known pitfalls',
   'pitfalls.empty': 'No open known pitfalls. Recurring tool errors and voice corrections appear here.',
   'pitfalls.unavailable': 'Feedback mining is not enabled on this Host.',

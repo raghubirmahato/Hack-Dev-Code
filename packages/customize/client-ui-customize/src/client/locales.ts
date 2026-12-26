@@ -17,7 +17,7 @@ export type CustomizeLocaleKey =
   | 'connectorClientIdRequired'
   | 'serversIntro' | 'serversCount' | 'serversCountOne' | 'serverSwitch' | 'serverCustom' | 'serverRemove' | 'serverSave' | 'serverFolders'
   | 'serverAddTitle' | 'serverCommand' | 'serverAdd' | 'pluginsNote' | 'listShowingCount'
-  | 'appsReach' | 'appAdd' | 'appAddHint' | 'appAddPath' | 'appAddName' | 'appNoMatchHint' | 'appBlock' | 'appAllow' | 'appBlocked'
+  | 'connectorsTitle' | 'appsReach' | 'appAdd' | 'appAddHint' | 'appAddPath' | 'appAddName' | 'appNoMatchHint' | 'appBlock' | 'appAllow' | 'appBlocked'
   | 'appBlockedNote' | 'appAllowedNote' | 'appMissing' | 'appMissingHint' | 'appByAgent'
   | 'appsIntro' | 'appsConnectedTitle' | 'appsInstalledTitle' | 'appsCount' | 'appsCountOne' | 'appsShowingCount'
   | 'appShowMore' | 'appReady' | 'appOff' | 'appStatusChecking' | 'appStatusLimited' | 'appStatusUnavailable'
@@ -104,6 +104,7 @@ export const en = {
   siteRenameTitle: 'Rename {name}',
   siteAccountTitle: 'Another account of {name}',
   siteAccountHint: '{name} stays as it is. Name the other account, such as Work; then sign in with it in the window that opens.',
+  connectorsTitle: 'Services',
   connectorsIntro: 'A connector signs in to a service in your browser and lets the agent use it. '
     + 'The sign-in is kept in the credential store.',
   connectorsCount: '{count} connectors',
@@ -146,7 +147,7 @@ export const en = {
   appNoMatchHint: 'If the program is on this computer, add it by its path.',
   appBlock: 'Never use',
   appAllow: 'Allow again',
-  appBlocked: 'Never used',
+  appBlocked: 'Blocked',
   appBlockedNote: 'Agents will not open, read or operate {name} any more.',
   appAllowedNote: 'Agents may use {name} again.',
   appMissing: 'Not found',

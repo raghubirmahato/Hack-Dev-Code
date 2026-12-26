@@ -288,6 +288,7 @@ function ConnectorsPage({ t, busy, run, face, rows, total, connectTo, fail }: Pa
   return (
     <>
       <div className={css.head}>
+        <h3 className={css.subheading}>{t('connectorsTitle')}</h3>
         <p className={css.intro}>{t('connectorsIntro')}</p>
         <Tag tone="neutral">{countSummary(t, rows.length, total, 'connectorsCountOne', 'connectorsCount')}</Tag>
       </div>
