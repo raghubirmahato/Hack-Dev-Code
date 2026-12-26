@@ -7,6 +7,7 @@
  * @module @hackdevcode/dsh-http-proxy/install
  */
 
+import { getDefaultAutoSelectFamilyAttemptTimeout, setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net'
 import type { Dispatcher, Pool } from 'undici'
 import {
   isSupportedProxyUrl,
@@ -300,8 +301,23 @@ export function proxyEnvironmentForChild(): Readonly<Record<string, string | und
   return overlay
 }
 
+/** What Node gives each address of a server to answer, unless it was started with another limit. */
+const NODE_ATTEMPT_MS = 250
+/** Enough for a server on the other side of the world and one lost packet, which is sent again after a second. */
+const ATTEMPT_MS = 1_500
+
+/**
+ * Give each address of a server longer to answer. With 250 ms, a server that is a little slower than that counts as
+ * unreachable as soon as the addresses tried after it are, as IPv6 ones often are, so requests failed one after another
+ * on a working connection.
+ */
+function allowSlowConnections(): void {
+  if (getDefaultAutoSelectFamilyAttemptTimeout() === NODE_ATTEMPT_MS) setDefaultAutoSelectFamilyAttemptTimeout(ATTEMPT_MS)
+}
+
 /**
  * Resolve this process's proxy policy from `env` and install it.
+ * It also gives slow connections the time they need.
  *
  * Resolution, reporting, and installation are one operation because no caller needs them apart: the
  * launcher does all three in sequence before the first plugin mounts, and a policy resolved but not
@@ -321,6 +337,7 @@ export async function installProxyFromEnvironment(
   report: (message: string) => void,
   options: DispatcherOptions = {},
 ): Promise<() => Promise<void>> {
+  allowSlowConnections()
   const { policy, diagnostics } = resolveProxyPolicy(env)
   for (const diagnostic of diagnostics) report(diagnostic.message)
   return await installGlobalProxy(policy, options)

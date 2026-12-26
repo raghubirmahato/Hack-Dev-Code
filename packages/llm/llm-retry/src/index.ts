@@ -64,11 +64,18 @@ const NEVER_RETRIED: ReadonlySet<string> = new Set([
   'CONTENT_REFUSED', 'CONTEXT_WINDOW_EXCEEDED', 'MODEL_UNSUPPORTED', 'NO_ADAPTER', 'INVALID_CONFIG',
 ])
 
-function localDelay(config: ResolvedRetryPolicy, retry: number, random: () => number): number {
+/**
+ * Longest wait after a lost connection. Trying costs nobody anything while the network is down, and work goes on soon
+ * after it is back.
+ */
+const NETWORK_MAX_DELAY_MS = 15_000
+
+function localDelay(config: ResolvedRetryPolicy, retry: number, code: string, random: () => number): number {
   const exponent = Math.min(retry - 1, 1024)
-  const exponential = Math.min(config.initialDelayMs * 2 ** exponent, config.maxDelayMs)
+  const longest = retryFailureClass(code) === 'network' ? Math.min(NETWORK_MAX_DELAY_MS, config.maxDelayMs) : config.maxDelayMs
+  const exponential = Math.min(config.initialDelayMs * 2 ** exponent, longest)
   const jitter = 1 - config.jitterRatio + 2 * config.jitterRatio * random()
-  return Math.min(exponential * jitter, config.maxDelayMs)
+  return Math.min(exponential * jitter, longest)
 }
 
 /** Identify a policy, and in normal mode the failure class, whose retries are counted together. */
@@ -242,12 +249,12 @@ export async function apply(ctx: Context, config: Config = {}, internals: RetryI
       && failure.providerRetryAfterMs > 0) {
       if (failure.providerRetryAfterMs > policy.maxDelayMs) {
         if (policy.mode === 'normal') return next()
-        delayMs = localDelay(policy, retry, random)
+        delayMs = localDelay(policy, retry, failure.code, random)
       } else {
         delayMs = failure.providerRetryAfterMs
       }
     } else {
-      delayMs = localDelay(policy, retry, random)
+      delayMs = localDelay(policy, retry, failure.code, random)
     }
 
     return backoff(agent, turn, step, failure, provider, policy, policyKey, retry, retryId, delayMs, signal)

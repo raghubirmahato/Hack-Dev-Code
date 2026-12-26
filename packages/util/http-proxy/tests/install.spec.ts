@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { createServer, type Server } from 'node:http'
-import type { AddressInfo } from 'node:net'
+import { getDefaultAutoSelectFamilyAttemptTimeout, setDefaultAutoSelectFamilyAttemptTimeout, type AddressInfo } from 'node:net'
 import { afterEach, beforeAll, afterAll, describe, expect, it } from 'vitest'
 import { getGlobalDispatcher } from 'undici'
 import {
@@ -94,6 +94,18 @@ async function withCleanProxyEnv(run: () => Promise<void>): Promise<void> {
     }
   }
 }
+
+describe('slow connections', () => {
+  const before = getDefaultAutoSelectFamilyAttemptTimeout()
+  afterEach(() => { setDefaultAutoSelectFamilyAttemptTimeout(before) })
+
+  it.each([[250, 1_500], [4_000, 4_000]])('turns the limit of %i ms for each address into %i ms', async (given, expected) => {
+    setDefaultAutoSelectFamilyAttemptTimeout(given)
+    const dispose = await installProxyFromEnvironment({ get: () => undefined }, () => {})
+    expect(getDefaultAutoSelectFamilyAttemptTimeout()).toBe(expected)
+    await dispose()
+  })
+})
 
 describe('installProxyFromEnvironment', () => {
   it('routes the built-in global fetch through the proxy', async () => {

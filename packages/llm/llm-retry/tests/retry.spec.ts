@@ -233,7 +233,7 @@ describe('provider-routed retry policy', () => {
       step: 1,
       provider: 'mock',
       mode: 'normal',
-      policyKey: '["normal",2,40,2,["RATE_LIMIT","SERVER"],500,60000,0,"other"]',
+      policyKey: '["normal",2,130,2,["RATE_LIMIT","SERVER"],500,60000,0,"other"]',
       retry: 1,
       maxRetries: 2,
       delayMs: 500,
@@ -406,6 +406,23 @@ describe('provider-routed retry policy', () => {
       expect(chain.map(event => event.data.retry)).toEqual(chain.map((_event, index) => index + 1))
       expect(new Set(chain.map(event => event.data.retryId)).size).toBe(1)
     }
+  })
+
+  it('tries a lost connection again at least every 15 seconds, an outage less often', async () => {
+    const waits = async (code: BuiltinLlmFailureCode): Promise<number> => {
+      vi.useFakeTimers()
+      const adapter = new ScriptedAdapter([...Array.from({ length: 9 }, () => new LlmError('unavailable', code)), textResponse('recovered')])
+      ;({ ctx: context } = await harness(adapter, { mock: { mode: 'normal' } }, undefined, { random: () => 0.5 }))
+      const agent = await context.agentLoop.create(brandString<SessionId>(`retry-${code}`), { provider: 'mock', model: 'mock' })
+      const idle = waitForIdle(context, agent)
+      agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
+      await vi.runAllTimersAsync()
+      await idle
+      return Math.max(...agent.session.snapshotEvents().flatMap(event => event.type === 'llm/retry' ? [event.data.delayMs] : []))
+    }
+    expect(await waits('TRANSPORT')).toBe(15_000)
+    await context?.fiber.dispose()
+    expect(await waits('SERVER')).toBe(60_000)
   })
 
   it('ends promptly when the turn is cancelled while waiting out an outage', async () => {

@@ -17,7 +17,7 @@ describe('provider retry policy', () => {
     expect(policy).toEqual({
       mode: 'normal',
       maxRetries: 5,
-      networkRetries: 40,
+      networkRetries: 130,
       outageRetries: 15,
       retryableCodes: ['EMPTY_RESPONSE', 'INVALID_TOOL_ARGUMENTS', 'MALFORMED_RESPONSE', 'RATE_LIMIT', 'STREAM_CLOSED', 'SERVER', 'TIMEOUT', 'TRANSPORT'],
       initialDelayMs: 500,
@@ -48,7 +48,7 @@ describe('provider retry policy', () => {
     expect(policy).toEqual({
       mode: 'normal',
       maxRetries: 4,
-      networkRetries: 40,
+      networkRetries: 130,
       outageRetries: 4,
       retryableCodes: ['BUSY'],
       initialDelayMs: 25,

@@ -13,9 +13,9 @@ import { EMPTY_RESPONSE_CODE, RETRY_CODE_CHOICES } from './error.ts'
 import type { BuiltinLlmFailureCode } from './error.ts'
 
 const DEFAULT_MAX_RETRIES = 5
-// A dropped connection is waited out: with the 60 s delay cap, 40 retries cover about half an hour offline, after
-// which the failed step runs again from where it stopped.
-const DEFAULT_NETWORK_RETRIES = 40
+// A dropped connection is waited out: with at most 15 s between tries, 130 retries cover about half an hour offline,
+// after which the failed step runs again from where it stopped.
+const DEFAULT_NETWORK_RETRIES = 130
 /** Failure codes that mean the connection itself failed, which {@link retryBudget} gives the longer network budget. */
 export const NETWORK_FAILURE_CODES: readonly string[] = Object.freeze(['TRANSPORT', 'STREAM_CLOSED'])
 // A provider outage often lasts minutes: with the same delay cap, 15 retries cover about nine of them.
@@ -58,7 +58,7 @@ export interface NormalRetryPolicyConfig {
   maxRetries?: number
   /**
    * Retries for a failed connection (`TRANSPORT`, `STREAM_CLOSED`), so a task waits out a network outage and
-   * resumes at the same step (default 40; never fewer than `maxRetries`).
+   * resumes at the same step (default 130; never fewer than `maxRetries`).
    */
   networkRetries?: number
   /** Stable failure codes eligible for this policy. */
