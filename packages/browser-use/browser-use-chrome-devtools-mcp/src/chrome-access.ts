@@ -4,10 +4,10 @@
  * @module @hackdevcode/dsh-browser-use-chrome-devtools-mcp/chrome-access
  */
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readlinkSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { connect } from 'node:net'
-import { homedir } from 'node:os'
+import { homedir, hostname } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { ChromeChannel } from './relay.ts'
 
@@ -85,12 +85,38 @@ export const ASK_REST_MS = 7 * 24 * 60 * 60_000
 
 /**
  * Whether Chrome is running on its user data folder: it holds `lockfile` (Windows) or the `SingletonLock` link (Linux
- * and macOS) there while it runs.
+ * and macOS) there while it runs. Both stay behind when Chrome or the computer crashed, so the lock is tested and not
+ * only looked for.
  * @param userDataDir - Chrome's user data folder.
  * @returns true while Chrome runs.
  */
 export function chromeRunning(userDataDir: string): boolean {
-  return existsSync(join(userDataDir, 'lockfile')) || existsSync(join(userDataDir, 'SingletonLock'))
+  if (process.platform === 'win32') {
+    try {
+      closeSync(openSync(join(userDataDir, 'lockfile'), 'r+'))
+      return false
+    } catch (error) {
+      // A running Chrome shares the file with nobody.
+      return (error as NodeJS.ErrnoException).code !== 'ENOENT'
+    }
+  }
+  let holder: string
+  try {
+    holder = readlinkSync(join(userDataDir, 'SingletonLock'))
+  } catch (_noLock) {
+    // Chrome removes its lock when it quits.
+    return false
+  }
+  // The link points at no file; its text is the host name and the process number.
+  const at = holder.lastIndexOf('-')
+  const pid = Number(holder.slice(at + 1))
+  if (holder.slice(0, at) !== hostname() || !Number.isInteger(pid) || pid <= 0) return true
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ESRCH'
+  }
 }
 
 /** Options for {@link shouldAskForRemoteDebugging}. */

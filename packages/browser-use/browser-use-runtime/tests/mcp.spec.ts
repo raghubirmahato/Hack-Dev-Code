@@ -738,7 +738,7 @@ describe('Session MCP Loader composition', () => {
     await owner.dispose()
   })
 
-  it('initializes only future activations after provider reload', async () => {
+  it('serves the conversations that are open already when the provider is loaded again', async () => {
     const { ctx, root, browser } = await load()
     await browser.dispose()
     const existing = await ctx.agents.create({ sessionId: brandString<SessionId>('existing') })
@@ -748,11 +748,40 @@ describe('Session MCP Loader composition', () => {
         mountSessionMcp(inner, { name: 'browser-fixture', exclusive: false, command: process.execPath, args: [fixture, root] })
       },
     })
-    expect((await warm(ctx, existing.agent)).tools).toEqual([])
+    await vi.waitFor(() => { expect(ctx.tools.getAll(existing.agent).some(tool => tool.name === TOOL)).toBe(true) }, { timeout: 10_000 })
     const future = await ctx.agents.create({ sessionId: brandString<SessionId>('future') })
     expect((await warm(ctx, future.agent)).tools.some(tool => tool.name === TOOL)).toBe(true)
-    expect((await execute(ctx, existing.agent)).isError).toBe(true)
+    expect((await execute(ctx, existing.agent)).isError).toBe(false)
     expect((await execute(ctx, future.agent)).isError).toBe(false)
+  })
+
+  it('makes sure of the browser before each call, and lets the model read what is said about it', async () => {
+    const { ctx, root, browser } = await load()
+    await browser.dispose()
+    const seen: string[] = []
+    let answer: () => Promise<string | undefined> = async () => 'A browser of its own.'
+    await ctx.plugin({
+      inject: ['browserUse', 'agents', 'tools', 'systemPrompt', 'workingDirectory'],
+      apply(inner: Context) {
+        mountSessionMcp(inner, {
+          name: 'browser-fixture', exclusive: false, command: process.execPath, args: [fixture, root],
+          beforeCall: (_agent, tool) => { seen.push(tool); return answer() },
+        })
+      },
+    })
+    const { agent } = await ctx.agents.create({ sessionId: brandString<SessionId>('told') })
+    await warm(ctx, agent)
+    const first = await execute(ctx, agent)
+    expect(first.isError).toBe(false)
+    expect(first.additionalContexts?.map(message => message.content)).toEqual([[{ type: 'text', text: 'A browser of its own.' }]])
+    answer = async () => undefined
+    const quiet = await execute(ctx, agent)
+    expect(quiet.additionalContexts ?? []).toEqual([])
+    answer = async () => { throw new Error('the person has not answered yet') }
+    const waiting = await execute(ctx, agent)
+    expect(waiting.isError).toBe(true)
+    expect(JSON.stringify(waiting.content)).toContain('the person has not answered yet')
+    expect(seen).toHaveLength(3)
   })
 
   it('resolves deferred browser arguments once for each new Session', async () => {

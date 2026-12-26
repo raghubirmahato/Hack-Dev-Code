@@ -157,8 +157,26 @@ interface ClientState {
   autoAttach: boolean
   /** Whether this client enabled Target.setDiscoverTargets at the browser level. */
   discoverTargets: boolean
+  /** Tabs of the person this client was given. */
+  readonly offered: Set<string>
   /** Whether this client has been released and must receive no further messages or commands. */
   released: boolean
+}
+
+/** How a relay serves its clients. */
+export interface RelayOptions {
+  /**
+   * True (the default) opens each client's new tabs in its own private browser context; false opens them in the person's
+   * own profile, with its sign-ins. A tab then belongs to the client that opened it, and every client can use the tabs
+   * the person opened.
+   */
+  readonly isolateContexts?: boolean
+  /** Whether a refusal leads to asking for the endpoint once more, because another browser can take over. */
+  readonly afterRefusal?: 'fail' | 'ask-again'
+  /** Whether the browser the endpoint named last asks the person, so that a refused connection is their answer; true by default. */
+  readonly asksPerson?: () => boolean
+  /** Called when the relay closes. */
+  readonly onClose?: () => void
 }
 
 /** One in-flight client command awaiting a response from upstream Chrome. */
@@ -200,9 +218,15 @@ export interface ChromeRefusal {
   by: string | undefined
 }
 
+/** The person clicked Cancel on Chrome's question. */
+class ChromeDeclinedError extends BrowserSessionError {}
+
+/** How long a connection may wait for the person before a call reports it, below the time a tool call may take. */
+const ANSWER_MS = 40_000
+
 /** What a refused connection tells the model. */
 function declined(): BrowserSessionError {
-  return new BrowserSessionError(
+  return new ChromeDeclinedError(
     'the person did not allow the connection to their Chrome, and is not asked again until Chrome restarts; a new conversation uses a separate browser',
     'BROWSER_UNAVAILABLE',
   )
@@ -213,6 +237,8 @@ export class CdpRelay {
   private server: WebSocketServer | undefined
   private upstream: WebSocket | undefined
   private opening: Promise<WebSocket> | undefined
+  /** The socket that is being opened. */
+  private dialled: WebSocket | undefined
   private closed = false
   private nextId = 1
   private nextRelayId = RELAY_IDS
@@ -230,6 +256,10 @@ export class CdpRelay {
   private readonly targetOwner = new Map<string, ClientState>()
   /** Tabs requested in the person's own profile that Chrome has not reported as attached yet, oldest first. */
   private creations: TabCreation[] = []
+  /** Sessions on tabs the person opened, which several clients may use at once. */
+  private readonly sharedSessions = new Set<string>()
+  /** Clients for which the relay itself is attaching to a tab of the person, by target, in the order asked. */
+  private readonly offers = new Map<string, ClientState[]>()
   /** Recently disposed context ids so late Target.attachedToTarget events are never handed to another client. */
   private readonly disposedContexts = new Set<string>()
   /** The secret path segment a client must present. */
@@ -242,18 +272,21 @@ export class CdpRelay {
   /**
    * @param endpoint - resolves Chrome's browser WebSocket endpoint when the first client arrives.
    * @param connect - opens the upstream socket; replaceable in tests.
-   * @param options - `isolateContexts` (default true) opens each client's new tabs in its own private browser context;
-   *   false opens them in the person's own profile, with its sign-ins, while each tab still belongs to the client
-   *   that opened it.
+   * @param options - how clients are served.
    * @param refusal - where a refusal is remembered; shared by relays that follow one another.
    */
   constructor(
     private readonly endpoint: () => Promise<string>,
     private readonly connect: (url: string) => WebSocket = url =>
       new WebSocket(url, { perMessageDeflate: false, maxPayload: 256 * 1024 * 1024 }),
-    private readonly options: { readonly isolateContexts?: boolean } = {},
+    private readonly options: RelayOptions = {},
     private readonly refusal: ChromeRefusal = { by: undefined },
   ) {}
+
+  /** Whether a connection is being opened, possibly while the person is asked. */
+  get connecting(): boolean {
+    return this.opening !== undefined
+  }
 
   /** Whether Chrome is connected now, which the person allowed. */
   get connected(): boolean {
@@ -267,6 +300,44 @@ export class CdpRelay {
   async refused(): Promise<boolean> {
     if (this.refusal.by === undefined) return false
     return await this.endpoint().catch(() => undefined) === this.refusal.by
+  }
+
+  /**
+   * Connect to Chrome before a client needs it, so that a question on the person's screen is reported as such.
+   * @param timeoutMs - how long to wait for the person.
+   * @param signal - cancels the wait; the question stays.
+   * @returns resolves once Chrome is connected.
+   * @throws when it cannot be reached, was declined, or the person has not answered yet.
+   */
+  async ready(timeoutMs: number = ANSWER_MS, signal?: AbortSignal): Promise<void> {
+    if (this.connected) return
+    const opening = this.open()
+    opening.then(() => { this.failure = undefined }, (error: unknown) => {
+      this.failure = error instanceof Error ? error.message : String(error)
+    })
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let abort: (() => void) | undefined
+    try {
+      const waited = await Promise.race([
+        opening.then(() => 'open' as const),
+        new Promise<'waiting'>((resolve) => { timer = setTimeout(() => { resolve('waiting') }, timeoutMs) }),
+        new Promise<'waiting'>((resolve) => { abort = () => { resolve('waiting') }; signal?.addEventListener('abort', abort, { once: true }) }),
+      ])
+      signal?.throwIfAborted()
+      if (waited === 'open') return
+    } finally {
+      clearTimeout(timer)
+      if (abort !== undefined) signal?.removeEventListener('abort', abort)
+    }
+    throw new BrowserSessionError(
+      'Chrome is asking the person whether Hack Dev Code may connect, and they have not answered yet. Nothing was done. Ask them to click Allow in Chrome, then make this call again',
+      'BROWSER_UNAVAILABLE',
+    )
+  }
+
+  /** Let go of the browser that is connected now, so that the next call chooses again. */
+  disconnect(): void {
+    this.upstream?.close()
   }
 
   /**
@@ -314,6 +385,7 @@ export class CdpRelay {
    * @returns resolves once the local WebSocket server has closed.
    */
   async close(): Promise<void> {
+    if (!this.closed) this.options.onClose?.()
     this.closed = true
     this.rejectRelayPending('Chrome relay closed')
     for (const state of [...this.clients.values()]) {
@@ -333,6 +405,8 @@ export class CdpRelay {
     this.disposedContexts.clear()
     this.upstream?.close()
     this.upstream = undefined
+    // A question that is still open goes away with the socket that asked it.
+    this.dialled?.terminate()
     const server = this.server
     this.server = undefined
     if (server !== undefined) await new Promise<void>((resolve) => { server.close(() => { resolve() }) })
@@ -351,6 +425,7 @@ export class CdpRelay {
       draining: false,
       autoAttach: false,
       discoverTargets: false,
+      offered: new Set(),
       released: false,
     }
     this.clients.set(socket, state)
@@ -381,75 +456,92 @@ export class CdpRelay {
   private open(): Promise<WebSocket> {
     if (this.isClosed()) return Promise.reject(new BrowserSessionError('Chrome relay closed', 'BROWSER_CLOSED'))
     if (this.upstream?.readyState === WebSocket.OPEN) return Promise.resolve(this.upstream)
-    this.opening ??= (async () => {
-      // The endpoint is read again on every connection: Chrome publishes a new port each time it starts.
-      const url = await this.endpoint()
-      if (this.isClosed()) throw new BrowserSessionError('Chrome relay closed', 'BROWSER_CLOSED')
-      // Asking again on every try would put the question back on the screen of a person who just answered it.
-      if (url === this.refusal.by) throw declined()
-      const socket = this.connect(url)
-      await new Promise<void>((resolve, reject) => {
-        const cleanup = (): void => {
-          socket.off('open', onOpen)
-          socket.off('error', onError)
-          socket.off('close', onClose)
-        }
-        const onOpen = (): void => { cleanup(); resolve() }
-        // A port file left by a Chrome that has quit points at nothing: say what to do rather than how it failed.
-        const onError = (error: Error): void => {
-          cleanup()
-          if (/Unexpected server response/iu.test(error.message)) {
-            this.refusal.by = url
-            reject(declined())
-            return
-          }
-          reject(new BrowserSessionError(
-            'Chrome is not running or remote debugging is off; open Chrome and allow it at chrome://inspect/#remote-debugging',
-            'BROWSER_UNAVAILABLE',
-            { cause: error },
-          ))
-        }
-        const onClose = (): void => {
-          cleanup()
-          this.refusal.by = url
-          reject(declined())
-        }
-        socket.once('open', onOpen)
-        socket.once('error', onError)
-        socket.once('close', onClose)
-      })
-      if (this.isClosed()) {
-        socket.close()
-        throw new BrowserSessionError('Chrome relay closed', 'BROWSER_CLOSED')
-      }
-      this.connections++
-      socket.on('message', (data: RawData) => { this.deliver(textOf(data)) })
-      socket.on('close', () => {
-        if (this.upstream !== socket) return
-        // Chrome quit or revoked the connection: the next client connects (and asks) again.
-        this.upstream = undefined
-        this.pending.clear()
-        this.rejectRelayPending('Chrome closed the connection')
-        this.sessionOwner.clear()
-        this.contextOwner.clear()
-        this.targetOwner.clear()
-        this.creations = []
-        this.disposedContexts.clear()
-        for (const state of [...this.clients.values()]) {
-          state.released = true
-          state.queued.length = 0
-          state.sessions.clear()
-          state.contexts.clear()
-          state.targets.clear()
-          state.socket.close(1011, 'Chrome closed the connection')
-        }
-        this.clients.clear()
-      })
-      socket.on('error', () => { socket.close() })
-      this.upstream = socket
-      return socket
-    })().finally(() => { this.opening = undefined })
+    this.opening ??= this.dial().catch((error: unknown) => {
+      if (this.options.afterRefusal !== 'ask-again' || this.isClosed() || !(error instanceof ChromeDeclinedError)) throw error
+      return this.dial()
+    }).finally(() => { this.opening = undefined })
     return this.opening
+  }
+
+  /** Open one upstream connection to the browser the endpoint names now. */
+  private async dial(): Promise<WebSocket> {
+    // The endpoint is read again on every connection: Chrome publishes a new port each time it starts.
+    const url = await this.endpoint()
+    if (this.isClosed()) throw new BrowserSessionError('Chrome relay closed', 'BROWSER_CLOSED')
+    // Asking again on every try would put the question back on the screen of a person who just answered it.
+    if (url === this.refusal.by) throw declined()
+    const socket = this.connect(url)
+    this.dialled = socket
+    await new Promise<void>((resolve, reject) => {
+      const cleanup = (): void => {
+        socket.off('open', onOpen)
+        socket.off('error', onError)
+        socket.off('close', onClose)
+      }
+      const onOpen = (): void => { cleanup(); resolve() }
+      // A port file left by a Chrome that has quit points at nothing: say what to do rather than how it failed.
+      const onError = (error: Error): void => {
+        cleanup()
+        if (/Unexpected server response/iu.test(error.message)) {
+          reject(this.turnedAway(url))
+          return
+        }
+        reject(new BrowserSessionError(
+          'Chrome is not running or remote debugging is off; open Chrome and allow it at chrome://inspect/#remote-debugging',
+          'BROWSER_UNAVAILABLE',
+          { cause: error },
+        ))
+      }
+      const onClose = (): void => {
+        cleanup()
+        reject(this.turnedAway(url))
+      }
+      socket.once('open', onOpen)
+      socket.once('error', onError)
+      socket.once('close', onClose)
+    })
+    this.dialled = undefined
+    if (this.isClosed()) {
+      socket.close()
+      throw new BrowserSessionError('Chrome relay closed', 'BROWSER_CLOSED')
+    }
+    this.connections++
+    socket.on('message', (data: RawData) => { this.deliver(textOf(data)) })
+    socket.on('close', () => {
+      if (this.upstream !== socket) return
+      // Chrome quit or revoked the connection: the next client connects (and asks) again.
+      this.upstream = undefined
+      this.pending.clear()
+      this.rejectRelayPending('Chrome closed the connection')
+      this.sessionOwner.clear()
+      this.contextOwner.clear()
+      this.targetOwner.clear()
+      this.creations = []
+      this.disposedContexts.clear()
+      this.sharedSessions.clear()
+      this.offers.clear()
+      for (const state of [...this.clients.values()]) {
+        state.released = true
+        state.queued.length = 0
+        state.sessions.clear()
+        state.contexts.clear()
+        state.targets.clear()
+        state.socket.close(1011, 'Chrome closed the connection')
+      }
+      this.clients.clear()
+    })
+    socket.on('error', () => { socket.close() })
+    this.upstream = socket
+    return socket
+  }
+
+  /** What a connection that was closed before it opened means. */
+  private turnedAway(url: string): BrowserSessionError {
+    if (this.options.asksPerson?.() === false) {
+      return new BrowserSessionError('the browser did not accept the connection; make this call again', 'BROWSER_UNAVAILABLE')
+    }
+    this.refusal.by = url
+    return declined()
   }
 
   /** Drain one client's inbound messages in strict FIFO order without blocking other clients. */
@@ -486,10 +578,15 @@ export class CdpRelay {
     // Keep global Target.setAutoAttach / Target.setDiscoverTargets enabled while another client still uses them.
     if (message.method === 'Target.setAutoAttach' && message.sessionId === undefined) {
       const enabled = message.params?.autoAttach === true
+      const joining = enabled && !state.autoAttach && this.anyOtherClient(state, other => other.autoAttach)
       state.autoAttach = enabled
       if (!enabled && this.anyOtherClient(state, other => other.autoAttach)) {
         this.replyResult(state, message.id, {})
         return undefined
+      }
+      // Chrome attaches each tab once for the whole connection, so a client that joins later is given the open tabs here.
+      if (joining && this.options.isolateContexts === false) {
+        return this.offerOpenTabs(state).then(() => { this.sendToUpstream(state, message) })
       }
     }
     if (message.method === 'Target.setDiscoverTargets' && message.sessionId === undefined) {
@@ -683,9 +780,12 @@ export class CdpRelay {
     if (typeof message.result?.sessionId === 'string') {
       client.sessions.add(message.result.sessionId)
       this.sessionOwner.set(message.result.sessionId, client)
-      if (owner.targetId !== undefined) {
-        client.targets.add(owner.targetId)
-        this.targetOwner.set(owner.targetId, client)
+      if (owner.targetId !== undefined && this.targetOwner.get(owner.targetId) !== client) {
+        if (this.options.isolateContexts === false) this.sharedSessions.add(message.result.sessionId)
+        else {
+          client.targets.add(owner.targetId)
+          this.targetOwner.set(owner.targetId, client)
+        }
       }
     }
     if (owner.method === 'Target.createBrowserContext' && typeof message.result?.browserContextId === 'string') {
@@ -736,12 +836,37 @@ export class CdpRelay {
       let owner: ClientState | undefined = typeof message.sessionId === 'string'
         ? this.sessionOwner.get(message.sessionId)
         : undefined
+      // What a tab of the person contains is as shared as the tab.
+      let shared = typeof message.sessionId === 'string' && this.sharedSessions.has(message.sessionId)
+      if (owner === undefined && message.sessionId === undefined && typeof targetId === 'string') {
+        const offered = this.offers.get(targetId)?.shift()
+        if (this.offers.get(targetId)?.length === 0) this.offers.delete(targetId)
+        if (offered?.released === true) {
+          this.free(attachedSessionId, message.params.waitingForDebugger === true)
+          return
+        }
+        if (offered !== undefined) {
+          owner = offered
+          shared = true
+        }
+      }
       if (owner === undefined && typeof ctxId === 'string') owner = this.contextOwner.get(ctxId)
       if (owner === undefined && typeof targetId === 'string') owner = this.targetOwner.get(targetId)
       if (owner === undefined && this.options.isolateContexts === false && message.sessionId === undefined) {
         owner = this.openerOf(targetInfo)
       }
-      if (owner === undefined && this.clients.size === 1) {
+      if (owner === undefined && this.options.isolateContexts === false && message.sessionId === undefined
+        && !(typeof ctxId === 'string' && this.disposedContexts.has(ctxId))) {
+        // The person's own tab, new or already open: Chrome attaches it once, and every further client gets its own session.
+        const [first, ...others] = [...this.clients.values()].filter(client => client.autoAttach && !client.released)
+        if (first !== undefined && (targetInfo?.type === 'tab' || targetInfo?.type === 'page' || others.length === 0)) {
+          owner = first
+          shared = true
+          if (typeof targetId === 'string') first.offered.add(targetId)
+          if (typeof targetId === 'string') for (const other of others) void this.offer(targetId, other)
+        }
+      }
+      if (owner === undefined && this.options.isolateContexts !== false && this.clients.size === 1) {
         const only = this.clients.values().next().value as ClientState
         const disposedForeign = typeof ctxId === 'string' && this.disposedContexts.has(ctxId)
         if (!disposedForeign && only.browserContextId === undefined) owner = only
@@ -752,7 +877,8 @@ export class CdpRelay {
       }
       owner.sessions.add(attachedSessionId)
       this.sessionOwner.set(attachedSessionId, owner)
-      if (typeof targetId === 'string') {
+      if (shared) this.sharedSessions.add(attachedSessionId)
+      else if (typeof targetId === 'string') {
         owner.targets.add(targetId)
         this.targetOwner.set(targetId, owner)
       }
@@ -766,6 +892,7 @@ export class CdpRelay {
       if (owner === undefined && typeof message.sessionId === 'string') owner = this.sessionOwner.get(message.sessionId)
       if (owner === undefined && typeof message.params.targetId === 'string') owner = this.targetOwner.get(message.params.targetId)
       this.sessionOwner.delete(detachedSessionId)
+      this.sharedSessions.delete(detachedSessionId)
       if (owner !== undefined) {
         owner.sessions.delete(detachedSessionId)
         this.sendToClient(owner, text)
@@ -843,6 +970,36 @@ export class CdpRelay {
     return index < 0 ? undefined : this.creations.splice(index, 1)[0]?.client
   }
 
+  /** Attach one client to a tab of the person that another client is attached to as well. */
+  private async offer(targetId: string, client: ClientState): Promise<void> {
+    // Joining clients and new tabs can cross; one session for each tab is enough.
+    if (client.offered.has(targetId)) return
+    client.offered.add(targetId)
+    this.offers.set(targetId, [...this.offers.get(targetId) ?? [], client])
+    // A tab that closed meanwhile is offered to nobody.
+    const answer = await this.request('Target.attachToTarget', { targetId, flatten: true }).catch(() => undefined)
+    if (answer?.error !== undefined || answer === undefined) {
+      this.offers.delete(targetId)
+      client.offered.delete(targetId)
+    }
+  }
+
+  /** Give a client that joined later every open tab that belongs to no other client. */
+  private async offerOpenTabs(client: ClientState): Promise<void> {
+    let answer: CdpMessage
+    try {
+      answer = await this.request('Target.getTargets', { filter: [{ type: 'tab' }, { exclude: true }] })
+    } catch (_connectionClosed) {
+      // The client is told of the lost connection by its own socket.
+      return
+    }
+    await Promise.all((answer.result?.targetInfos ?? []).map(async (info) => {
+      const { targetId, type } = info
+      if (type !== 'tab' || typeof targetId !== 'string' || this.targetOwner.has(targetId) || !this.targetVisibleTo(client, info)) return
+      await this.offer(targetId, client)
+    }))
+  }
+
   /** Determine whether a target entry from Target.getTargets is visible to a specific client. */
   private targetVisibleTo(client: ClientState, targetInfo: TargetInfo): boolean {
     const ctxId = targetInfo.browserContextId
@@ -869,6 +1026,7 @@ export class CdpRelay {
     const contexts = [...state.contexts]
     for (const sessionId of sessions) {
       if (this.sessionOwner.get(sessionId) === state) this.sessionOwner.delete(sessionId)
+      this.sharedSessions.delete(sessionId)
     }
     for (const browserContextId of contexts) {
       if (this.contextOwner.get(browserContextId) === state) this.contextOwner.delete(browserContextId)

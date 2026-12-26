@@ -692,9 +692,9 @@ export interface ChromeSiteConfig extends ChromeCapabilities {
   /** Initial window size for the fallback launch such as `1280x800`. */
   viewport?: string
   /**
-   * Use the person's own running Chrome, in their own profile with its sign-ins, whenever it allows remote debugging
-   * (Chrome 144 or newer, switched on once at chrome://inspect/#remote-debugging); a website session or the fallback
-   * launch is used otherwise. Checked when each Session opens.
+   * Use the person's own Chrome, in their own profile with its sign-ins, whenever it allows remote debugging (Chrome 144
+   * or newer, switched on once at chrome://inspect/#remote-debugging); a closed one that allowed it before is opened. A
+   * website session or a browser started here is used otherwise. Checked when a tool needs the browser.
    */
   preferRunningChrome?: boolean
   /**

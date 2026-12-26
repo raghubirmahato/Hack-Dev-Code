@@ -1,0 +1,825 @@
+diff --git a/build/src/McpContext.js b/build/src/McpContext.js
+index 7d342c6f72f8cd4edb382cf67dc9fb5584426064..de79a95ae757f0de191e3d0dc34b8d2afbfee124 100644
+--- a/build/src/McpContext.js
++++ b/build/src/McpContext.js
+@@ -217,6 +217,7 @@ export class McpContext {
+             page = await this.browser.newPage({ background });
+         }
+         const mcpPage = await this.#createMcpPage(page);
++        mcpPage.mayLeave = true;
+         await this.createPagesSnapshot();
+         this.selectPage(mcpPage);
+         return mcpPage;
+@@ -399,7 +400,7 @@ export class McpContext {
+                 sourceMaps: this.#options.sourceMaps,
+             });
+             this.#mcpPages.set(page, mcpPage);
+-            await mcpPage.init();
++            await Promise.race([mcpPage.init(), new Promise(resolve => setTimeout(resolve, 3000))]);
+         }
+         return mcpPage;
+     }
+@@ -409,7 +410,8 @@ export class McpContext {
+         // Prune orphaned #mcpPages entries (pages that no longer exist).
+         const currentPages = new Set(allPages);
+         for (const [page, mcpPage] of this.#mcpPages) {
+-            if (!currentPages.has(page)) {
++            // A tab that is only slow keeps its number and its snapshot.
++            if (!currentPages.has(page) && page.isClosed()) {
+                 mcpPage.dispose();
+                 this.#mcpPages.delete(page);
+             }
+@@ -432,8 +434,24 @@ export class McpContext {
+         }
+         return pages.map(p => p.pptrPage);
+     }
++    /** Tabs that did not answer, by target, with the time from which they are tried again. */
++    #silent = new WeakMap();
++    async #answers(target) {
++        if ((this.#silent.get(target) ?? 0) > Date.now()) return undefined;
++        let timer;
++        const page = await Promise.race([
++            target.page().catch(() => undefined),
++            new Promise((resolve) => { timer = setTimeout(() => { this.#silent.set(target, Date.now() + 60_000); resolve(undefined); }, 3000); }),
++        ]);
++        clearTimeout(timer);
++        return page;
++    }
+     async #fetchBrowserPages() {
+-        const allPages = (await this.browser.pages(this.#options.experimentalIncludeAllPages)).filter(page => {
++        // A tab that Chrome put to sleep or that is stuck in a script never answers; it must not hold up all the others.
++        const answering = await Promise.all(this.browser.targets().filter(target => target.type() === 'page'
++            || ((target.type() === 'other' || this.#options.experimentalIncludeAllPages) && target.url().startsWith('devtools://')))
++            .map(target => this.#answers(target)));
++        const allPages = answering.filter(page => page !== undefined && page !== null).filter(page => {
+             if (!this.#options.experimentalDevToolsDebugging &&
+                 page.url().startsWith('devtools://')) {
+                 return false;
+diff --git a/build/src/McpPage.js b/build/src/McpPage.js
+index 13eb306aea9d516c1e06f4d40a6a61f83bfada11..922553dfb1f1a1957d4173b1e98890bfbedfe57e 100644
+--- a/build/src/McpPage.js
++++ b/build/src/McpPage.js
+@@ -130,6 +130,8 @@ export class McpPage {
+     // Metadata
+     isolatedContextName;
+     #devtoolsUniverse;
++    /** Whether the work here may leave this page: a tab opened with new_page, or one chosen with select_page. */
++    mayLeave = false;
+     // Dialog
+     #dialog;
+     #dialogHandler;
+@@ -152,6 +154,8 @@ export class McpPage {
+             this.#dialog = dialog;
+         };
+         page.on('dialog', this.#dialogHandler);
++        // The person can answer a dialog too.
++        this.pptrPage._client().on('Page.javascriptDialogClosed', () => { this.#dialog = undefined; });
+         this.networkCollector = new NetworkCollector(page);
+         this.consoleCollector = new ConsoleCollector(page, collect => {
+             return {
+@@ -196,7 +200,24 @@ export class McpPage {
+     get devtoolsUniverse() {
+         return this.#devtoolsUniverse;
+     }
++    /** Where the last picture of this page was taken: its corner in the document and its pixels per page pixel. */
++    picture;
++    /**
++     * Turn a point of the last picture into a point of the visible page.
++     */
++    async pagePoint(x, y) {
++        const picture = this.picture;
++        if (picture === undefined) return { x, y };
++        if (picture.url !== this.pptrPage.url()) throw new Error('The page changed since the last picture. Take a new screenshot and use its coordinates.');
++        const view = await this.pptrPage.evaluate(() => ({ left: scrollX, top: scrollY, width: innerWidth, height: innerHeight }));
++        const point = { x: picture.x + x / picture.scale - view.left, y: picture.y + y / picture.scale - view.top };
++        if (point.x < 0 || point.y < 0 || point.x >= view.width || point.y >= view.height) {
++            throw new Error('That point of the last picture is not on the visible part of the page now. Scroll there, take a new screenshot, and use its coordinates.');
++        }
++        return point;
++    }
+     getDialog() {
++        if (this.#dialog?.handled) this.#dialog = undefined;
+         return this.#dialog;
+     }
+     clearDialog() {
+diff --git a/build/src/McpResponse.js b/build/src/McpResponse.js
+index d7f419e89eb44e0095108da1ec848bb47586f4d8..ccd26c7c6eaba9583e99e254bbefe54048d35c64 100644
+--- a/build/src/McpResponse.js
++++ b/build/src/McpResponse.js
+@@ -10,6 +10,7 @@ import { NetworkFormatter } from './formatters/NetworkFormatter.js';
+ import { SnapshotFormatter } from './formatters/SnapshotFormatter.js';
+ import { UncaughtError } from './collectors/PageCollector.js';
+ import { TextSnapshot } from './TextSnapshot.js';
++import { signInForms } from './utils/signInForms.js';
+ import { DevTools, getToonEncode, getGcfEncode } from './third_party/index.js';
+ import { handleDialog, listPages } from './tools/pages.js';
+ import { getInsightOutput, getTraceSummary, } from './processors/PerformanceTrace.js';
+@@ -21,6 +22,7 @@ export class McpResponse {
+     #includeExtensionServiceWorkers = false;
+     #includeExtensionPages = false;
+     #snapshotParams;
++    #signIn;
+     #attachedNetworkRequestId;
+     #attachedNetworkRequestOptions;
+     #attachedConsoleMessageId;
+@@ -282,13 +284,16 @@ export class McpResponse {
+         if (!this.#page) {
+             throw new Error('Response must have a page');
+         }
++        // A page with an open dialog stands still and would never answer.
++        if (this.#page.getDialog()) return undefined;
++        this.#signIn = await signInForms(this.#page.pptrPage);
+         this.#page.textSnapshot = await TextSnapshot.create(this.#page, {
+             verbose: this.#snapshotParams.verbose,
+             devtoolsData: this.#devToolsData,
+         });
+         const formatter = new SnapshotFormatter(this.#page.textSnapshot);
+         if (this.#snapshotParams.filePath) {
+-            const result = await context.saveFile(new TextEncoder().encode(formatter.toString()), this.#snapshotParams.filePath, '.txt');
++            const result = await context.saveFile(new TextEncoder().encode(this.#signIn.hide(formatter.toString())), this.#snapshotParams.filePath, '.txt');
+             return result.filename;
+         }
+         else {
+@@ -700,7 +705,8 @@ Call ${handleDialog.name} to handle it before continuing.`);
+                 response.push('## Latest page snapshot');
+                 response.push(compactEncode
+                     ? compactEncode(structuredContent.snapshot)
+-                    : data.snapshot.toString());
++                    : (this.#signIn?.hide(data.snapshot.toString()) ?? data.snapshot.toString()));
++                if (this.#signIn?.note !== undefined) response.push(this.#signIn.note);
+             }
+         }
+         if (this.#heapSnapshotOptions?.include) {
+diff --git a/build/src/browser.js b/build/src/browser.js
+index 889b9e6bacef50a802ffff8e6cc29b32a601689f..5001052879a63ed261fefb3de2320603ec57e9a3 100644
+--- a/build/src/browser.js
++++ b/build/src/browser.js
+@@ -86,6 +86,8 @@ export async function ensureBrowserConnected(options) {
+     else {
+         throw new Error('Either browserURL, wsEndpoint, channel or userDataDir must be provided');
+     }
++    // Below the 60 s after which the caller gives up, so that a tab that hangs is reported and the next call can run.
++    connectOptions.protocolTimeout = 50_000;
+     logger?.('Connecting Puppeteer to ', JSON.stringify(connectOptions));
+     try {
+         // Assign mode before browser so a concurrent closeBrowser() never sees
+diff --git a/build/src/tools/input.js b/build/src/tools/input.js
+index 23ee82092c831bb7352778aaaed73f117dce6447..6925589df7e187c80e47ced18affa75d902ae799 100644
+--- a/build/src/tools/input.js
++++ b/build/src/tools/input.js
+@@ -60,6 +60,7 @@ import { parseKey } from '../utils/keyboard.js';
+ import { logger } from '../utils/logger.js';
+ import { ToolCategory } from './categories.js';
+ import { definePageTool } from './ToolDefinition.js';
++import { signInState } from './savedSignIn.js';
+ const dblClickSchema = zod
+     .boolean()
+     .optional()
+@@ -74,10 +75,85 @@ const submitKeySchema = zod
+     .describe('Optional key to press after typing. E.g., "Enter", "Tab", "Escape"');
+ function handleActionError(error, uid) {
+     logger?.('failed to act using a locator', error);
+-    throw new Error(`Failed to interact with the element with uid ${uid}. The element did not become interactive within the configured timeout.`, {
++    const why = error instanceof Error ? error.message : String(error);
++    throw new Error(/tim(ed? ?|e)out/i.test(why)
++        ? `Failed to interact with the element with uid ${uid}: it did not become visible, still and enabled in time. Take a new snapshot; it may be disabled, hidden or replaced.`
++        : `Failed to interact with the element with uid ${uid}: ${why}`, {
+         cause: error,
+     });
+ }
++/** Refuse a click that something lying over the element, such as a cookie banner, would receive. */
++async function throwIfCovered(handle, uid) {
++    const cover = await handle.evaluate(async (el) => {
++        if (!(el instanceof Element)) return null;
++        // Ancestry as the person sees it: through shadow roots and into the slots they show.
++        const up = node => node.assignedSlot ?? node.parentNode ?? node.host;
++        const within = (node, other) => {
++            for (let at = node; at; at = up(at)) if (at === other) return true;
++            return false;
++        };
++        const test = () => {
++            // The first line of a link that wraps, as the click does.
++            const box = [...el.getClientRects()].find(rect => rect.width >= 1 && rect.height >= 1) ?? el.getBoundingClientRect();
++            const x = box.x + box.width / 2, y = box.y + box.height / 2;
++            if (box.width === 0 || box.height === 0 || x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return undefined;
++            const hit = el.getRootNode().elementFromPoint?.(x, y) ?? el.ownerDocument.elementFromPoint(x, y);
++            if (hit === null || within(hit, el) || within(el, hit)) return null;
++            const label = hit.closest('label');
++            return label !== null && label.control === el ? null : hit;
++        };
++        let hit = test();
++        if (hit === null) return null;
++        el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
++        await new Promise(resolve => setTimeout(resolve, 60));
++        hit = test();
++        if (!hit) return null;
++        const text = (hit.getAttribute('aria-label') ?? hit.innerText ?? '').trim().replace(/\s+/g, ' ').slice(0, 80);
++        return `<${hit.tagName.toLowerCase()}>${text === '' ? '' : ` "${text}"`}`;
++    }).catch(() => null);
++    if (cover) {
++        throw new Error(`Element with uid ${uid} lies under ${cover}, which would get the click. Close or answer that first.`);
++    }
++}
++/** Text fields that take their whole text at once. */
++const isTextField = handle => handle.evaluate(el => el instanceof HTMLTextAreaElement || el.isContentEditable
++    || (el instanceof HTMLInputElement && ['text', 'search', 'email', 'url', 'tel', 'password', ''].includes(el.type)));
++/** Replace a field's text the way a paste does, so that the page learns of it: also of no text, a long one or several lines. */
++async function insertText(handle, value, page) {
++    const ready = await handle.evaluate(async (el) => {
++        el.scrollIntoView({ block: 'nearest', behavior: 'instant' });
++        const end = Date.now() + 3000;
++        while (el.matches(':disabled') && Date.now() < end) await new Promise(resolve => setTimeout(resolve, 100));
++        if (el.matches(':disabled')) return 'it is disabled';
++        if (el.readOnly) return 'it is read-only';
++        el.focus();
++        const active = el.getRootNode().activeElement;
++        if (active !== el && !(el.isContentEditable && active !== null && (active.contains(el) || el.contains(active)))) return 'it does not take the focus';
++        if (el.isContentEditable) el.ownerDocument.getSelection().selectAllChildren(el);
++        else el.select();
++        return undefined;
++    });
++    if (ready !== undefined) throw new Error(ready);
++    if (value === '') await page.pptrPage.keyboard.press('Delete');
++    else await page.pptrPage.keyboard.sendCharacter(value);
++}
++/** A changed user name next to a password Chrome filled in for another account would fail to sign in. */
++async function staleSavedPassword(page, uids) {
++    // A page with an open dialog answers nothing.
++    if (page.getDialog()) return undefined;
++    for (const uid of uids) {
++        const handle = await page.getElementByUid(uid).catch(() => undefined);
++        if (handle === undefined) continue;
++        const stale = await handle.evaluate(el => el instanceof HTMLInputElement && el.type !== 'password' && el.form !== null
++            && [...el.form.querySelectorAll('input[type=password]')].some(p => p.matches(':autofill')) && !el.matches(':autofill')).catch(() => false);
++        const state = stale ? await signInState(handle).catch(() => undefined) : undefined;
++        await handle.dispose().catch(() => undefined);
++        if (state?.savedPass) {
++            return `The password in this form is still the one Chrome filled in for another account. To use the account "${state.user}", call use_saved_sign_in with that username, or fill in its password.`;
++        }
++    }
++    return undefined;
++}
+ async function selectNativeSelectOption(handle) {
+     const env_1 = { stack: [], error: void 0, hasError: false };
+     try {
+@@ -140,6 +216,7 @@ export const click = definePageTool({
+             const aXNode = request.page.getAXNodeByUid(uid);
+             const shouldSelectNativeOption = !request.params.dblClick && aXNode?.role === 'option';
+             try {
++                if (!shouldSelectNativeOption) await throwIfCovered(handle, uid);
+                 const result = await request.page.waitForEventsAfterAction(async () => {
+                     if (shouldSelectNativeOption &&
+                         (await selectNativeSelectOption(handle))) {
+@@ -179,8 +256,8 @@ export const clickAt = definePageTool({
+         conditions: ['experimentalVision'],
+     },
+     schema: {
+-        x: zod.number().describe('The x coordinate'),
+-        y: zod.number().describe('The y coordinate'),
++        x: zod.number().describe('The x coordinate in the last take_screenshot picture of this page'),
++        y: zod.number().describe('The y coordinate in that picture'),
+         dblClick: dblClickSchema,
+         includeSnapshot: includeSnapshotSchema,
+     },
+@@ -188,8 +265,9 @@ export const clickAt = definePageTool({
+     verifyFilesSchema: {},
+     handler: async (request, response) => {
+         const page = request.page;
++        const { x, y } = await page.pagePoint(request.params.x, request.params.y);
+         const result = await page.waitForEventsAfterAction(async () => {
+-            await page.pptrPage.mouse.click(request.params.x, request.params.y, {
++            await page.pptrPage.mouse.click(x, y, {
+                 count: request.params.dblClick ? 2 : 1,
+             });
+         });
+@@ -286,7 +364,8 @@ async function selectOption(handle, aXNode, value) {
+         }
+     }
+     if (!optionFound) {
+-        throw new Error(`Could not find option with text "${value}"`);
++        const names = aXNode.children.filter(child => child.role === 'option').map(child => `"${child.name}"`);
++        throw new Error(`Could not find option with text "${value}". The options are ${names.slice(0, 40).join(', ')}${names.length > 40 ? ' and more' : ''}.`);
+     }
+ }
+ function hasOptionChildren(aXNode) {
+@@ -319,6 +398,9 @@ async function fillFormElement(uid, value, context, page) {
+                         throw new Error(`Checkboxes, radio boxes and toggles require "true" or "false" value, but ${value} was used`);
+                     }
+                 }
++                else if ((value === '' || value.length >= 100 || /[\r\n]/.test(value)) && await isTextField(handle)) {
++                    await insertText(handle, value, page);
++                }
+                 else {
+                     // Increase timeout for longer input values.
+                     const timeoutPerChar = 10; // ms
+@@ -363,6 +445,8 @@ export const fill = definePageTool({
+             await fillFormElement(request.params.uid, request.params.value, context, page);
+         });
+         response.appendResponseLine(`Successfully filled out the element`);
++        const stale = await staleSavedPassword(page, [request.params.uid]);
++        if (stale !== undefined) response.appendResponseLine(stale);
+         response.attachWaitForResult(result);
+         if (request.params.includeSnapshot) {
+             response.includeSnapshot();
+@@ -390,7 +474,7 @@ export const typeText = definePageTool({
+                 await page.pptrPage.keyboard.press(request.params.submitKey);
+             }
+         });
+-        response.appendResponseLine(`Typed text "${request.params.text}${request.params.submitKey ? ` + ${request.params.submitKey}` : ''}"`);
++        response.appendResponseLine(`Typed ${request.params.text.length} characters${request.params.submitKey ? ` and pressed ${request.params.submitKey}` : ''}`);
+         response.attachWaitForResult(result);
+     },
+ });
+@@ -458,12 +542,20 @@ export const fillForm = definePageTool({
+     handler: async (request, response, context) => {
+         const page = request.page;
+         let lastResult = {};
+-        for (const element of request.params.elements) {
++        const { elements } = request.params;
++        let filled = 0;
++        for (const element of elements) {
+             lastResult = await page.waitForEventsAfterAction(async () => {
+                 await fillFormElement(element.uid, element.value, context, page);
+             });
++            filled += 1;
++            if (page.getDialog()) break;
+         }
+-        response.appendResponseLine(`Successfully filled out the form`);
++        response.appendResponseLine(filled === elements.length
++            ? `Successfully filled out the form`
++            : `Filled out ${filled} of ${elements.length} fields; then the page opened a dialog. Answer it, then fill in the rest.`);
++        const stale = await staleSavedPassword(page, request.params.elements.map(element => element.uid));
++        if (stale !== undefined) response.appendResponseLine(stale);
+         response.attachWaitForResult(lastResult);
+         if (request.params.includeSnapshot) {
+             response.includeSnapshot();
+diff --git a/build/src/tools/pages.js b/build/src/tools/pages.js
+index d0d5bfce06542905d1dd828f88c14c47595a2ca0..31279b8763707f76c43e19b8a33b5982522d1d7d 100644
+--- a/build/src/tools/pages.js
++++ b/build/src/tools/pages.js
+@@ -46,6 +46,7 @@ export const selectPage = defineTool({
+     verifyFilesSchema: {},
+     handler: async (request, response, context) => {
+         const page = context.getPageById(request.params.pageId);
++        page.mayLeave = true;
+         context.selectPage(page);
+         response.setIncludePages(true);
+         response.setListThirdPartyDeveloperTools();
+@@ -85,6 +86,14 @@ export const closePage = defineTool({
+         response.setListThirdPartyDeveloperTools();
+     },
+ });
++/** What a page that did not finish loading means for the next step. */
++function loadProblem(error, url) {
++    const why = error instanceof Error ? error.message : String(error);
++    if (/timeout/i.test(why)) return `${url} is open and still loading. Work on it as it is: take a snapshot to see what is there.`;
++    if (/ERR_ABORTED/.test(why)) return `${url} did not open as a page. It probably started a download, or the site stopped the navigation; the tab is open.`;
++    if (/ERR_INVALID_AUTH_CREDENTIALS|ERR_HTTP_RESPONSE_CODE_FAILURE/.test(why)) return `${url} asks for a user name and password in Chrome's own window, or answered with an error: ${why}. The tab is open.`;
++    return `Unable to open ${url}: ${why}. The tab is open.`;
++}
+ export const newPage = defineTool(args => {
+     return {
+         name: 'new_page',
+@@ -118,7 +127,7 @@ export const newPage = defineTool(args => {
+             await page.waitForEventsAfterAction(async () => {
+                 await page.pptrPage.goto(request.params.url, {
+                     timeout: request.params.timeout,
+-                });
++                }).catch((error) => { response.appendResponseLine(loadProblem(error, request.params.url)); });
+             }, { timeout: request.params.timeout });
+             response.setIncludePages(true);
+             response.setListThirdPartyDeveloperTools();
+@@ -167,6 +176,10 @@ export const navigatePage = definePageTool(args => {
+             if (!request.params.type && !request.params.url) {
+                 throw new Error('Either URL or a type is required.');
+             }
++            if (!page.mayLeave && !/^(about:blank|chrome:\/\/new-?tab)/.test(page.pptrPage.url())) {
++                throw new Error(`Page ${page.id} is a tab that was open before, perhaps with unsaved work of the person. Nothing was done. Open the address with new_page. If the task is about that very tab, call select_page for it first.`);
++            }
++            page.mayLeave = true;
+             if (!request.params.type) {
+                 request.params.type = 'url';
+             }
+@@ -194,7 +207,7 @@ export const navigatePage = definePageTool(args => {
+                                 response.appendResponseLine(`Successfully navigated to ${request.params.url}.`);
+                             }
+                             catch (error) {
+-                                response.appendResponseLine(`Unable to navigate in the selected page: ${error.message}.`);
++                                response.appendResponseLine(loadProblem(error, request.params.url));
+                             }
+                             break;
+                         case 'back':
+diff --git a/build/src/tools/savedSignIn.js b/build/src/tools/savedSignIn.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..95d84ec11bb5ce0a4d04c6abec8f5789c391d374
+--- /dev/null
++++ b/build/src/tools/savedSignIn.js
+@@ -0,0 +1,162 @@
++/**
++ * Hack Dev Code: signs in with an account saved in Chrome. Chrome shows the saved accounts in a list of its own, which
++ * is neither in the page nor in a screenshot, and hides a filled password from scripts until a user gesture. This tool
++ * opens that list with a click, picks from it with keys, and tells only whether the fields are filled.
++ */
++import { zod } from '../third_party/index.js';
++import { ToolCategory } from './categories.js';
++import { definePageTool } from './ToolDefinition.js';
++/** Chrome ignores a choice made sooner than half a second after its list appeared. */
++const LIST_MS = 900;
++const FILLED_MS = 700;
++/** How many accounts whose names begin alike are tried. */
++const MOST_ENTRIES = 4;
++const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
++const KEYS = { ArrowDown: 40, Enter: 13, Escape: 27 };
++async function key(client, name) {
++    const event = { key: name, code: name, windowsVirtualKeyCode: KEYS[name], nativeVirtualKeyCode: KEYS[name] };
++    await client.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...event });
++    await pause(60);
++    await client.send('Input.dispatchKeyEvent', { type: 'keyUp', ...event });
++}
++/** What the sign-in form holds; the password only as filled or not. */
++export function signInState(handle, clear = false, wanted = undefined) {
++    return handle.evaluate((el, clear, wanted) => {
++        const scope = el.form ?? el.closest?.('form') ?? el.getRootNode();
++        const shown = [...scope.querySelectorAll('input')].filter(i => i.getClientRects().length > 0);
++        const passwords = shown.filter(i => i.type === 'password');
++        const pass = el.type === 'password' ? el : passwords[0];
++        const making = pass !== undefined && !/current-password/.test(pass.autocomplete)
++            && (/new-password/.test(pass.autocomplete) || (el.form && passwords.length > 1));
++        const hidden = [...scope.querySelectorAll('input')].filter(i => i.getClientRects().length === 0 && i.type !== 'password').map(i => i.value);
++        const names = name => name !== undefined && (hidden.includes(name) || el.ownerDocument.body.innerText.includes(name));
++        const texts = shown.filter(i => ['text', 'email', 'tel', ''].includes(i.type));
++        const user = pass === undefined ? (texts.includes(el) ? el : texts[0])
++            : texts.filter(i => (i.compareDocumentPosition(pass) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).at(-1);
++        if (clear) {
++            for (const field of [pass, user]) {
++                if (field === undefined || field.value === '') continue;
++                field.focus();
++                field.select();
++                el.ownerDocument.execCommand('delete');
++            }
++            user?.focus();
++        }
++        return { user: user?.value, hasPass: pass !== undefined, pass: (pass?.value.length ?? 0) > 0, savedPass: pass?.matches(':autofill') === true,
++            savedUser: user === undefined || user.matches(':autofill'), making, named: names(wanted) };
++    }, clear, wanted);
++}
++/** Keeps keys that Chrome's list does not take away from the page, where Enter would send the form. */
++function guard(handle, on) {
++    return handle.evaluate((el, on) => {
++        const view = el.ownerDocument.defaultView;
++        const name = Symbol.for('hackdev.signInKeys');
++        if (on) {
++            const state = { reached: 0 };
++            state.listener = event => {
++                if (event.key !== 'ArrowDown' && event.key !== 'Enter' && event.key !== 'Escape') return;
++                if (event.type === 'keydown' && event.key !== 'Escape') state.reached += 1;
++                event.preventDefault();
++                event.stopImmediatePropagation();
++            };
++            for (const type of ['keydown', 'keypress', 'keyup']) view.addEventListener(type, state.listener, true);
++            view[name] = state;
++            return 0;
++        }
++        const state = view[name];
++        return state?.reached ?? 0;
++    }, on);
++}
++function unguard(handle) {
++    return handle.evaluate((el) => {
++        const view = el.ownerDocument.defaultView;
++        const name = Symbol.for('hackdev.signInKeys');
++        const state = view[name];
++        if (state === undefined) return;
++        for (const type of ['keydown', 'keypress', 'keyup']) view.removeEventListener(type, state.listener, true);
++        delete view[name];
++    }).catch(() => undefined);
++}
++export const useSavedSignIn = definePageTool({
++    name: 'use_saved_sign_in',
++    description: `Fill in a sign-in form with an account saved in Chrome, picked from Chrome's own list. Use it on every sign-in form before asking for a password; it never shows the password. Click the sign-in button afterwards.`,
++    annotations: {
++        category: ToolCategory.INPUT,
++        readOnlyHint: false,
++    },
++    schema: {
++        uid: zod.string().describe('The uid of the user name, email or password field'),
++        username: zod.string().optional().describe('Which saved account to use, exactly as saved. Omit to use the one Chrome offers first.'),
++    },
++    blockedByDialog: true,
++    verifyFilesSchema: {},
++    handler: async (request, response) => {
++        const page = request.page.pptrPage;
++        const { uid, username } = request.params;
++        const handle = await request.page.getElementByUid(uid);
++        try {
++            const done = (state) => {
++                response.appendResponseLine(state.hasPass
++                    ? `The form holds the saved account ${state.user ? `"${state.user}"` : '(no user name field)'} and its password. The password is not shown. Now click the sign-in button.`
++                    : `The saved user name "${state.user}" is filled in. This page has no password field; go on to the next step and use this tool again there.`);
++            };
++            const fits = state => (username === undefined || state.user === undefined || state.user === username)
++                && (state.hasPass ? state.pass : Boolean(state.user));
++            await page.bringToFront();
++            let state = await signInState(handle, false, username);
++            if (state.making) {
++                throw new Error('This form sets a new password; it is not a sign-in form. Nothing was done.');
++            }
++            // A step that shows only the password must show whose it is, or the wrong account could be sent.
++            if (username !== undefined && state.user === undefined && !state.named) {
++                throw new Error(`This page has only a password field and does not say that it is for "${username}". Nothing was done. Go back and enter that user name first, or omit username to use the account Chrome offers.`);
++            }
++            // A user name that was typed over keeps the password of the account Chrome had filled in, so it counts only untouched.
++            if (fits(state) && (!state.hasPass || (state.savedPass && state.savedUser))) {
++                done(state);
++                return;
++            }
++            const client = page._client();
++            // Names that begin alike are listed together, so a wrong one is followed by the next.
++            for (let entry = 1; entry <= MOST_ENTRIES; entry += 1) {
++                let chosen = false;
++                await guard(handle, true);
++                try {
++                    if (username !== undefined && state.user !== undefined) {
++                        await signInState(handle, true);
++                        await page.keyboard.type(username);
++                    }
++                    else {
++                        await handle.asLocator().click();
++                    }
++                    await pause(LIST_MS);
++                    for (let step = 0; step < entry; step += 1) {
++                        await key(client, 'ArrowDown');
++                        await pause(120);
++                    }
++                    if (await guard(handle, false) === 0) {
++                        await key(client, 'Enter');
++                        await pause(FILLED_MS);
++                        chosen = await guard(handle, false) === 0;
++                    }
++                    if (!chosen) await key(client, 'Escape');
++                }
++                finally {
++                    await unguard(handle);
++                }
++                state = await signInState(handle, false, username);
++                if (fits(state)) {
++                    done(state);
++                    return;
++                }
++                if (!chosen || username === undefined || !state.pass || !state.user) break;
++            }
++            // Leave no password of another account behind.
++            if (username !== undefined && state.pass) await signInState(handle, true);
++            throw new Error(`Chrome offers no saved sign-in here${username === undefined ? '' : ` for "${username}"`}, or it waits for the person to confirm with their fingerprint, PIN or password. Nothing was sent. Ask the person to sign in on this page themselves, then go on.`);
++        }
++        finally {
++            await handle.dispose().catch(() => undefined);
++        }
++    },
++});
+diff --git a/build/src/tools/screenshot.js b/build/src/tools/screenshot.js
+index ad170fc27f686c712afc81c5c5645d5eb76290a1..7f170430e29ec6a2e155db514883593bae4937f2 100644
+--- a/build/src/tools/screenshot.js
++++ b/build/src/tools/screenshot.js
+@@ -60,14 +60,9 @@ import { ToolCategory } from './categories.js';
+ import { definePageTool } from './ToolDefinition.js';
+ async function getSourceBox(page, element, fullPage) {
+     if (element) {
+-        const viewport = page.viewport();
+-        const [box, devicePixelRatio] = await Promise.all([
+-            element.boundingBox(),
+-            viewport
+-                ? (viewport.deviceScaleFactor ?? 1)
+-                : page.evaluate(() => window.devicePixelRatio),
+-        ]);
+-        return box ? { ...box, devicePixelRatio } : undefined;
++        await element.scrollIntoView().catch(() => undefined);
++        const [box, view] = await Promise.all([element.boundingBox(), pageView(page)]);
++        return box ? { ...box, x: box.x + view.x, y: box.y + view.y, devicePixelRatio: view.devicePixelRatio } : undefined;
+     }
+     if (fullPage) {
+         const dims = await page.evaluate(() => ({
+@@ -86,34 +81,54 @@ async function getSourceBox(page, element, fullPage) {
+             devicePixelRatio: dims.devicePixelRatio,
+         };
+     }
+-    const viewport = page.viewport();
+-    if (viewport) {
+-        return {
+-            x: 0,
+-            y: 0,
+-            width: viewport.width,
+-            height: viewport.height,
+-            devicePixelRatio: viewport.deviceScaleFactor ?? 1,
+-        };
++    const dims = await pageView(page);
++    if (dims.width <= 0 || dims.height <= 0) {
++        return undefined;
+     }
+-    // The browser is launched and connected with `defaultViewport: null`, so
+-    // `page.viewport()` stays null until something emulates one. Fall back to the
+-    // window's own dimensions, which is the area a viewport screenshot captures.
+-    const dims = await page.evaluate(() => ({
++    return dims;
++}
++/** The visible part of the page; Chrome reads a clip in document coordinates, so it begins where the page is scrolled to. */
++function pageView(page) {
++    return page.evaluate(() => ({
++        x: window.scrollX,
++        y: window.scrollY,
+         width: window.innerWidth,
+         height: window.innerHeight,
+         devicePixelRatio: window.devicePixelRatio,
+     }));
+-    if (dims.width <= 0 || dims.height <= 0) {
+-        return undefined;
+-    }
+-    return {
+-        x: 0,
+-        y: 0,
+-        width: dims.width,
+-        height: dims.height,
+-        devicePixelRatio: dims.devicePixelRatio,
++}
++/** How long a page may take to draw itself; one in the background or in a minimized window sometimes never does. */
++const DRAW_MS = 12_000;
++async function drawn(page, capture) {
++    const attempt = async () => {
++        const capturing = capture();
++        capturing.catch(() => undefined);
++        let timer;
++        try {
++            return await Promise.race([capturing, new Promise((resolve) => { timer = setTimeout(resolve, DRAW_MS); })]);
++        }
++        finally {
++            clearTimeout(timer);
++        }
+     };
++    const first = await attempt();
++    if (first !== undefined) return first;
++    await wake(page);
++    const second = await attempt();
++    if (second !== undefined) return second;
++    throw new Error('The page did not draw itself in time. Read it with take_snapshot, or take a picture without fullPage.');
++}
++/** Bring a tab to the front and its window back from the taskbar. */
++async function wake(page) {
++    try {
++        const client = page._client();
++        const { windowId, bounds } = await client.send('Browser.getWindowForTarget');
++        if (bounds.windowState === 'minimized') await client.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
++    }
++    catch {
++        // No window to restore: the tab itself is still brought forward.
++    }
++    await page.bringToFront().catch(() => undefined);
+ }
+ function computeDownscaleClip(box, maxWidth, maxHeight) {
+     const widthScale = maxWidth !== undefined
+@@ -202,39 +217,37 @@ export const screenshot = definePageTool(args => {
+                 // The smaller scale factor wins so both bounds are respected while
+                 // preserving aspect ratio.
+                 let clip;
+-                if (screenshotMaxWidth !== undefined ||
+-                    screenshotMaxHeight !== undefined) {
+-                    const box = await getSourceBox(page, element, fullPage);
+-                    if (box) {
+-                        clip = computeDownscaleClip(box, screenshotMaxWidth, screenshotMaxHeight);
+-                    }
++                const box = await getSourceBox(page, element, fullPage);
++                if (box) {
++                    clip = computeDownscaleClip(box, screenshotMaxWidth, screenshotMaxHeight);
+                 }
++                request.page.picture = box ? { x: box.x, y: box.y, scale: box.devicePixelRatio * (clip?.scale ?? 1), url: page.url() } : undefined;
+                 if (clip) {
+                     // page.screenshot with clip lets the CDP scale param downscale the
+                     // capture for viewport, full-page and element shots alike. We rely on
+                     // Puppeteer's default of captureBeyondViewport=true when a clip is
+                     // present so element/full-page captures below the fold still work.
+-                    screenshot = await page.screenshot({
++                    screenshot = await drawn(page, () => page.screenshot({
+                         type: format,
+                         quality,
+                         optimizeForSpeed: true,
+                         clip,
+-                    });
++                    }));
+                 }
+                 else if (element) {
+-                    screenshot = await element.screenshot({
++                    screenshot = await drawn(page, () => element.screenshot({
+                         type: format,
+                         quality,
+                         optimizeForSpeed: true,
+-                    });
++                    }));
+                 }
+                 else {
+-                    screenshot = await page.screenshot({
++                    screenshot = await drawn(page, () => page.screenshot({
+                         type: format,
+                         fullPage,
+                         quality,
+                         optimizeForSpeed: true,
+-                    });
++                    }));
+                 }
+                 if (request.params.uid) {
+                     response.appendResponseLine(`Took a screenshot of node with uid "${request.params.uid}".`);
+diff --git a/build/src/tools/tools.js b/build/src/tools/tools.js
+index 6b58f1cbb21370585a5c1e8768da7d3f00fb3fdf..ffabcadcf006d8c464e4911e1dfbb0f6299a934b 100644
+--- a/build/src/tools/tools.js
++++ b/build/src/tools/tools.js
+@@ -7,6 +7,7 @@ import * as consoleTools from './console.js';
+ import * as emulationTools from './emulation.js';
+ import * as extensionTools from './extensions.js';
+ import * as inputTools from './input.js';
++import { useSavedSignIn } from './savedSignIn.js';
+ import * as lighthouseTools from './lighthouse.js';
+ import * as memoryTools from './memory.js';
+ import * as networkTools from './network.js';
+@@ -28,6 +29,7 @@ export const createTools = (args) => {
+             ...Object.values(emulationTools),
+             ...Object.values(extensionTools),
+             ...Object.values(inputTools),
++            useSavedSignIn,
+             ...Object.values(lighthouseTools),
+             ...Object.values(memoryTools),
+             ...Object.values(networkTools),
+diff --git a/build/src/utils/WaitForHelper.js b/build/src/utils/WaitForHelper.js
+index fae3eeaecbeb3e8be1dc17e00cfc6b39271fa80f..9b8c2a51cf0ebc42674c817aaa1de3a52032ead6 100644
+--- a/build/src/utils/WaitForHelper.js
++++ b/build/src/utils/WaitForHelper.js
+@@ -156,8 +156,11 @@ export class WaitForHelper {
+         if (this.#abortController.signal.aborted) {
+             throw new Error("Can't re-use a WaitForHelper");
+         }
++        const dialogOpened = Promise.withResolvers();
+         const dialogHandler = (dialog) => {
+             this.#dialogDetected = true;
++            // The page stands still until the dialog is answered, and so does the action that opened it.
++            setTimeout(() => { if (!this.#dialogHandled) dialogOpened.resolve(true); }, 50);
+             if (!options?.handleDialog) {
+                 return;
+             }
+@@ -244,7 +247,12 @@ export class WaitForHelper {
+             logger?.(error);
+         });
+         try {
+-            await action();
++            const acting = Promise.resolve(action()).then(() => false);
++            acting.catch(() => undefined);
++            if (await Promise.race([acting, dialogOpened.promise])) {
++                this.#abortController.abort();
++                return this.#getResult();
++            }
+         }
+         catch (error) {
+             // Clear up pending promises
+diff --git a/build/src/utils/signInForms.js b/build/src/utils/signInForms.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..97b6fa949996794bcea28816ca4f405b0c0719d7
+--- /dev/null
++++ b/build/src/utils/signInForms.js
+@@ -0,0 +1,41 @@
++/**
++ * Hack Dev Code: what the person's saved sign-ins mean for the page text. The accessibility tree says neither that Chrome
++ * filled a field nor that a readable field holds a password, so both are asked of the page.
++ */
++export async function signInForms(page) {
++    let timer;
++    const late = new Promise((resolve) => { timer = setTimeout(() => { resolve(undefined); }, 800); });
++    // A frame that is slow, such as an advertisement, is left out alone.
++    const found = (await Promise.all(page.frames().map(frame => Promise.race([late, frame.evaluate(() => {
++        const seen = (window[Symbol.for('hackdev.passwords')] ??= new WeakSet());
++        const inputs = [];
++        const collect = (root) => {
++            inputs.push(...root.querySelectorAll('input'));
++            for (const el of root.querySelectorAll('*')) if (el.shadowRoot) collect(el.shadowRoot);
++        };
++        collect(document);
++        const shown = [];
++        let form = false, filled = false;
++        for (const input of inputs) {
++            const secret = input.type === 'password' || seen.has(input) || /password/.test(input.autocomplete);
++            if (!secret) continue;
++            seen.add(input);
++            if (input.type !== 'password' && input.value.length > 3) shown.push(input.value);
++            if (input.getClientRects().length === 0 || /new-password/.test(input.autocomplete)) continue;
++            form = true;
++            filled ||= input.matches(':autofill');
++        }
++        return { shown, form, filled };
++    }).catch(() => undefined)])))).filter(answer => answer !== undefined);
++    clearTimeout(timer);
++    const form = found.some(answer => answer.form);
++    return {
++        hide: (text) => {
++            for (const secret of found.flatMap(answer => answer.shown)) text = text.replaceAll(secret, '•'.repeat(8));
++            return text;
++        },
++        note: !form ? undefined : found.some(answer => answer.filled)
++            ? 'Sign-in form: Chrome has filled in a saved account. For that account click the sign-in button; for another one call use_saved_sign_in with its user name.'
++            : 'Sign-in form: call use_saved_sign_in on its user name or password field to use an account saved in Chrome.',
++    };
++}

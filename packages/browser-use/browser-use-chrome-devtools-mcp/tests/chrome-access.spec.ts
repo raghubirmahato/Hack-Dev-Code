@@ -1,7 +1,7 @@
 /** Finding Chrome, telling whether it allows remote debugging, and opening the page where the person allows it. */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
-import { tmpdir } from 'node:os'
+import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ASK_REST_MS, chromeExecutable, chromeRunning, openRemoteDebuggingPage, REMOTE_DEBUGGING_PAGE, remoteDebuggingAllowed, shouldAskForRemoteDebugging } from '../src/chrome-access.ts'
@@ -62,11 +62,22 @@ describe('asking the person', () => {
 })
 
 describe('asking for remote debugging', () => {
-  it('tells a running Chrome by the lock it holds in its user data folder', () => {
+  it.runIf(process.platform === 'win32')('takes a lock file that nobody holds for one a crashed Chrome left behind', () => {
     const dir = folder()
     expect(chromeRunning(dir)).toBe(false)
     writeFileSync(join(dir, 'lockfile'), '')
-    expect(chromeRunning(dir)).toBe(true)
+    expect(chromeRunning(dir)).toBe(false)
+  })
+
+  it.skipIf(process.platform === 'win32').each([
+    ['a process that runs', `${hostname()}-${String(process.pid)}`, true],
+    ['a process that has ended', `${hostname()}-4194303`, false],
+    ['another computer', 'elsewhere-1', true],
+  ])('reads the lock link of %s', (_holder, text, running) => {
+    const dir = folder()
+    expect(chromeRunning(dir)).toBe(false)
+    symlinkSync(text, join(dir, 'SingletonLock'))
+    expect(chromeRunning(dir)).toBe(running)
   })
 
   it('asks only in a running Chrome that does not allow it yet, and at most once a week', async () => {

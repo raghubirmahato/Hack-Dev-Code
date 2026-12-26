@@ -42,7 +42,8 @@ again with a specific question. Both tools also report colours measured from the
 
 ## Analysing a website or app visually
 
-1. Take a screenshot with the browser or desktop tools you have, at the viewport size that matters.
+1. Website: \`take_screenshot\` of the chrome tools (load the \`chrome\` group when it is listed), at the viewport size
+   that matters. Native app: \`desktop_screenshot\` of its window.
 2. \`inspect_image\` it with \`focus: design\` for the look, \`ui\` for what to click and \`text\` for the content.
 3. To act, use the element positions from \`ui\`. After acting, take a new screenshot and check the result.
 4. Prefer the page's own structure (DOM, accessibility tree) when a tool gives it. Use the image for what only the

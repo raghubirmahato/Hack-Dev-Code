@@ -89,7 +89,7 @@ export const DESKTOP_GROUP = {
 /** The second on-demand group: driver tools most desktop work does without, kept out of requests until needed. */
 export const DESKTOP_MORE_GROUP = {
   name: 'desktop-more',
-  description: 'rarely needed desktop tools; load only when the desktop group cannot do the job: background clicks, typing, key presses, hotkeys, scrolling, drags and double or right clicks delivered to one window without moving the real pointer, application menus, exact window frames, bringing a window forward, killing a process, verifying window state, zooming into a window, full-screen capture at native size, browser page automation through DevTools, and permission checks.',
+  description: 'rarely needed desktop tools; load only when the desktop group cannot do the job: background clicks, typing, key presses, hotkeys, scrolling, drags and double or right clicks delivered to one window without moving the real pointer, application menus, exact window frames, bringing a window forward, killing a process, verifying window state, zooming into a window, full-screen capture at native size, and permission checks.',
 }
 
 /** Programs that are only ever used on the screen, so that opening one is desktop work. */

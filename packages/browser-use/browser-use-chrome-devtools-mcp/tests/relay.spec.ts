@@ -726,7 +726,7 @@ describe('Chrome relay in the person\'s own profile', () => {
   })
 
   /** A Chrome that answers `Target.createTarget` only when the test says so, and two clients on one relay to it. */
-  async function twoClients() {
+  async function twoClients(openTabs: readonly string[] = []) {
     const server = new WebSocketServer({ host: '127.0.0.1', port: 0 })
     await new Promise<void>((resolve) => { server.once('listening', resolve) })
     cleanups.push(() => new Promise<void>((resolve) => { server.close(() => { resolve() }) }))
@@ -738,7 +738,17 @@ describe('Chrome relay in the person\'s own profile', () => {
         const message = JSON.parse(textOf(data)) as { id: number; method: string; params?: Record<string, unknown> }
         received.push(message)
         if (message.method === 'Target.createTarget') return
-        const result = message.method === 'Target.createBrowserContext' ? { browserContextId: 'PRIVATE' } : {}
+        const targetId = message.params?.['targetId']
+        if (message.method === 'Target.attachToTarget' && typeof targetId === 'string') {
+          const sessionId = `OFFERED-${targetId}`
+          connection.send(JSON.stringify({ method: 'Target.attachedToTarget', params: {
+            sessionId, waitingForDebugger: false, targetInfo: { targetId, type: 'tab', url: 'https://person.example', browserContextId: 'DEFAULT' },
+          } }))
+          connection.send(JSON.stringify({ id: message.id, result: { sessionId } }))
+          return
+        }
+        const result = message.method === 'Target.createBrowserContext' ? { browserContextId: 'PRIVATE' }
+          : message.method === 'Target.getTargets' ? { targetInfos: openTabs.map(id => ({ targetId: id, type: 'tab', browserContextId: 'DEFAULT' })) } : {}
         connection.send(JSON.stringify({ id: message.id, result }))
       })
     })
@@ -810,6 +820,68 @@ describe('Chrome relay in the person\'s own profile', () => {
     await first.until(() => detached().includes('S3'))
     expect(attachedTo(first.inbox)).toEqual(['S1'])
     expect(attachedTo(second.inbox)).toEqual(['S2'])
+  })
+
+  it('lets every client use the tabs the person opened, before and after it came', async () => {
+    const { first, second, received, create, attach, answer, attachedTo, detached } = await twoClients(['TAB-OLD', 'TAB-1'])
+    const watch = { method: 'Target.setAutoAttach', params: { autoAttach: true, waitForDebuggerOnStart: true, flatten: true } }
+    first.send({ id: 1, ...watch })
+    await first.until(() => first.inbox.length === 1)
+    // Chrome attaches the tab that was open to the connection once, which serves the first client.
+    attach('S-OLD', 'TAB-OLD', { url: 'https://person.example' })
+    await create(first, 2)
+    attach('S1', 'TAB-1')
+    answer(0, 'PAGE-1')
+    await first.until(() => first.inbox.some(message => message['id'] === 2) && attachedTo(first.inbox).length === 2)
+    second.send({ id: 1, ...watch })
+    await second.until(() => second.inbox.some(message => message['id'] === 1))
+    // The second client gets the person's tab, and not the one the first client opened.
+    expect(attachedTo(second.inbox)).toEqual(['OFFERED-TAB-OLD'])
+    attach('S-NEW', 'TAB-NEW', { url: 'https://person.example/new' })
+    await second.until(() => attachedTo(second.inbox).length === 2)
+    expect(attachedTo(first.inbox)).toEqual(['S-OLD', 'S1', 'S-NEW'])
+    expect(attachedTo(second.inbox)).toEqual(['OFFERED-TAB-OLD', 'OFFERED-TAB-NEW'])
+    expect(detached()).toEqual([])
+    // Each works in its own session of the tab.
+    second.send({ id: 3, method: 'Page.enable', sessionId: 'OFFERED-TAB-NEW' })
+    await second.until(() => second.inbox.some(message => message['id'] === 3))
+    second.send({ id: 4, method: 'Page.enable', sessionId: 'S-NEW' })
+    await second.until(() => second.inbox.some(message => message['id'] === 4))
+    expect(second.inbox.find(message => message['id'] === 4)?.['error']).toBeDefined()
+    expect(received.filter(message => message.method === 'Page.enable')).toHaveLength(1)
+  })
+
+  it('says that the person has not answered yet, and takes another browser once they decline', async () => {
+    const waiting = new WebSocketServer({ noServer: true })
+    const asked: Array<{ end: (text: string) => void }> = []
+    const http = createServer()
+    http.on('upgrade', (_request, socket) => { asked.push(socket) })
+    await new Promise<void>((resolve) => { http.listen(0, '127.0.0.1', resolve) })
+    const own = `ws://127.0.0.1:${String((http.address() as { port: number }).port)}/devtools/browser/own`
+    const other = await fakeChrome()
+    cleanups.push(other.close, () => { waiting.close(); http.close() })
+    const refusal: ChromeRefusal = { by: undefined }
+    const closed: string[] = []
+    const relay = new CdpRelay(async () => refusal.by === own ? other.url : own, undefined, {
+      isolateContexts: false, afterRefusal: 'ask-again', onClose: () => { closed.push('closed') },
+    }, refusal)
+    await relay.start()
+    cleanups.push(() => relay.close())
+    await expect(relay.ready(80)).rejects.toThrow('they have not answered yet')
+    expect(asked).toHaveLength(1)
+    const next = relay.ready(5_000)
+    asked[0]?.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
+    await next
+    // The question was put once, and the other browser serves from now on.
+    expect(asked).toHaveLength(1)
+    expect(relay.connected).toBe(true)
+    expect(refusal.by).toBe(own)
+    await relay.ready()
+    expect(other.connections()).toBe(1)
+    relay.disconnect()
+    await expect.poll(() => relay.connected).toBe(false)
+    await relay.close()
+    expect(closed).toEqual(['closed'])
   })
 
   it('does not take a service worker for a requested tab', async () => {

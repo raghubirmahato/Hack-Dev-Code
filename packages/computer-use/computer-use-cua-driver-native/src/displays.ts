@@ -3634,8 +3634,8 @@ export const DISPLAY_GUIDANCE = `Whole-desktop tools use the real mouse and keyb
 - Work in few steps; each tool call costs a full model round trip. Put actions whose outcome you can predict into one desktop_sequence call (open or launch, wait for the window, focus, type, press keys) and end it with a read step to check the result in the same call.
 - Check results cheaply: desktop_window read (or a read step) returns a window's text, labels and values; use desktop_screenshot, which returns the image itself, only when layout or graphics matter, and capture one window rather than the whole screen. Window actions and waits already confirm their outcome, so do not list or capture again just to re-check them.
 - When a dialog you did not expect blocks the work (an app's crash-recovery question, "save changes?", an update or tip window), read it and answer it in the way that keeps the person's data: restore or keep rather than discard, and cancel when unsure. Close apps you opened through their window (desktop_window close), never by killing them, so they do not ask to recover next time. System permission prompts (GNOME's "Remote Desktop / Allow Remote Interaction", UAC, keyring) are the person's to answer: tell them what is waiting and continue once they have.
-- For anything on a website, load the chrome group and use its tools (the person's own signed-in Chrome when it allows remote debugging) rather than clicking a browser window with desktop tools; use desktop tools for native apps and the browser's own windows.
-- Load desktop-more only for what the desktop group cannot do (background input to one window without moving the pointer, menus, exact frames, killing a process, browser page automation).
+- For anything on a website, load the chrome group and use its tools (the person's own signed-in Chrome when it allows remote debugging) rather than clicking or picturing a browser window with desktop tools: it reads and pictures the page itself, also behind other windows, and signs in with accounts saved in Chrome. Use desktop tools for native apps, and for a browser's own dialogs that the chrome tools report.
+- Load desktop-more only for what the desktop group cannot do (background input to one window without moving the pointer, menus, exact frames, killing a process).
 - For precise work inside one app use desktop_element, which acts on the control itself; real pointer and key input moves the person's pointer and focus, so use it when a control cannot be reached that way or the target is part of the shell.
 - Windows marks windows of apps running as administrator with [administrator]. Real input to them goes through an administrator helper that Windows asks the person to approve once per session; if they decline, ask them to do that step. Reading such a window (desktop_screenshot, desktop_ocr) needs no approval, so for information prefer reading it, and get anything not on screen another way (for example a read-only shell query) rather than editing the app's own settings or data files to change what it shows. UAC prompts and the lock screen are on the secure desktop, which no program can operate: ask the person to answer them, and never try to close, kill or get around a UAC prompt or change UAC settings.
 - Long text: desktop_type pastes through the clipboard above 500 characters (and restores the clipboard), which is far faster than typing. Hold keys during a click with modifiers, such as ctrl to add to a selection.
@@ -4777,7 +4777,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     rawName: 'desktop_screenshot',
     description: 'Capture one window, one display, or the whole virtual desktop and return the image, scaled to max_dimension, with how image points map to desktop coordinates. '
       + 'To see what a click, drag or key did, send this in the same step right after it: the calls run in order and this one waits for the screen to settle. '
-      + 'Capture just the window you are working in when you can; it is smaller and clearer. To read a window\'s text, desktop_window with action read is cheaper than an image.',
+      + 'Capture just the window you are working in when you can; it is smaller and clearer. To read a window\'s text, desktop_window with action read is cheaper than an image. For a web page use take_screenshot of the chrome group instead.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -4891,11 +4891,18 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         : `desktop x = ${String(originX)} + image x / ${size.scale.toFixed(4)}, desktop y = ${String(originY)} + image y / ${size.scale.toFixed(4)}`
       lastCapture = { originX, originY, scale: size.scale, width: size.width, height: size.height }
       const viewer = ownerOf(execution)
-      if (captured !== undefined && !await isTextOnlyRoute(ctx, execution)) watchedBy.set(viewer, captured.pid)
+      // A page is better seen and worked on through Chrome itself, so its window is not followed with further pictures.
+      const webPage = captured !== undefined && GOOGLE_CHROME.test(captured.process) && ctx.tools.groups.has('chrome')
+      if (captured !== undefined && !webPage && !await isTextOnlyRoute(ctx, execution)) watchedBy.set(viewer, captured.pid)
       else if (!followed) watchedBy.delete(viewer)
       let text = `${label}, image ${String(size.width)}x${String(size.height)}. To act on a point in this image: ${mapping}, `
         + 'or pass the image point as image_x and image_y to desktop_pointer, or image: true to desktop_drag, desktop_scroll and sequence steps, '
         + 'and it is converted for you.'
+      if (webPage) {
+        text = `${label}, image ${String(size.width)}x${String(size.height)}. This is a Chrome window. For the page in it use the chrome group `
+          + '(load_tools chrome): take_snapshot and take_screenshot show the page, and click, fill and use_saved_sign_in act on it. '
+          + `Only for what lies outside the page: ${mapping}.`
+      }
       const extraParts: string[] = []
       if (includeControls && captured !== undefined) {
         const controls = await backend.readText(captured.handle).then(
@@ -6872,6 +6879,9 @@ const OPTION_ROLES: ReadonlySet<string> = new Set(['ListItem', 'MenuItem', 'Tabl
 const STEP_WINDOW_MS = 2500
 
 /** Web browsers, by process name. */
+/** The browser the chrome tools control. */
+const GOOGLE_CHROME = /^(?:google-)?chrome\b/iu
+
 const BROWSERS = /^(?:google-)?(?:chrome|chromium|msedge|microsoft-edge|firefox|brave|opera|vivaldi|librewolf)/iu
 /** Browser keys that open a tab, that lead away from the page in front, and that close it. */
 const NEW_TAB: ReadonlySet<string> = new Set(['ctrl+t', 'ctrl+n', 'ctrl+shift+n', 'ctrl+shift+t'])

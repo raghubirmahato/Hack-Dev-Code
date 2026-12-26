@@ -18,9 +18,9 @@ it('resolves the installed DevTools CLI and explicitly selects isolated headed o
   const options = vi.mocked(mountSessionMcp).mock.calls[0]![1]
   expect(existsSync(options.args[0]!)).toBe(true)
   expect(options).toMatchObject({ name: 'chrome-devtools-mcp', exclusive: false, command: process.execPath, toolCallTimeoutMs: 456 })
-  expect(options.args.slice(1)).toEqual(['--no-usage-statistics', '--isolated', '--headless=true', '--executable-path', '/custom/chrome', '--category-performance=false', '--category-emulation=false'])
+  expect(options.args.slice(1)).toEqual(['--no-usage-statistics', '--isolated', '--headless=true', '--executable-path', '/custom/chrome', '--screenshot-format', 'jpeg', '--screenshot-quality', '88', '--category-performance=false', '--category-emulation=false'])
   void Provider.apply(new Context(), Provider.Config({ mode: 'launch', headless: false }))
-  expect(vi.mocked(mountSessionMcp).mock.calls[1]![1].args.slice(1)).toEqual(['--no-usage-statistics', '--isolated', '--headless=false', '--category-performance=false', '--category-emulation=false'])
+  expect(vi.mocked(mountSessionMcp).mock.calls[1]![1].args.slice(1)).toEqual(['--no-usage-statistics', '--isolated', '--headless=false', '--screenshot-format', 'jpeg', '--screenshot-quality', '88', '--category-performance=false', '--category-emulation=false'])
   expect('default' in Provider).toBe(false)
 })
 
@@ -50,7 +50,7 @@ it.each([
   void Provider.apply(new Context(), Provider.Config({ mode: 'attach', endpoint }))
   const options = vi.mocked(mountSessionMcp).mock.calls[0]![1]
   expect(options.exclusive).toBe(true)
-  expect(options.args.slice(1)).toEqual(['--no-usage-statistics', flag, endpoint, '--category-performance=false', '--category-emulation=false'])
+  expect(options.args.slice(1)).toEqual(['--no-usage-statistics', flag, endpoint, '--screenshot-format', 'jpeg', '--screenshot-quality', '88', '--category-performance=false', '--category-emulation=false'])
 })
 
 it('rejects trailing endpoint garbage before mounting any browser resources', () => {
@@ -67,7 +67,7 @@ it('keeps one persistent profile with a chosen channel, size and vision tools wh
   expect(options.exclusive).toBe(false)
   expect(options.args.slice(1)).toEqual([
     '--no-usage-statistics', '--headless=false', '--user-data-dir', 'C:/profiles/agent', '--channel', 'beta',
-    '--viewport', '1440x900', '--experimental-vision', '--screenshot-max-width', '1280', '--category-performance=false', '--category-emulation=false',
+    '--viewport', '1440x900', '--experimental-vision', '--screenshot-format', 'jpeg', '--screenshot-quality', '88', '--screenshot-max-width', '1280', '--category-performance=false', '--category-emulation=false',
   ])
 })
 
@@ -78,10 +78,10 @@ it('connects concurrently to the running Chrome profile through one shared relay
   expect(options.exclusive).toBe(false)
   expect(options.args.slice(1, 3)).toEqual(['--no-usage-statistics', '--ws-endpoint'])
   expect(options.args[3]).toMatch(/^ws:\/\/127\.0\.0\.1:\d+\/devtools\/browser\/[0-9a-f]{48}$/u)
-  expect(options.args.slice(4)).toEqual(['--experimental-vision', '--category-performance=false', '--category-emulation=false'])
+  expect(options.args.slice(4)).toEqual(['--experimental-vision', '--screenshot-format', 'jpeg', '--screenshot-quality', '88', '--category-performance=false', '--category-emulation=false'])
   // Without a relay the server connects on its own, as before.
   expect(Provider.chromeArgs(Provider.Config({ mode: 'connect', channel: 'beta' }))).toEqual(
-    ['--no-usage-statistics', '--auto-connect', '--channel', 'beta', '--category-performance=false', '--category-emulation=false'])
+    ['--no-usage-statistics', '--auto-connect', '--channel', 'beta', '--screenshot-format', 'jpeg', '--screenshot-quality', '88', '--category-performance=false', '--category-emulation=false'])
   await ctx.fiber.dispose()
 })
 
@@ -107,13 +107,13 @@ it('falls back to a persistent launch in site mode when no website profile sessi
   expect(options.resolveArgs).toBeTypeOf('function')
   const args = await options.resolveArgs!()
   expect(args.slice(1)).toEqual([
-    '--no-usage-statistics', '--headless=false', '--experimental-vision', '--screenshot-max-width', '1280',
+    '--no-usage-statistics', '--headless=false', '--experimental-vision', '--screenshot-format', 'jpeg', '--screenshot-quality', '88', '--screenshot-max-width', '1280',
     '--category-performance=false', '--category-emulation=false',
   ])
 })
 
 // macOS keeps Chrome's folder under the home directory, which the test cannot point elsewhere.
-it.skipIf(process.platform === 'darwin')('uses the person\'s running Chrome through the shared relay when it allows remote debugging, and the fallback when it does not', async () => {
+it.skipIf(process.platform === 'darwin')('uses the person\'s running Chrome through the shared relay for every Session', async () => {
   // A Chrome user data folder whose DevToolsActivePort names a port that answers, as a running Chrome writes it.
   const home = mkdtempSync(join(tmpdir(), 'hackdev-chrome-home-'))
   const userData = process.platform === 'win32' ? join(home, 'Google', 'Chrome', 'User Data') : join(home, 'google-chrome')
@@ -127,8 +127,9 @@ it.skipIf(process.platform === 'darwin')('uses the person\'s running Chrome thro
   try {
     await Provider.apply(ctx, Provider.Config({ mode: 'site', headless: false, isolated: false, preferRunningChrome: true }))
     const options = vi.mocked(mountSessionMcp).mock.calls.at(-1)![1]
-    // Not allowed yet: the fallback launch.
-    expect((await options.resolveArgs!()).slice(1)).toContain('--headless=false')
+    // The server is given the shared connection at once; which browser it reaches is decided when a tool needs one.
+    expect((await options.resolveArgs!()).slice(1)[1]).toBe('--ws-endpoint')
+    expect(options).toMatchObject({ reconnect: true, beforeCall: expect.any(Function) as unknown })
     writeFileSync(join(userData, 'DevToolsActivePort'), `${String((server.address() as { port: number }).port)}\n/devtools/browser/abc\n`)
     const args = (await options.resolveArgs!()).slice(1)
     expect(args[1]).toBe('--ws-endpoint')
@@ -170,7 +171,7 @@ it('attaches site mode to the signed-in website browser profile selected from th
     expect(versionUrl).toBe('http://127.0.0.1:4567/secret/work/json/version')
     expect(init?.signal).toBeInstanceOf(AbortSignal)
     expect(args.slice(1)).toEqual([
-      '--no-usage-statistics', '--ws-endpoint', 'ws://127.0.0.1:9999/devtools/browser/abc', '--experimental-vision', '--screenshot-max-width', '1280',
+      '--no-usage-statistics', '--ws-endpoint', 'ws://127.0.0.1:9999/devtools/browser/abc', '--experimental-vision', '--screenshot-format', 'jpeg', '--screenshot-quality', '88', '--screenshot-max-width', '1280',
       '--category-performance=false', '--category-emulation=false',
     ])
   } finally {
@@ -209,4 +210,14 @@ it('validates site mode defaults and identifiers', () => {
   expect(Provider.Config({ mode: 'site', site: 'work', headless: false, isolated: false })).toMatchObject({
     mode: 'site', site: 'work', headless: false, isolated: false,
   })
+})
+
+it('recognizes a request for work in the browser, and leaves other work alone', () => {
+  for (const text of [
+    'Open my Chrome and read the mail', 'use the real browser for this', 'log in to my github account', 'sign in to example.com and download the bill',
+    'go to https://example.com/a', 'summarize the page that is open',
+  ]) expect(Provider.asksForBrowser(text), text).toBe(true)
+  for (const text of [
+    'fix the login page of this project', 'write a website for my school', 'the API lives at https://example.com/api', 'explain how a browser parses HTML',
+  ]) expect(Provider.asksForBrowser(text), text).toBe(false)
 })

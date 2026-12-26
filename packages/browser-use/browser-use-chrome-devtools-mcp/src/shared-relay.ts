@@ -35,7 +35,7 @@ const refusals = new Map<string, ChromeRefusal>()
  * Hold the relay of a user data folder, starting it when there is none.
  * @param userDataDir - Chrome's user data folder.
  * @param create - makes the relay, with the place where a refusal is remembered.
- * @param keepMs - how long an allowed connection stays after the last holder left.
+ * @param keepMs - how long an allowed connection, or an open question, stays after the last holder left.
  * @returns the hold.
  */
 export function holdRelay(userDataDir: string, create: (refusal: ChromeRefusal) => CdpRelay, keepMs: number = KEEP_MS): HeldRelay {
@@ -65,8 +65,11 @@ export function holdRelay(userDataDir: string, create: (refusal: ChromeRefusal) 
         if (relays.get(userDataDir) === held) relays.delete(userDataDir)
         void held.relay.close()
       }
-      if (held.relay.connected) held.timer = setTimeout(close, keepMs)
-      else close()
+      if (held.relay.connected || held.relay.connecting) {
+        held.timer = setTimeout(close, keepMs)
+        // A process that is ending does not wait for it.
+        held.timer.unref()
+      } else close()
     },
   }
 }

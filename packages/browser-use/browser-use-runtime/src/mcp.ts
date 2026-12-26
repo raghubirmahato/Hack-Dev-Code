@@ -15,10 +15,19 @@ import type { BrowserFileArguments } from './session-files.ts'
 import type {} from '@hackdevcode/dsh-browser-use'
 import { ToolContextUnavailableError, ToolRegistryUnavailableError } from '@hackdevcode/dsh-tools'
 import type { ToolDefinition } from '@hackdevcode/dsh-tools'
+import { createUserMessage } from '@hackdevcode/dsh-llm'
+import type { ContextFormed } from '@hackdevcode/dsh-llm'
 import type {} from '@hackdevcode/dsh-system-prompt'
 import type {} from '@hackdevcode/dsh-working-directory'
 
 export type { BrowserFileArguments } from './session-files.ts'
+
+declare module '@hackdevcode/dsh-llm' {
+  interface MessageSourceMap {
+    /** What the model is told about the browser its tools work in. */
+    'browser-choice': { kind: 'browser-choice' } & Extract<ContextFormed, { form: 'notice' }>
+  }
+}
 
 /** Browser launch settings shared by the MCP integrations. */
 export interface BrowserMcpLaunchConfig {
@@ -101,6 +110,13 @@ export interface SessionMcpOptions {
   resolveArgs?: () => Promise<string[]> | string[]
   /** Why the browser could not be reached last, when the provider knows more than its MCP server can tell. */
   whyUnreachable?: () => string | undefined
+  /**
+   * Runs before each browser call: makes sure the browser can be reached, and may return a sentence about it that the
+   * model reads with the result. A failure is what the call then reports; the tool does not run.
+   */
+  beforeCall?: (agent: object, tool: string, signal: AbortSignal) => Promise<string | undefined>
+  /** Start a server that ended or hangs again; for a browser that lives outside it. The default leaves it ended. */
+  reconnect?: boolean
   /** Explicit overrides merged into the MCP client's scrubbed child environment. */
   env?: Record<string, string>
   /** Per-call timeout override; omission retains the MCP client default. */
@@ -225,7 +241,7 @@ export function mountSessionMcp(ctx: Context, options: SessionMcpOptions): void 
             ...options.toolCallTimeoutMs === undefined ? {} : { toolCallTimeoutMs: options.toolCallTimeoutMs },
             ...options.toolGroup === undefined ? {} : { toolGroup: options.toolGroup },
             failOnStartupError: true,
-            reconnect: { enabled: false },
+            reconnect: { enabled: options.reconnect === true },
           })).ready
           signal.throwIfAborted()
           const files = options.files === undefined ? undefined : new SessionFiles(ctx, options.name, folder, options.files)
@@ -255,7 +271,7 @@ export function mountSessionMcp(ctx: Context, options: SessionMcpOptions): void 
       clients.clear()
     }
   }, `${options.name}.sessions`)
-  ctx.on('agent/created', async ({ agent, signal }) => {
+  const activate = async (agent: Agent, signal?: AbortSignal): Promise<void> => {
     const state: ClientState = { status: resources.available(agent) ? 'ready' : 'blocked' }
     agent.ctx.effect(() => async () => {
       clients.delete(agent)
@@ -280,7 +296,16 @@ export function mountSessionMcp(ctx: Context, options: SessionMcpOptions): void 
       return
     }
     clients.set(agent, state)
-  }, { prepend: true })
+  }
+  ctx.on('agent/created', async ({ agent, signal }) => { await activate(agent, signal) }, { prepend: true })
+  // A provider that is loaded again, as after a change of settings, serves the conversations that are open already.
+  const joining = new Map<Agent, Promise<void>>()
+  if (!options.exclusive) for (const agent of ctx.agents.list()) {
+    const joined = activate(agent).catch((error: unknown) => {
+      ctx.logger.warn(`${options.name}: the browser tools did not come back for a running Session: ${String(error)}`)
+    }).finally(() => { joining.delete(agent) })
+    joining.set(agent, joined)
+  }
   ctx.on('tools/change', refreshBlockedMasks)
   // Outermost, so that every other policy judges the files the model named and not their copies.
   if (options.files !== undefined) ctx.on('tools/pre-execute', async (exec, next) => {
@@ -297,6 +322,7 @@ export function mountSessionMcp(ctx: Context, options: SessionMcpOptions): void 
     if (!exec.name.startsWith(toolPrefix) && !ownResource) return next()
     const agent = exec.agent
     if (agent === undefined) throw new ToolContextUnavailableError(`${options.name}: browser tools require a calling Agent`)
+    await joining.get(agent)
     const status = clients.get(agent)?.status
     if (status === 'unavailable') {
       throw new BrowserSessionError(`${options.name}: the browser did not start for this Session; start a new Session to try again`, 'BROWSER_UNAVAILABLE')
@@ -308,11 +334,16 @@ export function mountSessionMcp(ctx: Context, options: SessionMcpOptions): void 
       const original = exec.signal
       exec.signal = combined
       try {
+        const about = ownResource ? undefined : await options.beforeCall?.(agent, exec.name.slice(toolPrefix.length), combined)
         const result = await next()
         const cut = result.isError && /could not connect to|target closed/iu.test(JSON.stringify(result.content))
         const why = cut ? options.whyUnreachable?.() : undefined
         if (why !== undefined) throw new BrowserSessionError(`${options.name}: ${why}`, 'BROWSER_UNAVAILABLE')
-        return result
+        if (about === undefined) return result
+        const told = createUserMessage({
+          content: [{ type: 'text', text: about }], source: { kind: 'browser-choice', form: 'notice', summary: 'Which browser the tools work in' },
+        })
+        return { ...result, additionalContexts: [...result.additionalContexts ?? [], told] }
       } finally {
         exec.signal = original
       }

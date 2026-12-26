@@ -40,6 +40,7 @@
     "@hackdevcode/dsh-browser-use": "workspace:*",
     "@hackdevcode/dsh-mcp-client": "workspace:*",
     "@hackdevcode/dsh-scope": "workspace:*",
+    "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
     "@hackdevcode/dsh-working-directory": "workspace:*",
