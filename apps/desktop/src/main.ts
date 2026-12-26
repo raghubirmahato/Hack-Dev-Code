@@ -41,6 +41,7 @@ import { installDesktopDirectoryPicker } from './directory-picker.ts'
 import { installMicrophonePermissions } from './microphone-permissions.ts'
 import { DesktopBackendController } from './backend-controller.ts'
 import { HostRestartBudget } from './host-restart.ts'
+import { PageReloads } from './page-reload.ts'
 import { DESKTOP_IPC, SCHEME, assertDesktopSender, type DesktopUpdateState } from './ipc.ts'
 import { readDeviceInfo } from './device-info.ts'
 import { desktopUpdateReadyConfirmation, formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale } from './locale.ts'
@@ -203,9 +204,6 @@ function persistCrashReport(error: unknown, source: CrashReportSource): Promise<
   }).catch((_error: unknown) => { /* Basic persistence failure is owned by fatal recovery. */ })
   return report
 }
-
-/** Times the page is loaded again within ten minutes after its process died, before the person is asked. */
-const PAGE_RELOADS = 4
 
 function reportFatal(error: unknown, source: CrashReportSource): void {
   console.error(error)
@@ -672,7 +670,7 @@ async function main(): Promise<void> {
     () => 'en_US', process.platform === 'win32' || process.platform === 'linux' ? process.platform : 'darwin',
     owner => isMandatory() || updateOverlays.input(owner).blocked)
   const hostRestarts = new HostRestartBudget()
-  const pageReloads = new HostRestartBudget(PAGE_RELOADS)
+  const pageReloads = new PageReloads()
   const backend = new DesktopBackendController((onFailure) => {
     const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject, {
       inspectPort: developmentHostInspectPort(development),
@@ -1739,14 +1737,18 @@ async function main(): Promise<void> {
       if (quitting || shuttingDown || window.isDestroyed() || details.reason === 'clean-exit') return
       const code = typeof details.exitCode === 'number' ? ` (exit code ${String(details.exitCode)})` : ''
       const failure = new Error(`Desktop renderer exited: ${details.reason}${code}`)
-      // Only the page is gone: the Host and its running tasks are well, so the page is loaded again a bounded number of times.
-      if (!enteredWorkspace || recovery.active || !pageReloads.take()) {
+      // Only the page is gone: the Host and its running tasks are well, so the page is loaded again unless it cannot start.
+      const step = !enteredWorkspace || recovery.active ? 'ask' : pageReloads.failed()
+      if (step === 'ask') {
         reportFatal(failure, 'renderer')
         return
       }
       console.error('desktop: the page stopped; loading it again', failure)
       void persistCrashReport(failure, 'renderer')
-      void navigateMain(applicationUrl).catch((error: unknown) => { reportFatal(error, 'renderer') })
+      // A sudden restart of the computer can leave damaged files among the cached code of the page.
+      const cleaned = step === 'reload' ? Promise.resolve() : window.webContents.session.clearCodeCaches({})
+        .catch((error: unknown) => { console.error('desktop: the cached page code could not be cleared', error) })
+      void cleaned.then(() => navigateMain(applicationUrl)).catch((error: unknown) => { reportFatal(error, 'renderer') })
     })
     return window
   }

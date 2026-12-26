@@ -36,9 +36,10 @@ vi.mock('../src/web-document.ts', () => ({
 // host-restart.spec.ts, so here the restart budget is already spent.
 // A test that watches the page being loaded again gives it a budget.
 const pageBudget = vi.hoisted(() => ({ left: 0 }))
-vi.mock('../src/host-restart.ts', () => ({ HostRestartBudget: class {
-  constructor(private readonly pages?: number) {}
-  take(): boolean { return this.pages !== undefined && pageBudget.left-- > 0 }
+vi.mock('../src/host-restart.ts', () => ({ HostRestartBudget: class { take(): boolean { return false } } }))
+vi.mock('../src/page-reload.ts', () => ({ PageReloads: class {
+  private failures = 0
+  failed(): string { this.failures += 1; return pageBudget.left-- <= 0 ? 'ask' : this.failures === 1 ? 'reload' : 'reload-clean' }
 } }))
 vi.mock('../src/operation-report-job.ts', () => ({ runOperationReportJob: vi.fn(async () => ({ appended: false, timedOut: false, cancelled: false })) }))
 // Report persistence has its own unit tests; here it resolves within microtasks so the fatal
@@ -101,6 +102,7 @@ const harness = await vi.hoisted(async () => {
     readonly contentView = { addChildView: vi.fn(), removeChildView: vi.fn() }
     readonly urls: string[] = []
     readonly webContents = Object.assign(new EventEmitter(), {
+      session: { clearCodeCaches: vi.fn(async (_options: object) => {}) },
       id: 42,
       setWindowOpenHandler: vi.fn(),
       insertCSS: vi.fn(async () => 'blur'),
@@ -3175,6 +3177,8 @@ describe('desktop main startup', () => {
       window.webContents.emit('render-process-gone', {}, { reason: 'crashed', exitCode: -1073741819 })
       await vi.advanceTimersByTimeAsync(0)
       expect(window.urls).toHaveLength(before + crash)
+      // From the second failure on, the page starts without its cached code, which may be what is damaged.
+      expect(window.webContents.session.clearCodeCaches).toHaveBeenCalledTimes(crash - 1)
     }
     expect(harness.dialog.showMessageBox).not.toHaveBeenCalled()
     expect(harness.hosts).toEqual([host])
