@@ -549,12 +549,11 @@ export function desktopSearchTerms(
 ): string[] {
   const [, language = '', country, modifier] = /^([a-z]{2,3})(?:_([A-Z]{2}))?(?:\.[^@]*)?(?:@(.+))?$/u.exec(locale) ?? []
   // Most specific first, as the desktop entry specification orders them.
-  const tags = language === '' ? [] : [
-    ...country !== undefined && modifier !== undefined ? [`${language}_${country}@${modifier}`] : [],
-    ...country !== undefined ? [`${language}_${country}`] : [],
-    ...modifier !== undefined ? [`${language}@${modifier}`] : [],
-    language,
-  ]
+  const tags: string[] = []
+  if (country !== undefined && modifier !== undefined) tags.push(`${language}_${country}@${modifier}`)
+  if (country !== undefined) tags.push(`${language}_${country}`)
+  if (modifier !== undefined) tags.push(`${language}@${modifier}`)
+  if (language !== '') tags.push(language)
   const section = (text.split(/^\[Desktop Entry\][ \t]*$/mu)[1] ?? '').split(/^\[/mu)[0] ?? ''
   const values = new Map<string, string>()
   for (const [, key = '', value = ''] of section.matchAll(/^((?:Name|GenericName|Keywords)(?:\[[^\]]+\])?)[ \t]*=[ \t]*(.*)$/gmu)) {

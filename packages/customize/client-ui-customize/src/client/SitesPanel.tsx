@@ -8,6 +8,7 @@ import type { ChangeEvent, KeyboardEvent } from 'react'
 import { Button, Input, Modal, Switch, Tag } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { CustomizeSectionInjected, CustomizeSectionProps } from './CustomizeSection.tsx'
 import type { SiteRow } from './forms.ts'
+import type { CustomizeLocaleKey } from './locales.ts'
 import css from './CustomizeSection.module.css'
 
 type Translate = CustomizeSectionProps['t']
@@ -96,6 +97,13 @@ function SiteCard({
   )
 }
 
+/** The dialog's heading and its button, by question. */
+const QUESTION_WORDS = {
+  remove: { heading: 'siteRemoveTitle', confirm: 'siteRemove' },
+  rename: { heading: 'siteRenameTitle', confirm: 'siteRename' },
+  account: { heading: 'siteAccountTitle', confirm: 'siteAdd' },
+} as const satisfies Record<Question['kind'], { heading: CustomizeLocaleKey; confirm: CustomizeLocaleKey }>
+
 /** Asks before a website is removed, or for a name. */
 function SiteQuestion({
   t, question, onClose, onAnswer,
@@ -111,19 +119,18 @@ function SiteQuestion({
   const ready = kind === 'remove' || name.trim() !== ''
   const answer = useCallback(() => { if (ready) onAnswer(question, name.trim()) }, [name, onAnswer, question, ready])
   const handleKeyDown = useCallback((event: KeyboardEvent<HTMLInputElement>) => { if (event.key === 'Enter') answer() }, [answer])
-  const title = kind === 'remove' ? 'siteRemoveTitle' : kind === 'rename' ? 'siteRenameTitle' : 'siteAccountTitle'
-  const confirm = kind === 'remove' ? 'siteRemove' : kind === 'rename' ? 'siteRename' : 'siteAdd'
+  const words = QUESTION_WORDS[kind]
   return (
     <Modal
       open
       onClose={onClose}
       {...kind === 'remove' ? { tone: 'warning' as const } : {}}
-      title={t(title, { name: site.title })}
+      title={t(words.heading, { name: site.title })}
       closeLabel={t('close')}
       footer={(
         <>
           <Button variant="outline" onClick={onClose}>{t('cancel')}</Button>
-          <Button variant="primary" disabled={!ready} onClick={answer}>{t(confirm)}</Button>
+          <Button variant="primary" disabled={!ready} onClick={answer}>{t(words.confirm)}</Button>
         </>
       )}
     >

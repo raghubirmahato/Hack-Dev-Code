@@ -59,6 +59,15 @@ describe('App Control through a real Loader composition', () => {
       '    apps:',
       '      node-test:',
       '        key: node-test',
+      '      kept-out:',
+      '        key: kept-out',
+      // As versions before sign-ins were recorded saved it.
+      '    sites:',
+      '      forum:',
+      '        url: https://forum.example.com/',
+      '    blockedApps:',
+      '      kept-out:',
+      '        name: Kept Out',
       '',
     ].join('\n'))
 
@@ -81,6 +90,10 @@ describe('App Control through a real Loader composition', () => {
     while (ctx.tools.get('mcp__node-test__cli') === undefined && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100))
     expect(ctx.tools.get('mcp__node-test__cli')).toBeDefined()
     expect(await readFile(join(home, 'app-control', 'node-test', 'server.mjs'), 'utf8')).toContain('App Control MCP server')
+    const [site] = await ctx.mcpDirectory.sites()
+    expect(site).toMatchObject({ id: 'forum', enabled: true })
+    expect(site).not.toHaveProperty('signIn')
+    expect(ctx.mcpDirectory.blockedApps()).toEqual([{ name: 'Kept Out', programs: [] }])
 
     // An agent loads the app's group, as load_tools does, before it calls the app's tools.
     const agent = { id: brandString<SessionId>('app-control') } as Agent

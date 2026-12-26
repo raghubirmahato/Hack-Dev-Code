@@ -264,7 +264,9 @@ async function rescueRows(dbPath: string, draft: string, copy: BackupFile | unde
     let rows = 0
     to.exec('BEGIN;')
     const places: { readonly path: string; readonly except?: ReadonlySet<string> }[] = [{ path: dbPath }]
-    if (copy !== undefined && rescue.fromCopy) places.push({ path: copy.path, ...rescue.except === undefined ? {} : { except: rescue.except } })
+    if (copy !== undefined && rescue.fromCopy) {
+      places.push({ path: copy.path, ...rescue.except === undefined ? {} : { except: rescue.except } })
+    }
     for (const { path, except } of places) {
       const from = new sqlite.DatabaseSync(path, { readOnly: true })
       try {

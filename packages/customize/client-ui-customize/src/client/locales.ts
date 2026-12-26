@@ -138,7 +138,7 @@ export const en = {
   appsIntro: 'Connect an app and agents get tools made for it: its command line, its automation and its windows are read, and an agent '
     + 'builds and tests operations for it. Problems agents meet later show on its card.',
   appsReach: 'Agents can also use other apps on this computer through the desktop tools. Choose Never use for an app they must not open, '
-    + 'read or operate. This is a rule for agents, not a lock: a command they run can still start a program.',
+    + 'read or operate. This is a rule for agents, not a lock: a command or a click on the taskbar can still start a program.',
   appAdd: 'Add an app by its path',
   appAddHint: 'For a program that is not in the list, such as a portable app or an AppImage.',
   appAddPath: 'Full path of the program',

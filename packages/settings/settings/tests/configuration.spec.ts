@@ -384,6 +384,10 @@ it('edits dictionary keys and creates optional live containers', async () => {
   expect(ctx.settings.describe().find(row => row.ns === 'first')!.value).toEqual({
     bag: { key: 'value' }, providers: { one: { endpoint: 'https://example.test' } },
   })
+  // Setting a whole dictionary removes what is missing from it, which an update would keep.
+  await ctx.settings.mutate('first', [{ op: 'set', path: ['providers'], value: { two: { endpoint: 'https://two.test' } } }])
+  expect(ctx.settings.describe().find(row => row.ns === 'first')!.value).toMatchObject({ providers: { two: { endpoint: 'https://two.test' } } })
+  expect(ctx.settings.describe().find(row => row.ns === 'first')!.value).not.toHaveProperty('providers.one')
   await ctx.settings.mutate('first', [{ op: 'unset', path: ['bag', 'missing', 'nested', 'key'] }])
   const ordinary = await fixture({ schema: z.object({ ordinary: z.string() }), hmr: false })
   expect(ordinary.ctx.settings.describe().some(row => row.ns === 'first')).toBe(false)

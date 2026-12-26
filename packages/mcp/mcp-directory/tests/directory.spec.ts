@@ -64,7 +64,10 @@ describe('the mcp_directory tool', () => {
     const updates: { ns: string; patch: object }[] = []
     class Settings extends Service {
       constructor(inner: Context) { super(inner, 'settings') }
-      update(ns: string, patch: object) { updates.push({ ns, patch }); return Promise.resolve() }
+      mutate(ns: string, ops: readonly { path: readonly string[]; value: unknown }[]) {
+        updates.push({ ns, patch: Object.fromEntries(ops.map(({ path, value }) => [path.join('.'), value])) })
+        return Promise.resolve()
+      }
     }
     await ctx.plugin(Settings)
     const stored = new Map<string, string>()

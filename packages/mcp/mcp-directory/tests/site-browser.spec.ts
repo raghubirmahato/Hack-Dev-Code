@@ -440,7 +440,7 @@ describe('Chrome-profile-backed website session browsers', () => {
     expect((error as SiteError).code).toBe('SITE_BROWSER_LOCKED')
     expect((error as SiteError).message).toContain('Chrome is open on profile "Work"')
     expect((error as SiteError).message).toContain('Close every Chrome window')
-    expect((error as SiteError).message).toContain('dedicated isolated profile')
+    expect((error as SiteError).message).toContain('a profile of its own')
     expect(fake2.launches).toEqual([])
     expect(await readFile(join(chromeDir, DEVTOOLS_PORT_FILE), 'utf8')).toBe(stale)
     const openError = await lockedManager.browsers.open('reddit', 'https://www.reddit.com/login').catch((reason: unknown) => reason)

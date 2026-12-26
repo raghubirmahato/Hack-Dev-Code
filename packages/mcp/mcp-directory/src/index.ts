@@ -231,6 +231,14 @@ export interface Config {
 /** Rank of a skill that ships with the app (mirrors `BUNDLED_SKILL_RANK` of the skill registry): the person's own skills win. */
 const BUILTIN_SKILL_RANK = 600
 
+/** Whether a website can be used, in words for an agent. */
+function siteState(site: SiteStatus): string {
+  if (site.note !== '') return site.note
+  if (!site.enabled) return 'turned off by the person'
+  if (site.signIn === undefined) return 'sign-in not confirmed'
+  return site.signIn.state === 'needed' ? 'sign-in needed' : 'signed in'
+}
+
 /** What an agent or a page is told about an app agents must not use. */
 const blockedMessage = (name: string): string =>
   `Agents may not use ${name}: it is blocked in App control. Only the person can allow it again, in Settings, Customize, App control.`
@@ -272,7 +280,10 @@ export const Config: z<Config> = z.object({
       z.object({ kind: z.const('dedicated') }),
       z.object({ kind: z.const('chrome'), directory: z.string().required(), name: z.string().required(), email: z.string() }),
     ]),
-    signIn: z.object({ state: z.union([z.const('signed-in'), z.const('needed')]).required(), at: z.number().required() }),
+    // A union, so that a session without it stays without it: an object alone would be filled in and miss its fields.
+    signIn: z.union([
+      z.object({ state: z.union([z.const('signed-in'), z.const('needed')]).required(), at: z.number().required() }),
+    ]),
   })).default({}).volatile(),
   apps: z.dict(z.object({
     enabled: z.boolean().default(true),
@@ -776,6 +787,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const running = new Map<string, { fiber: Fiber; key: string }>()
   const notes = new Map<string, string>()
   const choices = (): Readonly<Record<string, ServerChoice>> => config.servers.get()
+  /** Whether the person never lets agents use the app of this key. */
+  const isBlocked = (key: string): boolean => Object.hasOwn(config.blockedApps.get(), key)
 
   /** The environment a server's keys are read from: the credential store first, then the process environment. */
   const keyEnvironment = async (server: DirectoryServer): Promise<Record<string, string | undefined>> => {
@@ -1070,8 +1083,6 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     if (site === undefined) throw new ToolArgsError([`no website session has the id "${id}"`])
     return { ...current, [id]: change(site) }
   })
-  /** Whether the person never lets agents use the app of this key. */
-  const isBlocked = (key: string): boolean => Object.hasOwn(config.blockedApps.get(), key)
   const refuseBlocked = (key: string): void => {
     const app = config.blockedApps.get()[key]
     if (app !== undefined) throw new McpDirectoryError(blockedMessage(app.name), 'MCP_DIRECTORY_CONFLICT')
@@ -1521,11 +1532,13 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     },
     async setSite(id, change) {
       const title = change.title?.trim()
+      let signIn: SiteEntry['signIn']
+      if (change.signedIn !== undefined) signIn = { state: change.signedIn ? 'signed-in' : 'needed', at: Date.now() }
       await patchSite(id, site => ({
         ...site,
         ...change.enabled === undefined ? {} : { enabled: change.enabled },
         ...title === undefined || title === '' ? {} : { title: title.slice(0, 80) },
-        ...change.signedIn === undefined ? {} : { signIn: { state: change.signedIn ? 'signed-in' : 'needed', at: Date.now() } },
+        ...signIn === undefined ? {} : { signIn },
       }))
       if (change.enabled === false) await letGo(id)
       invalidateSkills()
@@ -1739,7 +1752,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         const rows = await control.sites()
         return rows.length === 0
           ? 'No website sessions yet. Add one with action add and the website\'s address; the person then signs in in the window that opens.'
-          : rows.map(row => `${row.id} (${row.title}, ${row.host}) [${row.note !== '' ? row.note : !row.enabled ? 'turned off by the person' : row.signIn === undefined ? 'sign-in not confirmed' : row.signIn.state === 'needed' ? 'sign-in needed' : 'signed in'}]: tools in group mcp-${row.id}, instructions in skill site-${row.id}${row.playbook ? ', playbook recorded' : ''}`).join('\n')
+          : rows.map(row => `${row.id} (${row.title}, ${row.host}) [${siteState(row)}]: tools in group mcp-${row.id}, instructions in skill site-${row.id}${row.playbook ? ', playbook recorded' : ''}`).join('\n')
       }
       if (args.action === 'add') {
         if (args.url === undefined || args.url.trim() === '') throw new ToolArgsError(['add needs url, the website to sign in to'])

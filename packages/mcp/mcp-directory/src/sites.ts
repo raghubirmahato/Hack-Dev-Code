@@ -131,7 +131,8 @@ export function siteUrl(text: string): URL | undefined {
   const typed = /^[a-z][a-z0-9+.-]*:\/\//iu.test(trimmed)
   if (!typed && !URL.canParse(`http://${trimmed}`)) return undefined
   // A router, a home server or a program on this machine rarely has a certificate.
-  const candidate = typed ? trimmed : `${isLocalHost(new URL(`http://${trimmed}`).hostname) ? 'http' : 'https'}://${trimmed}`
+  const scheme = !typed && isLocalHost(new URL(`http://${trimmed}`).hostname) ? 'http' : 'https'
+  const candidate = typed ? trimmed : `${scheme}://${trimmed}`
   if (!URL.canParse(candidate)) return undefined
   const url = new URL(candidate)
   if (!/^https?:$/u.test(url.protocol)) return undefined
