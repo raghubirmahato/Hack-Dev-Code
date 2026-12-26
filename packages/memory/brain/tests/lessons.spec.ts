@@ -110,7 +110,7 @@ it('brings the lesson that fits first by its telling words, and none for an unre
   for (let run = 0; run < 6; run++) await ctx.memoryStore.recordPlaybookOutcome('files-app-create-folder-move-rename', true)
   const recalled = async (request: string): Promise<string[]> => {
     const session = { header: { cwd: '/here' } } as unknown as Session
-    return [...(await ctx.brain.bringToMind(session, request)).matchAll(/Playbook "([^"]+)"/gu)].map(([, name = '']) => name)
+    return [...(await ctx.brain.bringToMind(session, request)).matchAll(/Lesson "([^"]+)"/gu)].map(([, name = '']) => name)
   }
   for (const [request, name] of [
     ['Open the Calculator app and work out 348 times 27 in it. Then write only the result into a new document in Mousepad and save it as /w/calc.txt '

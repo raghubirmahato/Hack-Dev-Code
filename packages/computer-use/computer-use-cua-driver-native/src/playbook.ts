@@ -556,7 +556,7 @@ export async function loadPlaybook(dir: string, rawName: string): Promise<Deskto
     infoSize = info.size
   } catch (error) {
     if (isMissingError(error)) {
-      throw new CuaDriverError(`playbook "${name}" not found`, 'CUA_DRIVER_NOT_FOUND', { cause: error })
+      throw new CuaDriverError(`playbook "${name}" not found among the saved desktop playbooks; if it is a lesson from memory, carry out its steps with desktop_sequence`, 'CUA_DRIVER_NOT_FOUND', { cause: error })
     }
     throw error
   }
@@ -638,7 +638,7 @@ export async function deletePlaybook(dir: string, rawName: string): Promise<void
     await unlink(target)
   } catch (error) {
     if (isMissingError(error)) {
-      throw new CuaDriverError(`playbook "${name}" not found`, 'CUA_DRIVER_NOT_FOUND', { cause: error })
+      throw new CuaDriverError(`playbook "${name}" not found among the saved desktop playbooks; if it is a lesson from memory, carry out its steps with desktop_sequence`, 'CUA_DRIVER_NOT_FOUND', { cause: error })
     }
     throw error
   }

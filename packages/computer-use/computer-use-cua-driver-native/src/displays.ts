@@ -6282,7 +6282,8 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     description: 'Save, list, run or delete named, parameterized desktop_sequence playbooks stored under the Hack Dev Code home. '
       + 'Steps may use {{name}} placeholders in string fields (target, text, keys, title, name, value, app, expect fields). '
       + 'Running a playbook substitutes values (refusing missing or unknown parameters) and executes through desktop_sequence, '
-      + 'so every expect check, window reservation, refusal and safe desktop_open check still applies.',
+      + 'so every expect check, window reservation, refusal and safe desktop_open check still applies. '
+      + 'Lessons and playbooks from memory are not saved here: carry out their steps with desktop_sequence.',
     parameters: {
       action: {
         type: 'string',

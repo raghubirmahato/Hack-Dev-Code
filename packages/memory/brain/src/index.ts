@@ -389,7 +389,7 @@ export class BrainService extends Service {
     const here = (book: { domain: string }): number => book.domain === `folder:${folder}` ? 1 : 0
     const offer = (book: ProceduralPlaybook): void => {
       const elsewhere = book.domain.startsWith('folder:') && here(book) === 0 ? ' (learned in another folder: check that it holds here)' : ''
-      take(`b${book.id}`, `- Playbook "${book.name}"${elsewhere}: ${book.trigger} Steps: ${book.steps.join('; ')}`)
+      take(`b${book.id}`, `- Lesson "${book.name}"${elsewhere}: ${book.trigger} Steps: ${book.steps.join('; ')}`)
     }
     // The name of a thing brings back what was learned about it, however differently the request is worded.
     const named = namedThings(cue)
