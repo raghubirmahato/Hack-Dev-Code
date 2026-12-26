@@ -17,6 +17,7 @@ import { formatMemoryDigest, MEMORY_DIGEST_SECTION } from './digest.ts'
 import { CALL_WORDS, folderDomain } from './lessons.ts'
 import { MemoryStoreError } from './errors.ts'
 import { hasPassed, isStanding, mergeTags, PREFERENCE_TAG } from './preferences.ts'
+import { lookStore } from './looks.ts'
 import { Reflector } from './reflection.ts'
 import type { MemoryStoreErrorCode } from './errors.ts'
 import {
@@ -55,6 +56,7 @@ export { registerMemoryTools } from './tools.ts'
 export { answeredObject, askModel } from './ask.ts'
 export type { ModelQuestion } from './ask.ts'
 export { holdsSecret, requestedText } from './lessons.ts'
+export { hasPassed } from './preferences.ts'
 export type * from './types.ts'
 
 declare module '@hackdevcode/cordis' {
@@ -479,7 +481,7 @@ export class MemoryStoreService extends Service {
         const reflector = new Reflector(scope, this, {
           lessons: this.learnFromTasks, preferences: this.learnPreferences, minCalls: this.lessonMinToolCalls,
           restMs: this.reflectAfterSeconds * 1000,
-        })
+        }, lookStore((operation, step) => this.runDb(operation, step)))
         scope.on('session/event', (session, event) => { reflector.observe(session, event) })
         this.reflector = reflector
         scope.effect(() => () => {

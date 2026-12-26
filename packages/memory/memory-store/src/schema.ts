@@ -66,6 +66,14 @@ CREATE TABLE IF NOT EXISTS procedural_playbooks (
 
 CREATE INDEX IF NOT EXISTS idx_playbooks_domain_success
   ON procedural_playbooks (domain, success_count DESC, updated_at DESC);
+
+-- What a conversation gave and nobody has looked back on yet, so it survives a quit or a lost connection.
+CREATE TABLE IF NOT EXISTS pending_looks (
+  id TEXT PRIMARY KEY,
+  look_json TEXT NOT NULL,
+  tries INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
+);
 `
 
 /** Maximum number of distinct lexical terms included in a single FTS5 `MATCH` expression. */

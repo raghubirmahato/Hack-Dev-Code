@@ -15,7 +15,7 @@ import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
 import { createUserMessage, type ContextFormed, type UserMessage } from '@hackdevcode/dsh-llm'
 import { extractTextContent } from '@hackdevcode/dsh-llm/message'
 import type { Session, SessionEvent } from '@hackdevcode/dsh-session'
-import { requestedText, type ProceduralPlaybook } from '@hackdevcode/dsh-memory-store'
+import { hasPassed, requestedText, type ProceduralPlaybook } from '@hackdevcode/dsh-memory-store'
 import type {} from '@hackdevcode/dsh-system-prompt'
 import { transcribeAudioFile } from '@hackdevcode/dsh-tool-audio'
 import type { ToolExecution } from '@hackdevcode/dsh-tools'
@@ -369,7 +369,7 @@ export class BrainService extends Service {
     }
     if (options.lessonsOnly !== true) {
       const episodes = await memory.recallEpisodes(cue, { limit: 6 })
-      for (const { memory: fact } of episodes.filter(hit => fits(hit.memory.content)).slice(0, 3)) take(`e${fact.id}`, `- ${fact.content}`)
+      for (const { memory: fact } of episodes.filter(hit => fits(hit.memory.content) && !hasPassed(hit.memory)).slice(0, 3)) take(`e${fact.id}`, `- ${fact.content}`)
     }
     const playbooks = await memory.listPlaybooks({ query: cue, limit: LESSON_CANDIDATES })
     playbooks.filter(one => one.failureCount < one.successCount + 2 && fits(`${one.name} ${one.trigger}`)).slice(0, 2).forEach(offer)

@@ -6,12 +6,15 @@
  * @module @hackdevcode/dsh-memory-store/reflection
  */
 
+import { randomUUID } from 'node:crypto'
 import type { Context } from '@hackdevcode/cordis'
 import { createUserMessage } from '@hackdevcode/dsh-llm'
 import { extractTextContent } from '@hackdevcode/dsh-llm/message'
-import type { Session, SessionEvent } from '@hackdevcode/dsh-session'
-import { answeredObject, askModel } from './ask.ts'
-import { cut, folderDomain, followed, parseLesson, RECORDED, recordedOutcomes, requestedText, taskRecord, type TaskRecord } from './lessons.ts'
+import { brandString } from '@hackdevcode/dsh-brand'
+import type { Session, SessionEvent, SessionId } from '@hackdevcode/dsh-session'
+import { answeredObject, askModel, type Conversation } from './ask.ts'
+import { cut, folderDomain, followed, holdsSecret, parseLesson, RECORDED, recordedOutcomes, requestedText, taskRecord, type TaskRecord } from './lessons.ts'
+import type { KeptLook, LookStore } from './looks.ts'
 import { mayHoldPreference, parsePreferences, PREFERENCE_TAG } from './preferences.ts'
 import type { EpisodicMemory, ProceduralPlaybook, StoreEpisodeInput, UpsertPlaybookInput } from './types.ts'
 
@@ -78,8 +81,19 @@ const SYSTEM = `You keep the memory of an agent that works on a computer for one
 Answer with only this JSON:
 {"lessons": [{"name": "short-kebab-case-name", "where": "folder" or "anywhere", "trigger": "when to use it, one sentence", "steps": ["..."], "avoid": "what does not work, or empty"}], "remember": [{"fact": "one short sentence starting with 'The person'", "topic": "one or two words", "until": "YYYY-MM-DD or left out"}], "outdated": []}`
 
+/** What a look back needs of a Session, which may be closed by then. */
+interface Looked extends Conversation {
+  readonly header: { readonly cwd?: string | undefined }
+}
+
 /** What one conversation gave since it was last looked back on. */
 interface Pending {
+  /** Its id among the look backs that are kept until they are done. */
+  readonly id: string
+  /** Done once its latest state is kept. */
+  kept: Promise<void>
+  /** When it was said or done; now, unless it was left behind. */
+  readonly at?: number
   /** Tool calls of the running turn that have ended. */
   done: number
   events: SessionEvent[]
@@ -101,14 +115,26 @@ function startsByItself(event: SessionEvent): boolean {
   return event.type === 'user/message' && event.data.source.kind !== 'user' && asksSomething(event)
 }
 
+/** A conversation about which nothing is known yet. */
+function nothingYet(): Pending {
+  return { id: randomUUID(), kept: Promise.resolve(), done: 0, events: [], spoken: '', tasks: [], said: [], lasting: false, timer: undefined }
+}
+
+/** How often look backs left behind are taken up, the first time soon after the start. */
+const LEFT_BEHIND_FIRST_MS = 60_000
+const LEFT_BEHIND_EVERY_MS = 10 * 60_000
+/** Look backs taken up at once. */
+const LEFT_BEHIND_AT_ONCE = 3
+
 /** Looks back on conversations in the background. */
 export class Reflector {
   private readonly active = new Set<Promise<void>>()
   private readonly stop = new AbortController()
   private readonly pending = new Map<Session, Pending>()
   /** Lessons noted while a task still ran; the look back at its end replaces them. */
-  private readonly provisional = new WeakMap<Session, Set<string>>()
-  private readonly latest = new WeakMap<Session, Promise<void>>()
+  private readonly provisional = new WeakMap<Looked, Set<string>>()
+  private readonly latest = new WeakMap<Looked, Promise<void>>()
+  private catchUp: ReturnType<typeof setTimeout>
   /** The latest note of a running task by Session; one that a later look has overtaken before it started is left out. */
   private readonly notes = new WeakMap<Session, object>()
 
@@ -116,8 +142,54 @@ export class Reflector {
    * @param ctx - context with the `llm` service.
    * @param store - where memories go.
    * @param options - what to look for and when.
+   * @param looks - where look backs wait until they are done.
    */
-  constructor(private readonly ctx: Context, private readonly store: ReflectionStore, private readonly options: ReflectionOptions) {}
+  constructor(
+    private readonly ctx: Context, private readonly store: ReflectionStore, private readonly options: ReflectionOptions,
+    private readonly looks: LookStore,
+  ) {
+    this.catchUp = this.later(LEFT_BEHIND_FIRST_MS)
+  }
+
+  private later(ms: number): ReturnType<typeof setTimeout> {
+    const timer = setTimeout(() => {
+      void this.takeUpLeftBehind().finally(() => { if (!this.stop.signal.aborted) this.catchUp = this.later(LEFT_BEHIND_EVERY_MS) })
+    }, ms)
+    timer.unref()
+    return timer
+  }
+
+  /** Do the look backs that a quit, a crash or a failed call left behind. */
+  async takeUpLeftBehind(): Promise<void> {
+    try {
+      for (const { id, look } of await this.looks.claim(LEFT_BEHIND_AT_ONCE)) {
+        const session: Looked = {
+          id: brandString<SessionId>(look.sessionId), header: { cwd: look.folder },
+          requestHeader: () => ({ config: { provider: look.provider, model: look.model } }),
+        }
+        this.start(session, { ...nothingYet(), id, at: look.at, tasks: [...look.tasks], said: [...look.said], lasting: look.lasting })
+        await this.latest.get(session)
+      }
+    } catch (error) {
+      if (!this.stop.signal.aborted) this.ctx.logger.warn('memory-store: look backs left behind could not be read: %s', error)
+    }
+  }
+
+  /** Keep what a conversation gave until it was looked back on, without what looks like a password or key. */
+  private keep(session: Session, state: Pending): void {
+    const route = session.requestHeader()?.config
+    if (route === undefined) return
+    const tasks = state.tasks.filter(task => !holdsSecret(JSON.stringify(task))), said = state.said.filter(text => !holdsSecret(text))
+    if (tasks.length === 0 && said.length === 0) return
+    const look: KeptLook = {
+      sessionId: session.id, folder: session.header.cwd ?? '', provider: route.provider, model: route.model, at: Date.now(),
+      tasks, said, lasting: state.lasting && said.length > 0,
+    }
+    state.kept = state.kept.then(() => this.looks.keep(state.id, look)).catch((error: unknown) => {
+      // It is looked back on in a moment anyway; only a quit before that would lose it.
+      this.ctx.logger.warn('memory-store: a look back could not be kept: %s', error)
+    })
+  }
 
   /**
    * Follow one Session's events; returns at once.
@@ -129,7 +201,7 @@ export class Reflector {
     if (event.type !== 'turn/end' && !RECORDED.has(event.type)) return
     let state = this.pending.get(session)
     if (state === undefined) {
-      state = { done: 0, events: [], spoken: '', tasks: [], said: [], lasting: false, timer: undefined }
+      state = nothingYet()
       this.pending.set(session, state)
     }
     if (event.type !== 'turn/end') {
@@ -139,7 +211,7 @@ export class Reflector {
       if (state.lasting && state.spoken === '' && startsByItself(event)) {
         const { events, done } = state
         this.lookBack(session)
-        state = { done, events, spoken: '', tasks: [], said: [], lasting: false, timer: undefined }
+        state = { ...nothingYet(), done, events }
         this.pending.set(session, state)
       }
       state.events.push(event)
@@ -164,6 +236,7 @@ export class Reflector {
     state.events = []
     state.spoken = ''
     if (state.tasks.length === 0 && !state.lasting) return
+    this.keep(session, state)
     if (state.tasks.length >= MAX_TASKS || this.options.restMs === 0) this.lookBack(session)
     else {
       state.timer = setTimeout(() => { this.lookBack(session) }, this.options.restMs)
@@ -206,11 +279,15 @@ export class Reflector {
     this.start(session, state)
   }
 
-  private start(session: Session, state: Pending): void {
-    this.queue(session, () => this.reflect(session, state))
+  private start(session: Looked, state: Pending): void {
+    this.queue(session, async () => {
+      await this.reflect(session, state)
+      await state.kept
+      await this.looks.drop(state.id)
+    })
   }
 
-  private queue(session: Session, step: () => Promise<void>): void {
+  private queue(session: Looked, step: () => Promise<void>): void {
     // One after the other: a note from the middle of a task must not arrive after the look back at its end.
     const work = (this.latest.get(session) ?? Promise.resolve()).then(step)
       .catch((error: unknown) => {
@@ -237,11 +314,12 @@ export class Reflector {
   /** Drop what is running and take no more. */
   close(): void {
     this.stop.abort()
+    clearTimeout(this.catchUp)
     for (const { timer } of this.pending.values()) clearTimeout(timer)
     this.pending.clear()
   }
 
-  private async reflect(session: Session, { tasks, said, lasting }: Pending): Promise<void> {
+  private async reflect(session: Looked, { tasks, said, lasting, at }: Pending): Promise<void> {
     const folder = session.header.cwd ?? ''
     const own = (playbook: ProceduralPlaybook): boolean => playbook.domain === 'general' || playbook.domain === folderDomain(folder)
     // What the agent followed and found wrong is shown first, so it is corrected rather than written a second time.
@@ -266,7 +344,7 @@ export class Reflector {
       },
       // A weekday or "tomorrow" means a date only together with today's.
       ...lasting ? {
-        today: new Date().toDateString(),
+        today: new Date(at ?? Date.now()).toDateString(),
         knownFacts: facts.map(({ id, content }) => ({ id: id.slice(0, 8), fact: cut(content, KNOWN_FACT_CHARS) })),
         said,
       } : {},
