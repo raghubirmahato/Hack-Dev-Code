@@ -728,6 +728,28 @@ describe('desktop_fill', () => {
     expect(actions.filter(action => action.startsWith('pointer'))).toEqual([expect.stringContaining('700,560')])
   })
 
+  it('scrolls to a control below the visible part of an area, where another button is at its place', async () => {
+    const { backend, actions } = fakeDesktop({ find: '=[8] CheckBox "Option 8" @(300,400)' })
+    const view = { left: 100, top: 50, right: 500, bottom: 250 }
+    let y = 400
+    const turned: number[] = []
+    backend.windows = async () => [{
+      handle: 5, pid: 5, process: 'settings', title: 'Options', x: 0, y: 0, width: 800, height: 600, minimized: false, foreground: true,
+    }]
+    backend.readText = async () => `[8] CheckBox "Option 8" @(300,${String(y)})${y > 250 ? ' (scrolled out of view)' : ''} (unchecked)`
+    backend.elementLine = async () => (await backend.readText(5)).replace('[8] ', '')
+    backend.elementPoint = async () => ({ x: 300, y, ...y > 250 ? { view } : {} })
+    backend.scroll = async (_x, at, notches) => { turned.push(at); y += notches * 60 }
+    await mount(backend)
+    expect((await call('desktop_element', { action: 'click', name: 'Option 8' })).isError).toBe(false)
+    expect(turned.length).toBeGreaterThan(0)
+    // The wheel turns over the area itself, and the click lands inside it.
+    expect(turned.every(at => at === 150)).toBe(true)
+    const [, clicked] = /pointer \D*300,(\d+)/u.exec(actions.find(action => action.startsWith('pointer')) ?? '') ?? []
+    expect(Number(clicked)).toBeGreaterThan(50)
+    expect(Number(clicked)).toBeLessThan(250)
+  })
+
   it('tells that the window behind a dialog changed, which the dialog itself does not say', async () => {
     const { backend } = fakeDesktop({ find: '[4] Button "Replace All" @(300,300)' })
     const frame = { x: 0, y: 0, width: 800, height: 600, minimized: false }

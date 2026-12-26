@@ -165,6 +165,10 @@ def load(frame):
         for node, box in zip(shown, BUS.all([(n.ref, COMPONENT, 'GetExtents', ('(u)', (coord,))) for n in shown])):
             node.boxes[coord] = box
         for node in level:
+            if node.parent is not None and closed_choices(node.parent, coord):
+                # Qt calls the entries of a closed list of choices showing, at places where they are not.
+                node.states.bits &= ~(1 << int(Atspi.StateType.SHOWING))
+        for node in level:
             if len(node.kids) > FIRST:
                 shorten(node, coord)
         valued = [n for n in (shown if showing(frame) else level) if kind(n) not in NO_VALUE]
@@ -173,6 +177,17 @@ def load(frame):
         level = [kid for node in level if showing(node) for kid in node.kids]
         if not level:
             level, later = later, []
+
+def closed_choices(node, coord):
+    """Whether this is a list of choices, or a part of one, that is not open: hidden, or without a size."""
+    if node.parent is None or kind(node) == 'ComboBox':
+        return False
+    box = node.boxes.get(coord)
+    if showing(node) and not (box and box[2] == 0 and box[3] == 0):
+        return False
+    while node.parent is not None and kind(node) != 'ComboBox':
+        node = node.parent
+    return kind(node) == 'ComboBox'
 
 def shorten(node, coord):
     """Keep the first children of a long list and those in view, wherever it is scrolled."""
@@ -577,6 +592,33 @@ def centre(node):
     except Exception:
         return None
 
+def on_screen(node):
+    if ORIGIN is not None:
+        x, y, width, height = inside(node)
+        return (ORIGIN[0] + x, ORIGIN[1] + y, width, height)
+    box = extents(node, Atspi.CoordType.SCREEN)
+    return (box.x, box.y, box.width, box.height)
+
+def view_beyond(node, point):
+    """
+    The visible part of the scrolled area a control lies outside of: another control is at its place there. Qt does not
+    name such an area; it is a box whose content, larger than itself, covers it from end to end.
+    """
+    try:
+        while isinstance(node, Node) and node.parent is not None and node.parent.parent is not None:
+            node, content = node.parent, node
+            if kind(node) not in ('Filler', 'Panel', 'ScrollPane', 'Viewport'):
+                continue
+            x, y, width, height = on_screen(node)
+            if x <= point[0] < x + width and y <= point[1] < y + height or width <= 0 or height <= 0 or absurd(x, y, width, height):
+                continue
+            left, top, wide, high = on_screen(content)
+            if top <= y and top + high >= y + height and high > height or left <= x and left + wide >= x + width and wide > width:
+                return (int(x), int(y), int(x + width), int(y + height))
+    except Exception:
+        pass
+    return None
+
 def describe(node):
     name = clean(node.get_name())
     role = kind(node)
@@ -593,6 +635,8 @@ def describe(node):
     point = centre(node)
     if point is not None:
         line += ' @(' + str(point[0]) + ',' + str(point[1]) + ')'
+        if view_beyond(node, point):
+            line += ' (scrolled out of view)'
         if role == 'MenuItem' and not name:
             # GTK 4 menus name none of their items: the caller reads the names off the screen, inside this size.
             try:
@@ -769,7 +813,7 @@ def main():
             menus = menus_of(node)
             sys.exit('element [' + sys.argv[4] + '] is off screen or hidden; scroll it into view or expand its parent first'
                 + (' (in the closed menu ' + ' > '.join(menus) + ')' if menus and all(menus) else ''))
-        print(str(point[0]) + ' ' + str(point[1]))
+        print(' '.join(map(str, point + (view_beyond(node, point) or ()))))
     elif mode == 'act':
         index, action, value = int(sys.argv[4]), sys.argv[5], sys.argv[6]
         node = element(numbered, index)

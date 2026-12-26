@@ -194,7 +194,7 @@ export interface DisplayBackend {
    */
   elementText?(handle: number, index: number, from: number, count: number, margin: number): Promise<ElementText>
   /** The centre of a numbered element in virtual-desktop pixels. */
-  elementPoint?(handle: number, index: number): Promise<{ x: number; y: number }>
+  elementPoint?(handle: number, index: number): Promise<ControlPoint>
   /** Recognize the text shown in one area of the screen, where the platform has text recognition. */
   ocr?(area: CaptureArea): Promise<OcrLine[]>
   /** Recognize the text of one window as it draws itself, even behind others; undefined when it cannot draw itself so. */
@@ -2064,10 +2064,21 @@ export const X11_APP_ENV: readonly string[] = [
   'ELECTRON_OZONE_PLATFORM_HINT=x11', 'GTK_IM_MODULE=gtk-im-context-simple',
 ]
 
+/** Where to click a control. */
+export interface ControlPoint {
+  readonly x: number
+  readonly y: number
+  /** The visible part of the scrolled area the point lies outside of, when it does: something else is at that point. */
+  readonly view?: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }
+}
+
 /** Settings that make Chromium-based and Qt apps expose their controls through AT-SPI, which they skip unless asked. */
 export const ACCESSIBLE_APP_ENV: readonly string[] = ['ACCESSIBILITY_ENABLED=1', 'QT_ACCESSIBILITY=1', 'QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1']
 
-/** Qt exposes the controls of its apps under X11 only, so in a Wayland session they start there when they can. */
+/**
+ * Qt exposes the controls of its apps under X11 only, so in a Wayland session they start there when they can. Not on KDE,
+ * where X11 apps count in the pixels of a scaled screen, so that their controls would be clicked beside.
+ */
 export const QT_X11_ENV = 'QT_QPA_PLATFORM=xcb;wayland'
 
 /** Chromium-based browsers, which expose web page contents to AT-SPI only with --force-renderer-accessibility. */
@@ -3104,9 +3115,12 @@ export function linuxBackend(
       const known = foundPoints !== undefined && foundPoints.handle === handle && Date.now() - foundPoints.at < FOUND_POINT_MS
         ? foundPoints.points.get(Math.trunc(index)) : undefined
       if (known !== undefined) return known
-      const [x, y] = (await accessible(handle, 'point', String(Math.trunc(index)))).trim().split(/\s+/u).map(Number)
+      const [x, y, left, top, right, bottom] = (await accessible(handle, 'point', String(Math.trunc(index)))).trim().split(/\s+/u).map(Number)
       if (x === undefined || y === undefined || !Number.isFinite(x) || !Number.isFinite(y)) {
         throw new CuaDriverError(`element [${String(index)}] has no position on screen`, 'CUA_DRIVER_UNAVAILABLE')
+      }
+      if (left !== undefined && top !== undefined && right !== undefined && bottom !== undefined) {
+        return { x, y, view: { left, top, right, bottom } }
       }
       // Still the open menu that was read: its items are where their text was seen.
       const open = menuNames?.handle === handle && Date.now() - menuNames.at < MENU_NAMES_MS
@@ -3157,8 +3171,9 @@ export function linuxBackend(
       // In a Wayland session that keeps its windows private, apps start as X11 apps under XWayland, so these tools can
       // list, read and operate them.
       const xwayland = wayland && (env['DISPLAY'] ?? '').length > 0
-      const asX11 = xwayland && await whichCompositor() === 'xwayland'
-      const settings = [...asX11 ? X11_APP_ENV : xwayland ? [QT_X11_ENV] : [], ...ACCESSIBLE_APP_ENV]
+      const compositor = xwayland ? await whichCompositor() : undefined
+      const asX11 = compositor === 'xwayland'
+      const settings = [...asX11 ? X11_APP_ENV : xwayland && compositor !== 'kde' ? [QT_X11_ENV] : [], ...ACCESSIBLE_APP_ENV]
       const start = (command: string, more: readonly string[] = []): Promise<string> => file === undefined
         ? run('sh', ['-c', LAUNCH_SCRIPT, 'sh', accessibleLaunch(command), ...settings, ...more])
         : run('sh', ['-c', OPEN_WITH_SCRIPT, 'sh', command, file, ...settings, ...more])
@@ -5641,14 +5656,18 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
    * @returns the point to click.
    */
   async function intoView(
-    window: WindowInfo, index: number, at: { x: number; y: number }, signal: AbortSignal,
+    window: WindowInfo, index: number, at: ControlPoint, signal: AbortSignal,
   ): Promise<{ x: number; y: number }> {
-    const right = window.x + window.width, bottom = window.y + window.height
+    const { left, top, right, bottom } = at.view
+      ?? { left: window.x, top: window.y, right: window.x + window.width, bottom: window.y + window.height }
+    const margin = Math.min(VIEW_MARGIN, (bottom - top) / 4)
     const inside = (point: { x: number; y: number }): boolean =>
-      point.x >= window.x && point.x < right && point.y >= window.y + VIEW_MARGIN && point.y < bottom - VIEW_MARGIN
-    if (at.x >= window.x && at.x < right && at.y >= window.y && at.y < bottom || backend.windowAt === undefined) return at
-    // Menus and lists of choices may reach beyond their window; there the control is on top at its point.
-    if (await backend.windowAt(at.x, at.y).catch(() => undefined) === window.handle) return at
+      point.x >= left && point.x < right && point.y >= top + margin && point.y < bottom - margin
+    if (at.view === undefined) {
+      if (at.x >= left && at.x < right && at.y >= top && at.y < bottom || backend.windowAt === undefined) return at
+      // Menus and lists of choices may reach beyond their window; there the control is on top at its point.
+      if (await backend.windowAt(at.x, at.y).catch(() => undefined) === window.handle) return at
+    }
     /** What identifies the control while its place changes. */
     const labelled = async (): Promise<Map<number, { label: string; x: number; y: number }>> => new Map(
       parseControlLines((await backend.readText(window.handle)).split('\n')).flatMap((row) => {
@@ -5662,11 +5681,11 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     if (label?.startsWith('MenuItem\0') === true) return at
     let point = at, stuck = 0
     for (let turn = 0; turn < MAX_SCROLL_TURNS && label !== undefined; turn++) {
-      const sideways = point.y >= window.y + VIEW_MARGIN && point.y < bottom - VIEW_MARGIN
-      const beyond = sideways ? point.x - (window.x + right) / 2 : point.y - (window.y + bottom) / 2
+      const sideways = point.y >= top + margin && point.y < bottom - margin
+      const beyond = sideways ? point.x - (left + right) / 2 : point.y - (top + bottom) / 2
       const notches = Math.min(10, Math.max(1, Math.round(Math.abs(beyond) / PIXELS_PER_NOTCH)))
-      const x = Math.min(right - 20, Math.max(window.x + 20, point.x))
-      await backend.scroll(x, Math.round((window.y + bottom) / 2), beyond > 0 === sideways ? notches : -notches, sideways, signal)
+      const x = Math.min(right - 20, Math.max(left + 20, point.x))
+      await backend.scroll(x, Math.round((top + bottom) / 2), beyond > 0 === sideways ? notches : -notches, sideways, signal)
       await pause(SCROLL_SETTLE_MS, signal)
       const rows = await labelled()
       // Lists that create rows as they scroll renumber them: the control is the row with its name nearest its number.

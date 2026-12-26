@@ -133,6 +133,28 @@ describe.skipIf(PYTHON === undefined)('AT-SPI controls script', () => {
     expect(await python(atspiArgs('read', 50, 'backup.zip'), direct)).toContain('Extract')
   })
 
+  it('tells controls scrolled out of a Qt area, and leaves out the entries of a closed Qt list of choices', async () => {
+    // As PyQt 5 reports them: every part is a filler, and the entries of the closed list are showing near the corner.
+    const shown = ['sensitive', 'showing']
+    const filler = (box: readonly number[], children: readonly object[]) => ({ role: 'filler', states: shown, box, children })
+    const check = (index: number) => ({ name: `Option ${String(index)}`, role: 'check box', states: shown, box: [30, 37 + 31 * index, 80, 23] })
+    writeFileSync(treeFile, JSON.stringify([{ pid: 50, children: [{ name: 'Options', role: 'filler', states: shown, box: [0, 0, 500, 520], children: [
+      filler([20, 26, 478, 160], [filler([21, 27, 462, 158], [filler([21, 27, 108, 632], [0, 1, 8].map(check))])]),
+      { name: 'Choice 0', role: 'combo box', states: shown, box: [20, 195, 478, 27], children: [
+        { role: 'list', states: shown, box: [0, 0, 0, 0], children: [{ name: 'Choice 1', role: 'list item', states: shown, box: [0, 27, 753, 27] }] },
+      ] },
+      { name: 'Delete all', role: 'push button', states: shown, box: [20, 283, 478, 27] },
+    ] }] }]))
+    const out = await python(atspiArgs('read', 50, 'Options'), true)
+    expect(out).toMatch(/"Option 1" @\(70,\d+\)(?! \(scrolled)/u)
+    expect(out).toMatch(/\[(\d+)\] CheckBox "Option 8" @\(70,296\) \(scrolled out of view\)/u)
+    expect(out).not.toMatch(/"Choice 1" @/u)
+    const index = /\[(\d+)\] CheckBox "Option 8"/u.exec(out)?.[1] ?? ''
+    expect((await python(atspiArgs('point', 50, 'Options', index), true)).trim()).toBe('70 296 21 27 483 185')
+    const near = /\[(\d+)\] CheckBox "Option 1"/u.exec(out)?.[1] ?? ''
+    expect((await python(atspiArgs('point', 50, 'Options', near), true)).trim()).toBe('70 80')
+  })
+
   it.each([false, true])('gives no point for a panel whose size is whatever was in memory (direct %s)', async (direct) => {
     // Like GNOME's Papers: its closed side panel reports other numbers at every read, so the window never seemed still.
     const shown = ['sensitive', 'showing']
