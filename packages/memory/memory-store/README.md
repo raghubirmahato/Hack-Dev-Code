@@ -49,6 +49,9 @@ this one learned:
 - Store durable facts the person tells you about themselves, their projects and their preferences, never secrets.
   A message that only tells you something asks for no work: store it if it lasts, answer in a sentence, and do not
   search the computer about it.
+- People also write Nepali and Hindi in Latin letters, where a short ending says NOT: Nepali "-nna", "-dina", "-ina",
+  "chaina", "hunna" and Hindi "nahin", "mat". "ma masu khanna" means "I do NOT eat meat", while "ma masu khanchhu"
+  means "I eat meat". Read such a sentence twice before you act on it or store it.
 - When something the person says makes a stored fact wrong, store the new fact with the old one's id in `ids`.
 - When the person asks you to forget something, find it with `memory_recall`, remove it with `memory_store` kind
   `forget`, and say so without repeating it. Never edit the memory files yourself.
