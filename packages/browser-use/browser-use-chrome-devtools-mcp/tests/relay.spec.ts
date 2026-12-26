@@ -15,12 +15,14 @@ async function fakeChrome() {
   const received: Array<{ id?: number; method?: string; params?: Record<string, unknown> }> = []
   let connections = 0
   let socket: WebSocket | undefined
+  const muted = new Set<string>()
   server.on('connection', (connection) => {
     connections++
     socket = connection
     connection.on('message', (data: RawData) => {
-      const message = JSON.parse(textOf(data)) as { id?: number; method?: string; params?: Record<string, unknown> }
+      const message = JSON.parse(textOf(data)) as { id?: number; method?: string; sessionId?: string; params?: Record<string, unknown> }
       received.push(message)
+      if (message.sessionId !== undefined && muted.has(message.sessionId)) return
       if (message.method === 'Target.attachToTarget') {
         connection.send(JSON.stringify({ id: message.id, result: { sessionId: `S${String(message.id)}` } }))
       } else if (message.method === 'Target.createBrowserContext') {
@@ -36,6 +38,8 @@ async function fakeChrome() {
     received,
     connections: () => connections,
     event: (message: object) => { socket?.send(JSON.stringify(message)) },
+    /** A page that hangs answers nothing. */
+    mute: (sessionId: string) => { muted.add(sessionId) },
     drop: () => { socket?.close() },
     close: () => new Promise<void>((resolve) => { server.close(() => { resolve() }) }),
   }
@@ -96,6 +100,40 @@ describe('Chrome relay', () => {
     expect(chrome.connections()).toBe(1)
     expect(relay.connections).toBe(1)
     await second.close()
+  })
+
+  it('leaves out a tab that hangs, so that the work in all others goes on', async () => {
+    const chrome = await fakeChrome()
+    cleanups.push(chrome.close)
+    const relay = new CdpRelay(async () => chrome.url, undefined, { isolateContexts: false, patience: { tab: 60, page: 120 } })
+    const url = await relay.start()
+    cleanups.push(() => relay.close())
+    const one = await client(url)
+    cleanups.push(one.close)
+    one.send({ id: 1, method: 'Target.setAutoAttach', params: { autoAttach: true, flatten: true } })
+    await one.until(() => one.inbox.length === 1)
+    const attach = (sessionId: string, targetId: string, type: string, parent?: string) => {
+      chrome.event({ method: 'Target.attachedToTarget', params: { sessionId, targetInfo: { targetId, type }, waitingForDebugger: false }, ...parent === undefined ? {} : { sessionId: parent } })
+    }
+    attach('TAB-OK', 'T1', 'tab')
+    attach('TAB-HUNG', 'T2', 'tab')
+    await one.until(() => one.inbox.length === 3)
+    attach('PAGE-OK', 'P1', 'page', 'TAB-OK')
+    for (const [id, sessionId] of [[2, 'TAB-OK'], [3, 'TAB-HUNG']] as const) one.send({ id, method: 'Target.setAutoAttach', sessionId, params: { autoAttach: true, flatten: true } })
+    const gone = () => one.inbox.filter(message => message['method'] === 'Target.targetDestroyed').map(message => message['params'])
+    await one.until(() => gone().length === 1)
+    expect(gone()).toEqual([{ targetId: 'T2' }])
+    expect(one.inbox).toContainEqual({ method: 'Target.detachedFromTarget', params: { sessionId: 'TAB-HUNG', targetId: 'T2' } })
+    expect(chrome.received).toContainEqual(expect.objectContaining({ method: 'Target.detachFromTarget', params: { sessionId: 'TAB-HUNG' } }))
+    // A page that answers stays, and one that does not is taken from its tab.
+    attach('PAGE-HUNG', 'P3', 'page', 'TAB-OK')
+    one.send({ id: 4, method: 'Runtime.enable', sessionId: 'PAGE-OK' })
+    chrome.mute('PAGE-HUNG')
+    one.send({ id: 5, method: 'Runtime.enable', sessionId: 'PAGE-HUNG' })
+    await one.until(() => gone().length === 2)
+    expect(gone()[1]).toEqual({ targetId: 'P3' })
+    expect(one.inbox).toContainEqual({ method: 'Target.detachedFromTarget', params: { sessionId: 'PAGE-HUNG', targetId: 'P3' }, sessionId: 'TAB-OK' })
+    expect(one.inbox.some(message => message['id'] === 4)).toBe(true)
   })
 
   it('reconnects after Chrome closes the connection, and reports a Chrome that is not reachable', async () => {
