@@ -3,7 +3,7 @@
  * @module @hackdevcode/dsh-memory-store/backup
  */
 
-import { copyFile, mkdir, open, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { basename, dirname, extname, join } from 'node:path'
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
@@ -15,6 +15,8 @@ export interface BackupKeep {
 }
 const KEEP: BackupKeep = { daily: 3, weekly: 4 }
 const WEEK_MS = 7 * 86_400_000
+/** SQLite's codes for a damaged file and for one that is no database. */
+const SQLITE_CORRUPT = 11, SQLITE_NOTADB = 26
 
 /** One copy. */
 export interface BackupFile {
@@ -88,7 +90,8 @@ export async function backUp(
   try {
     db.prepare('VACUUM INTO ?').run(draft)
     // A copy of a damaged database must not push out a good one.
-    if (!await isWhole(draft)) throw new Error('the copy is not a whole database')
+    // SQLite copies some damage along without noticing: this is the same as the damage it reports itself.
+    if (!await isWhole(draft)) throw Object.assign(new Error('the copy is not a whole database'), { errcode: SQLITE_CORRUPT })
     await rename(draft, target)
   } finally {
     await rm(draft, { force: true })
@@ -116,9 +119,10 @@ const owedMark = (dbPath: string): string => join(placeOf(dbPath).folder, `${pla
  * be gone for good. What cannot be removed now, such as a file a virus scanner reads, is removed with the next copy.
  * @param dbPath - the database file.
  * @param except - the copy made after the forgetting, which stays.
+ * @param forgotten - ids and names of what was forgotten, for a repair before the files are gone.
  * @returns the files that could not be removed yet.
  */
-export async function dropBackups(dbPath: string, except?: string): Promise<string[]> {
+export async function dropBackups(dbPath: string, except?: string, forgotten: Iterable<string> = []): Promise<string[]> {
   if (dbPath === ':memory:') return []
   const { folder, stem } = placeOf(dbPath)
   const here = dirname(dbPath), damaged = `${basename(dbPath)}.damaged-`
@@ -134,10 +138,7 @@ export async function dropBackups(dbPath: string, except?: string): Promise<stri
   const left: string[] = []
   for (const file of files) await rm(file, { force: true }).catch(() => { left.push(file) })
   if (left.length === 0) await rm(owedMark(dbPath), { force: true })
-  else {
-    await mkdir(folder, { recursive: true })
-    await writeFile(owedMark(dbPath), '')
-  }
+  else await oweForgetting(dbPath, forgotten)
   return left
 }
 
@@ -146,29 +147,45 @@ export async function dropBackups(dbPath: string, except?: string): Promise<stri
  * that a memory whose file turns out to be damaged is never left without any.
  * @param db - the open database.
  * @param dbPath - its file.
+ * @param forgotten - ids and names of what was removed.
  * @param keep - how many copies stay in general.
  * @returns why copies with the removed text are still there, or undefined when they are gone.
  */
-export async function renewBackups(db: DatabaseSync, dbPath: string, keep: BackupKeep = KEEP): Promise<unknown> {
+export async function renewBackups(
+  db: DatabaseSync, dbPath: string, forgotten: readonly string[], keep: BackupKeep = KEEP,
+): Promise<unknown> {
   if (dbPath === ':memory:') return undefined
   try {
     const made = await backUp(db, dbPath, Date.now(), true, keep)
-    const left = await dropBackups(dbPath, made)
+    const left = await dropBackups(dbPath, made, forgotten)
     return left.length === 0 ? undefined : new Error(`${left.join(', ')} cannot be removed yet`)
   } catch (error) {
     // Damaged, the file needs its copies to be mended first. Otherwise there was no room for a copy, and none is needed.
-    if (!isDamaged(error)) await dropBackups(dbPath)
+    if (!isDamaged(error)) await dropBackups(dbPath, undefined, forgotten)
     return error
   }
 }
 
+/** Ids and names of what was forgotten while copies still hold it. */
+async function owedForgetting(dbPath: string): Promise<Set<string>> {
+  try {
+    const ids: unknown = JSON.parse(await readFile(owedMark(dbPath), 'utf8'))
+    return new Set(Array.isArray(ids) ? ids.map(String) : [])
+  } catch (_noMark) {
+    // Nothing is owed.
+    return new Set()
+  }
+}
+
 /**
- * Note that copies hold something forgotten and could not be renewed; the next copy that succeeds removes them.
+ * Note that copies hold something forgotten and could not be renewed: the next copy that succeeds removes them, and a
+ * repair until then leaves it out.
  * @param dbPath - the database file.
+ * @param ids - ids and names of what was forgotten.
  */
-export async function oweForgetting(dbPath: string): Promise<void> {
+export async function oweForgetting(dbPath: string, ids: Iterable<string>): Promise<void> {
   await mkdir(placeOf(dbPath).folder, { recursive: true })
-  await writeFile(owedMark(dbPath), '')
+  await writeFile(owedMark(dbPath), JSON.stringify([...new Set([...await owedForgetting(dbPath), ...ids])]))
 }
 
 /**
@@ -178,7 +195,7 @@ export async function oweForgetting(dbPath: string): Promise<void> {
  */
 export function isDamaged(error: unknown): boolean {
   const code = typeof error === 'object' && error !== null && 'errcode' in error ? Number(error.errcode) & 0xff : 0
-  return code === 11 || code === 26
+  return code === SQLITE_CORRUPT || code === SQLITE_NOTADB
 }
 
 /** A repair takes seconds; a lock older than this was left behind by a process that ended. */
@@ -188,7 +205,7 @@ const REPAIR_MS = 60_000
 export interface Rescue {
   /** Makes the tables of a new, empty database. */
   readonly prepare: (db: DatabaseSync) => void
-  /** The tables whose rows are carried over, each with an integer row number. */
+  /** The tables whose rows are carried over. */
   readonly tables: readonly string[]
   /** Fill gaps from the newest copy; only for tables whose ids are never given out twice. */
   readonly fromCopy: boolean
@@ -209,23 +226,32 @@ export type Repair =
 
 /** Read every row that can be read: forward until a bad page, then backward from the end to it. */
 function* readableRows(db: DatabaseSync, table: string): Generator<Record<string, unknown>> {
+  const keys = db.prepare(`PRAGMA table_info(${table})`).all().filter(column => Number(column['pk']) > 0)
+    .sort((a, b) => Number(a['pk']) - Number(b['pk'])).map(column => String(column['name']))
+  const bare = /WITHOUT\s+ROWID/iu.test(String(db.prepare('SELECT sql FROM sqlite_master WHERE name = ?').get(table)?.['sql']))
   let from = Number.MIN_SAFE_INTEGER, to = Number.MAX_SAFE_INTEGER
-  for (const [compare, order] of [['>', 'ASC'], ['<', 'DESC']] as const) {
+  for (const forward of [true, false]) {
+    const order = forward ? 'ASC' : 'DESC'
     try {
-      const until = order === 'ASC' ? '<' : '>'
-      const next = db.prepare(`SELECT rowid AS "row number", * FROM ${table}
-        WHERE rowid ${compare} ? AND rowid ${until} ? ORDER BY rowid ${order} LIMIT 1`)
+      if (bare) {
+        // Rows met from both sides are carried once, since the new table has the same key.
+        yield* db.prepare(`SELECT * FROM ${table} ORDER BY ${keys.map(key => `${key} ${order}`).join(', ')}`).iterate()
+        return
+      }
+      const next = db.prepare(`SELECT rowid AS "row number", * FROM ${table} WHERE rowid > ? AND rowid < ? ORDER BY rowid ${order} LIMIT 1`)
       for (;;) {
-        const row = order === 'ASC' ? next.get(from, to) : next.get(to, from)
+        const row = next.get(from, to)
         if (row === undefined) return
         const at = Number(row['row number'])
-        if (order === 'ASC') from = at
+        // A page with the contents of another one leads back to where the reading has been.
+        if (at <= from || at >= to) break
+        if (forward) from = at
         else to = at
         yield row
       }
     } catch (error) {
       // The bad page: what lies behind it is read from the other side.
-      void error
+      if (!isDamaged(error)) throw error
     }
   }
 }
@@ -252,6 +278,27 @@ function carry(from: DatabaseSync, to: DatabaseSync, table: string, except: Read
     }
   }
   return rows
+}
+
+/** Take forgotten rows out of a copy before it is used. */
+async function strike(path: string, forgotten: ReadonlySet<string>): Promise<void> {
+  if (forgotten.size === 0) return
+  const sqlite = await import('node:sqlite')
+  const db = new sqlite.DatabaseSync(path)
+  try {
+    db.exec('PRAGMA secure_delete = ON; PRAGMA foreign_keys = ON;')
+    for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()) {
+      const columns = db.prepare(`PRAGMA table_info("${String(name)}")`).all().map(column => String(column['name']))
+      // The search index and its parts follow their table.
+      if (!columns.includes('id') || String(name).includes('_fts')) continue
+      for (const column of ['id', 'name'].filter(one => columns.includes(one))) {
+        const remove = db.prepare(`DELETE FROM "${String(name)}" WHERE CAST(${column} AS TEXT) = ?`)
+        for (const id of forgotten) remove.run(id)
+      }
+    }
+  } finally {
+    db.close()
+  }
 }
 
 /** Make a new file from what a damaged one and its newest copy still give. */
@@ -307,20 +354,25 @@ export async function repairDatabase(dbPath: string, rescue?: Rescue, now: numbe
   try {
     if (await isWhole(dbPath)) return { kind: 'whole' }
     let copy: BackupFile | undefined
-    // Copies that still hold something forgotten bring nothing back by themselves.
-    for (const candidate of rescue !== undefined && existsSync(owedMark(dbPath)) ? [] : await listBackups(dbPath)) {
+    // Copies that still hold something forgotten must not bring it back.
+    const forgotten = new Set([...await owedForgetting(dbPath), ...rescue?.except ?? []])
+    for (const candidate of await listBackups(dbPath)) {
       if (!await isWhole(candidate.path)) continue
       copy = candidate
       break
     }
     let done: Repair = { kind: 'none' }
     if (rescue !== undefined) {
-      const rows = await rescueRows(dbPath, draft, copy, rescue).catch(() => 0)
+      const rows = await rescueRows(dbPath, draft, copy, { ...rescue, except: forgotten }).catch((error: unknown) => {
+        if (!isDamaged(error)) throw error
+        return 0
+      })
       if (rows > 0 && await isWhole(draft)) done = { kind: 'rescued', rows }
       else for (const ending of ['', '-wal', '-shm', '-journal']) await rm(`${draft}${ending}`, { force: true })
     }
     if (done.kind === 'none' && copy !== undefined) {
       await copyFile(copy.path, draft)
+      await strike(draft, forgotten)
       done = { kind: 'copy', day: copy.day }
     }
     for (const ending of ['', '-wal', '-shm']) {

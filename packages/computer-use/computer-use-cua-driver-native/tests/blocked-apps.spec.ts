@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { blockedLaunch, blockedWindow, guardedBackend } from '../src/blocked-apps.ts'
+import { blockedLaunch, blockedTarget, blockedWindow, guardedBackend } from '../src/blocked-apps.ts'
 import type { BlockedApp } from '../src/blocked-apps.ts'
 import type { DisplayBackend, WindowInfo } from '../src/displays.ts'
 
@@ -41,24 +41,63 @@ describe('apps agents must not use', () => {
     expect(blockedWindow(blocked, window({ process: 'cmd', title: 'Command Prompt' }))).toBeUndefined()
     expect(blockedLaunch(blocked, 'cmd')).toBeUndefined()
     expect(blockedLaunch(blocked, 'libreoffice --calc')).toBeUndefined()
-    expect(blockedLaunch(blocked, 'google-chrome --new-window')).toBe(chrome)
+    expect(blockedLaunch(blocked, 'google-chrome --new-window')?.app).toBe(chrome)
   })
 
   it('knows a launch by a part of the name, as launchers do, but not another app by its program file', () => {
     const blocked = [CALCULATOR, { name: 'Notepad++', executable: 'C:\\Notepad++\\notepad++.exe' }]
-    expect(blockedLaunch(blocked, 'Calcul')).toBe(CALCULATOR)
-    expect(blockedLaunch(blocked, 'shell:AppsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App')).toBe(CALCULATOR)
+    expect(blockedLaunch(blocked, 'Calcul')?.app).toBe(CALCULATOR)
+    expect(blockedLaunch(blocked, 'shell:AppsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App')?.app).toBe(CALCULATOR)
     expect(blockedLaunch(blocked, 'notepad.exe')).toBeUndefined()
-    expect(blockedLaunch(blocked, 'https://example.com/calculator')).toBeUndefined()
+    expect(blockedTarget(blocked, 'https://example.com/calculator')).toBeUndefined()
+    expect(blockedTarget(blocked, 'shell:AppsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App')).toBe(CALCULATOR)
   })
 
   it('knows a launch by name, command or path', () => {
     const blocked = [BANK, EDITOR]
     for (const asked of ['My Bank', 'bankapp.exe', 'C:\\Program Files\\Bank\\BankApp.exe', '"C:\\Program Files\\Bank\\BankApp.exe" --new', 'my bank']) {
-      expect(blockedLaunch(blocked, asked), asked).toBe(BANK)
+      expect(blockedLaunch(blocked, asked)?.app, asked).toBe(BANK)
     }
-    expect(blockedLaunch(blocked, 'gnome-text-editor --new-window')).toBe(EDITOR)
+    expect(blockedLaunch(blocked, 'gnome-text-editor --new-window')?.app).toBe(EDITOR)
     expect(blockedLaunch(blocked, 'notepad')).toBeUndefined()
+  })
+
+  it('knows a terminal by its own program, and an entry saved before programs were listed by its file', () => {
+    const terminal: BlockedApp = { name: 'Terminal', packageId: 'Microsoft.WindowsTerminal_8wekyb3d8bbwe!App', programs: [] }
+    const shell: BlockedApp = { name: 'Windows PowerShell', executable: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', programs: ['powershell'] }
+    expect(blockedWindow([terminal], window({ process: 'WindowsTerminal', title: 'PowerShell' }))).toBe(terminal)
+    expect(blockedWindow([shell], window({ process: 'powershell', title: 'Administrator: Windows PowerShell' }))).toBe(shell)
+    expect(blockedLaunch([shell], 'powershell.exe')?.app).toBe(shell)
+    const old: BlockedApp = { name: 'Google Chrome', executable: 'C:\\Chrome\\chrome.exe' }
+    expect(blockedWindow([old], window({ process: 'chrome', title: 'Mail - Google Chrome' }))).toBe(old)
+  })
+
+  it('tells a website installed as an app from the browser it runs in', () => {
+    const site: BlockedApp = { name: 'YouTube', executable: 'C:\\Chrome\\chrome_proxy.exe', programs: [], webApp: true }
+    expect(blockedWindow([site], window({ process: 'chrome', title: 'YouTube - Home' }))).toBe(site)
+    expect(blockedWindow([site], window({ process: 'chrome', title: 'YouTube - Google Chrome' }))).toBeUndefined()
+    expect(blockedWindow([site], window({ process: 'chrome', title: 'Mail - Google Chrome' }))).toBeUndefined()
+    expect(blockedLaunch([site], 'chrome')).toBeUndefined()
+  })
+
+  it('opens files and folders whose way only passes a name like that of the app', () => {
+    const music: BlockedApp = { name: 'Spotify', executable: 'C:\\Apps\\Spotify.exe', programs: ['spotify'] }
+    for (const target of ['C:\\Users\\me\\Spotify Playlists\\list.txt', 'D:\\Music\\Spotify', '/home/me/Spotify', 'https://spotify.com']) {
+      expect(blockedTarget([music], target), target).toBeUndefined()
+    }
+    for (const target of ['C:\\Apps\\Spotify.exe', 'C:\\Users\\me\\Desktop\\Spotify.lnk', '/usr/share/applications/spotify.desktop']) {
+      expect(blockedTarget([music], target), target).toBe(music)
+    }
+  })
+
+  it('starts another app whose exact name is a part of a blocked one', async () => {
+    const launch = vi.fn(async () => 'Started')
+    const code: BlockedApp = { name: 'Visual Studio Code', executable: 'C:\\Code\\Code.exe', programs: ['code'] }
+    const guarded = guardedBackend({ windows: async () => [], launch } as unknown as DisplayBackend, () => [code], async () => ['Visual Studio', 'Visual Studio Code', 'Visual Studio Code Insiders'])
+    expect(await guarded.launch('Visual Studio')).toBe('Started')
+    await expect(guarded.launch('Visual')).rejects.toThrow('give its full name')
+    await expect(guarded.launch('code --new-window')).rejects.toThrow('does not let agents use Visual Studio Code')
+    expect(launch).toHaveBeenCalledOnce()
   })
 
   const bench = (windows: WindowInfo[], windowAt?: number) => {

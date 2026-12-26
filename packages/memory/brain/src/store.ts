@@ -388,9 +388,9 @@ export class KnowledgeStore {
       return removed
     })
     if (gone) {
-      const trouble = await renewBackups(db, this.path, KEEP)
+      const trouble = await renewBackups(db, this.path, [id], KEEP)
       if (trouble !== undefined) {
-        await oweForgetting(this.path)
+        await oweForgetting(this.path, [id])
         this.warn(`older copies of the knowledge base may still hold what was forgotten: ${trouble instanceof Error ? trouble.message : ''}`)
       }
     }

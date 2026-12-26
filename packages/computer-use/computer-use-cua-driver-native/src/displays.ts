@@ -25,7 +25,7 @@ import type { Chord } from './keys.ts'
 import {
   holdsWhole, formatMatchNote, LINE_BREAK, oneLine, parseControlLines, rankControlMatches, selectControlMatch, stripAccelerators,
 } from './match.ts'
-import { desktopApps, matchApps } from './desktop-apps.ts'
+import { desktopApps, matchApps, sharedDataDirs } from './desktop-apps.ts'
 import { menuArea, nameItems, unnamedItems, type NamedItem } from './menu-names.ts'
 import type { ControlCandidate, ScoredControlMatch } from './match.ts'
 import { elementRoutePlan, reResolveFromRead } from './heal.ts'
@@ -3155,16 +3155,18 @@ export function linuxBackend(
       // list, read and operate them.
       const asX11 = wayland && (env['DISPLAY'] ?? '').length > 0 && await whichCompositor() === 'xwayland'
       const settings = [...asX11 ? X11_APP_ENV : [], ...ACCESSIBLE_APP_ENV]
-      const start = (command: string): Promise<string> => file === undefined
-        ? run('sh', ['-c', LAUNCH_SCRIPT, 'sh', accessibleLaunch(command), ...settings])
-        : run('sh', ['-c', OPEN_WITH_SCRIPT, 'sh', command, file, ...settings])
+      const start = (command: string, more: readonly string[] = []): Promise<string> => file === undefined
+        ? run('sh', ['-c', LAUNCH_SCRIPT, 'sh', accessibleLaunch(command), ...settings, ...more])
+        : run('sh', ['-c', OPEN_WITH_SCRIPT, 'sh', command, file, ...settings, ...more])
       try {
         await start(name)
       } catch (error) {
         // Not a command or an id: the name shown in the app menu, such as Calculator.
         const [app, ...others] = matchApps(await desktopApps(env), name)
         if (app !== undefined && (others.length === 0 || app.name.toLowerCase() === name.toLowerCase())) {
-          await start(app.id)
+          // The starter looks in the same folders, or it would not know the entry; the script splits its settings at spaces.
+          const folders = sharedDataDirs(env)
+          await start(app.id, folders === env['XDG_DATA_DIRS'] || /\s/u.test(folders) ? [] : [`XDG_DATA_DIRS=${folders}`])
           return `${file === undefined ? 'Started' : `Opened ${file} in`} ${app.name} (${app.id})`
         }
         const choices = app === undefined ? '' : ` Apps like it: ${[app, ...others].slice(0, 6).map(one => `${one.name} (${one.id})`).join(', ')}.`
@@ -3710,6 +3712,8 @@ const EXPECT_SPEC = {
 export interface DisplayToolOptions {
   /** The apps the person never lets agents use now. */
   blockedApps?: () => readonly BlockedApp[]
+  /** The names of all installed apps, asked only when a launch may mean a blocked one. */
+  installedNames?: () => Promise<readonly string[]>
   /** Override the directory storing desktop playbooks (defaults to `<home>/desktop-playbooks`). */
   readonly playbooksDir?: string | undefined
 }
@@ -3825,7 +3829,9 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
   let sent = 0
   /** The windows of apps these tools started, by the name each was started with. */
   const startedAs = new RecentMap<number, { readonly app: string; readonly pid: number }>(REMEMBERED_WINDOWS)
-  const permitted = guardedBackend(source, () => toolOptions?.blockedApps?.() ?? [])
+  const permitted = guardedBackend(
+    source, () => toolOptions?.blockedApps?.() ?? [], () => toolOptions?.installedNames?.() ?? Promise.resolve([]),
+  )
   const counted = countedInput(permitted, () => { sent++ })
   const namedWindows = async (): Promise<WindowInfo[]> => (await counted.windows()).map((window) => {
     const started = startedAs.get(window.handle)

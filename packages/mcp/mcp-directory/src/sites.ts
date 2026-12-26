@@ -169,7 +169,8 @@ function siteSlug(url: URL): string {
   if (labels.length > 1 && !/^[\d.]+$/u.test(host)) labels.pop()
   if (labels.length > 1 && SUFFIX_LABELS.has(labels.at(-1) ?? '')) labels.pop()
   const id = labels.join('-').replace(/[^a-z0-9-]/gu, '-').replace(/-{2,}/gu, '-').replace(/^-+|-+$/gu, '').slice(0, MAX_ID_LENGTH).replace(/-+$/u, '')
-  return ID_PATTERN.test(id) ? id : `site${id === '' ? '' : `-${id}`}`.slice(0, MAX_ID_LENGTH)
+  if (ID_PATTERN.test(id)) return id
+  return (id === '' ? 'site' : `site-${id}`).slice(0, MAX_ID_LENGTH)
 }
 
 /**

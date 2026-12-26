@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { desktopApps, matchApps, parseDesktopEntry } from '../src/desktop-apps.ts'
+import { desktopApps, matchApps, parseDesktopEntry, sharedDataDirs } from '../src/desktop-apps.ts'
 
 const entry = (name: string, extra = ''): string => `# comment\n[Desktop Entry]\nType=Application\nName=${name}\nName[ne]=other\n${extra}\n[Desktop Action new]\nName=New Window\n`
 
@@ -24,6 +24,15 @@ describe('apps by the name in the app menu', () => {
     expect(matchApps(apps, ' ')).toEqual([])
   })
 
+  it('looks where Flatpak and Snap put their entries, also when nobody says so', () => {
+    const usual = sharedDataDirs({})
+    expect(usual).toMatch(/^\/usr\/local\/share:\/usr\/share:.*flatpak/u)
+    expect(usual).toMatch(/:\/var\/lib\/flatpak\/exports\/share:\/var\/lib\/snapd\/desktop$/u)
+    const all = sharedDataDirs({ XDG_DATA_DIRS: '/opt/share:/var/lib/snapd/desktop' })
+    expect(all.startsWith('/opt/share:/var/lib/snapd/desktop:')).toBe(true)
+    expect(all.split(':').filter(folder => folder === '/var/lib/snapd/desktop')).toHaveLength(1)
+  })
+
   it('lets an entry of the person replace the shared one', async () => {
     const root = await mkdtemp(join(tmpdir(), 'hackdev-apps-'))
     try {
@@ -33,7 +42,10 @@ describe('apps by the name in the app menu', () => {
       }
       // On Windows a drive letter's colon would split the list, so the folder is given as the home one there.
       const env = { XDG_DATA_HOME: join(root, 'mine'), XDG_DATA_DIRS: process.platform === 'win32' ? 'none' : join(root, 'shared') }
-      expect(await desktopApps(env)).toEqual([{ id: 'editor', name: 'My editor', genericName: '' }])
+      await mkdir(join(root, 'mine', 'applications', 'kde'))
+      await writeFile(join(root, 'mine', 'applications', 'kde', 'viewer.desktop'), entry('Viewer'))
+      const mine = (await desktopApps(env)).filter(app => app.id === 'editor' || app.id === 'kde-viewer')
+      expect(mine).toEqual([{ id: 'editor', name: 'My editor', genericName: '' }, { id: 'kde-viewer', name: 'Viewer', genericName: '' }])
     } finally {
       await rm(root, { recursive: true, force: true })
     }

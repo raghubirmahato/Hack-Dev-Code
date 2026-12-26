@@ -4194,6 +4194,8 @@ export interface BlockedAppEntry {
   packageId?: string | undefined
   /** Names its windows are reported with: its programs and window class. */
   programs?: readonly string[] | undefined
+  /** Set for a website installed as an app, whose windows are the browser's. */
+  webApp?: boolean | undefined
 }
 
 /** Runs one step of the authorization flow; the MCP SDK's `auth` in production. */

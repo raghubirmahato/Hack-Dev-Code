@@ -57,24 +57,39 @@ export function matchApps(apps: readonly DesktopApp[], wanted: string): DesktopA
 }
 
 /**
+ * The shared data folders of the app menu, with those of Flatpak and Snap, which a program started over SSH or as a
+ * service is not told about.
+ * @param env - gives XDG_DATA_DIRS.
+ * @returns the folders, separated by colons as in XDG_DATA_DIRS.
+ */
+export function sharedDataDirs(env: Readonly<Record<string, string | undefined>>): string {
+  const given = env['XDG_DATA_DIRS'] ?? ''
+  return [...new Set([
+    ...(given.length > 0 ? given : '/usr/local/share:/usr/share').split(':'),
+    join(homedir(), '.local', 'share', 'flatpak', 'exports', 'share'), '/var/lib/flatpak/exports/share', '/var/lib/snapd/desktop',
+  ])].join(':')
+}
+
+/**
  * Read the app menu's entries; an entry in an earlier folder replaces one of the same id in a later one.
  * @param env - gives XDG_DATA_HOME and XDG_DATA_DIRS.
  * @returns every app the menu shows.
  */
 export async function desktopApps(env: Readonly<Record<string, string | undefined>>): Promise<DesktopApp[]> {
   const home = env['XDG_DATA_HOME'] ?? ''
-  const shared = env['XDG_DATA_DIRS'] ?? ''
-  const roots = [home.length > 0 ? home : join(homedir(), '.local', 'share'), ...(shared.length > 0 ? shared : '/usr/local/share:/usr/share').split(':')]
+  const roots = [home.length > 0 ? home : join(homedir(), '.local', 'share'), ...sharedDataDirs(env).split(':')]
   const apps = new Map<string, DesktopApp | undefined>()
-  for (const root of roots) {
-    const folder = join(root, 'applications')
+  const read = async (folder: string, prefix: string): Promise<void> => {
     // Not every folder of the list exists.
-    const files = await readdir(folder).catch((): string[] => [])
+    const files = await readdir(folder, { withFileTypes: true }).catch(() => [])
     for (const file of files) {
-      const id = file.replace(/\.desktop$/u, '')
-      if (id === file || apps.has(id)) continue
-      apps.set(id, parseDesktopEntry(id, await readFile(join(folder, file), 'utf8').catch(() => '')))
+      // An entry in a subfolder has the folder in its id: kde/okular.desktop is kde-okular.
+      if (file.isDirectory() && prefix === '') await read(join(folder, file.name), `${file.name}-`)
+      const name = file.name.replace(/\.desktop$/u, ''), id = `${prefix}${name}`
+      if (name === file.name || apps.has(id)) continue
+      apps.set(id, parseDesktopEntry(id, await readFile(join(folder, file.name), 'utf8').catch(() => '')))
     }
   }
+  for (const root of roots) await read(join(root, 'applications'), '')
   return [...apps.values()].filter(app => app !== undefined)
 }

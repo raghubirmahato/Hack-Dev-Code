@@ -863,7 +863,7 @@ export class WebsitePlaybooksService extends Service {
     const normalized = normalizeWebsiteDomain(domain)
     return this.enqueueDomain(normalized, async () => {
       const name = websitePlaybookName(normalized)
-      const deleted = await this.ctx.memoryStore.deletePlaybook(name)
+      const deleted = (await this.ctx.memoryStore.forget([name])).removed.length > 0
       const deletedVersions = await this.experience.deleteVersions(normalized)
       if (!deleted && deletedVersions === 0) {
         throw new WebsitePlaybooksError(`Website playbook for "${normalized}" was not found`, 'WEBSITE_PLAYBOOK_NOT_FOUND')

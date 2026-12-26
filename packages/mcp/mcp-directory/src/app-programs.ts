@@ -10,8 +10,13 @@ import type { InstalledApp } from './app-discovery.ts'
 /** Programs that run many different apps, so that their name says nothing about which one a window belongs to. */
 const HOSTS = new RegExp(
   String.raw`^(?:cmd|powershell|pwsh|wscript|cscript|mshta|rundll32|explorer|conhost|wt|javaw?|python[\d.]*w?|perl|ruby|node|electron\d*|mono|wine(?:64)?|`
-  + String.raw`sh|bash|zsh|dash|env|flatpak|snap|gjs|soffice(?:\.bin)?|libreoffice|steam|(?:.*-)?terminal(?:-emulator)?|xterm|konsole)$`, 'iu',
+  + String.raw`sh|bash|zsh|dash|env|flatpak|snap|gjs|soffice(?:\.bin)?|libreoffice|steam|(?:chrome|msedge|brave|vivaldi)_proxy|xterm|konsole)$`, 'iu',
 )
+
+/** The website an installed web app opens, from the arguments its shortcut gives the browser. */
+export function webAppOf(app: Pick<InstalledApp, 'launch'>): string | undefined {
+  return app.launch.map(arg => /^--app(?:-id)?=(.+)$/u.exec(arg)?.[1]).find(site => site !== undefined)
+}
 
 const stem = (path: string): string => (path.includes('\\') ? win32.basename(path) : posix.basename(path)).replace(/\.(?:exe|desktop|appimage)$/iu, '')
 
@@ -35,11 +40,12 @@ function startedBy(file: string): string[] {
  * @param app - the installed app.
  * @param windowClass - the window class its menu entry names, on Linux.
  * @param platform - the operating system.
- * @returns program names and window classes, without the names of hosts that run other apps too.
+ * @returns program names and window classes; without those of a program that is only the host of this app.
  */
 export function programNames(app: InstalledApp, windowClass?: string, platform: NodeJS.Platform = process.platform): string[] {
   const names: string[] = []
-  if (app.executable !== undefined) {
+  // A website installed as an app runs in the browser, whose other windows are not this app.
+  if (app.executable !== undefined && webAppOf(app) === undefined) {
     names.push(stem(app.executable))
     if (platform === 'linux') {
       try {
@@ -51,20 +57,25 @@ export function programNames(app: InstalledApp, windowClass?: string, platform: 
       }
     }
   }
-  const own = names.filter(name => name !== '' && !HOSTS.test(name))
+  // Started without arguments, a host is the app itself, such as a terminal; with them, it runs another one.
+  const own = names.filter(name => name !== '' && (app.launch.length <= 1 || !HOSTS.test(name)))
   return [...new Set([...own, ...windowClass === undefined || windowClass === '' ? [] : [windowClass]].map(name => name.toLowerCase()))]
 }
+
+/** What tells one installed app from another. */
+type Program = Pick<InstalledApp, 'executable' | 'packageId' | 'kind' | 'launch'>
 
 /**
  * Whether two entries of the installed-app list are the same program, such as a browser and a shortcut to one of its
  * profiles.
  * @param one - an app.
  * @param other - another.
- * @returns true when they share their package or a program that is not a host of other apps.
+ * @returns true when they share their package or a program that is not a host of other apps; a website installed as an
+ * app is only the same as itself.
  */
-export function sameProgram(
-  one: Pick<InstalledApp, 'executable' | 'packageId' | 'kind'>, other: Pick<InstalledApp, 'executable' | 'packageId' | 'kind'>,
-): boolean {
+export function sameProgram(one: Program, other: Program): boolean {
+  const site = webAppOf(one), otherSite = webAppOf(other)
+  if (site !== undefined || otherSite !== undefined) return site === otherSite
   if (one.kind !== 'desktop' && one.packageId !== undefined && one.packageId === other.packageId) return true
   return one.executable !== undefined && !HOSTS.test(stem(one.executable))
     && one.executable.toLowerCase() === other.executable?.toLowerCase()

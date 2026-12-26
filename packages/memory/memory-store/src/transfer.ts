@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { MemoryStoreError } from './errors.ts'
 import { normalizeTags } from './schema.ts'
+import type { ProceduralPlaybook } from './types.ts'
 
 /** One fact of an exported memory. */
 export interface LearnedFact {
@@ -133,13 +134,17 @@ export function parseLearned(raw: unknown): LearnedMemory {
 }
 
 /**
- * Add what is not known here yet. Nothing that is here is replaced by something older, and nothing is removed; the
- * caller runs it in one transaction.
+ * Add what is not known here yet, and take the newer wording of a lesson that is. Nothing that is here is replaced by
+ * something older, and nothing is removed; the caller runs it in one transaction.
  * @param db - the open database.
  * @param learned - what another memory held.
+ * @param nameFor - the name a lesson of a folder is kept under, and the lesson that has it now.
  * @returns how much was new or newer.
  */
-export function mergeLearned(db: DatabaseSync, learned: LearnedMemory): BroughtIn {
+export function mergeLearned(
+  db: DatabaseSync, learned: LearnedMemory,
+  nameFor: (db: DatabaseSync, wanted: string, domain: string) => { name: string; before?: ProceduralPlaybook },
+): BroughtIn {
   const known = new Set(db.prepare('SELECT content, scope FROM episodic_memories').all()
     .map(row => keyOf(String(row['content']), String(row['scope']))))
   const addFact = db.prepare(`INSERT INTO episodic_memories (
@@ -155,16 +160,17 @@ export function mergeLearned(db: DatabaseSync, learned: LearnedMemory): BroughtI
       fact.createdAt, fact.updatedAt, fact.updatedAt, fact.archivedAt ?? null)
     facts++
   }
-  const here = db.prepare('SELECT updated_at FROM procedural_playbooks WHERE name = ?')
-  const addLesson = db.prepare(`INSERT INTO procedural_playbooks (
+  const put = db.prepare(`INSERT INTO procedural_playbooks (
     id, name, domain, trigger, steps_json, success_count, failure_count, created_at, updated_at
   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(name) DO UPDATE SET domain = excluded.domain, trigger = excluded.trigger, steps_json = excluded.steps_json,
-    success_count = excluded.success_count, failure_count = excluded.failure_count, best_calls = NULL, updated_at = excluded.updated_at`)
+    success_count = MAX(success_count, excluded.success_count), failure_count = MAX(failure_count, excluded.failure_count),
+    best_calls = NULL, updated_at = excluded.updated_at`)
   for (const lesson of learned.lessons) {
-    const mine = here.get(lesson.name)
-    if (mine !== undefined && Number(mine['updated_at']) >= lesson.updatedAt) continue
-    addLesson.run(randomUUID(), lesson.name, lesson.domain, lesson.trigger, JSON.stringify(lesson.steps), lesson.successCount,
+    // A lesson of one folder never takes the place of the one another folder has under the same name.
+    const { name, before } = nameFor(db, lesson.name, lesson.domain)
+    if (before !== undefined && before.updatedAt >= lesson.updatedAt) continue
+    put.run(randomUUID(), name, lesson.domain, lesson.trigger, JSON.stringify(lesson.steps), lesson.successCount,
       lesson.failureCount, lesson.createdAt, lesson.updatedAt)
     lessons++
   }

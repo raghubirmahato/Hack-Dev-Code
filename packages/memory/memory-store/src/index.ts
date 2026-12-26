@@ -1077,10 +1077,10 @@ export class MemoryStoreService extends Service {
     })
     if (result.removed.length > 0) {
       // Every copy still holds it.
-      let trouble = await renewBackups(await this.open(), this.dbPath)
-      if (isDamaged(trouble) && await this.mend(new Set(ids))) trouble = await renewBackups(await this.open(), this.dbPath)
+      let trouble = await renewBackups(await this.open(), this.dbPath, ids)
+      if (isDamaged(trouble) && await this.mend(new Set(ids))) trouble = await renewBackups(await this.open(), this.dbPath, ids)
       if (trouble !== undefined) {
-        await oweForgetting(this.dbPath)
+        await oweForgetting(this.dbPath, ids)
         this.ctx.logger.warn('memory-store: older copies may still hold what was forgotten; they go with the next copy: %s',
           trouble instanceof Error ? trouble.message : JSON.stringify(trouble))
       }
@@ -1103,7 +1103,7 @@ export class MemoryStoreService extends Service {
    */
   async importLearned(raw: unknown): Promise<BroughtIn> {
     const learned = parseLearned(raw)
-    return this.runDb('importLearned', db => runInTransaction(db, () => mergeLearned(db, learned)))
+    return this.runDb('importLearned', db => runInTransaction(db, () => mergeLearned(db, learned, nameFor)))
   }
 
   /**

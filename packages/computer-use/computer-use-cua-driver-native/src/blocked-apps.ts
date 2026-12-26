@@ -17,7 +17,14 @@ export interface BlockedApp {
   readonly packageId?: string | undefined
   /** Names its windows are reported with, when App control worked them out. */
   readonly programs?: readonly string[] | undefined
+  /** True for a website installed as an app, whose windows are the browser's. */
+  readonly webApp?: boolean | undefined
 }
+
+/** Browsers, whose windows show a website installed as an app under its own name. */
+const BROWSERS = new RegExp(
+  '^(?:(?:google-)?chrome(?:-stable)?|chromium(?:-browser)?|msedge|microsoft-edge(?:-stable)?|brave(?:-browser)?|vivaldi(?:-bin)?)$', 'u',
+)
 
 /** The Windows process that draws the frame of Store apps; the title says which app it is. */
 const STORE_FRAME = 'applicationframehost'
@@ -33,13 +40,13 @@ const plain = (text: string): string => text.toLowerCase().replace(/\.(?:exe|des
 const stemOf = (path: string): string => plain(path.split(/[\\/]/u).pop() ?? '')
 const packageOf = (app: BlockedApp): string => plain(app.packageId?.split('!')[0] ?? '')
 
-/** The names an app's windows and commands go by; not that of a program which runs other apps too. */
+/** The names an app's windows and commands go by; not that of a program which only runs it. */
 function namesOf(app: BlockedApp): Set<string> {
-  const id = packageOf(app)
-  const names = [
-    plain(app.name), ...app.programs?.map(plain) ?? [stemOf(app.executable ?? '')], id, id.split('.').pop() ?? '', id.split('_')[0] ?? '',
-  ]
-  return new Set(names.filter(name => name.length > 1 && !HOSTS.test(name)))
+  const id = packageOf(app), family = id.split('_')[0] ?? ''
+  const program = stemOf(app.executable ?? '')
+  // Saved before the programs were worked out: a host's name may stand for any app.
+  const programs = app.programs?.map(plain) ?? (HOSTS.test(program) ? [] : [program])
+  return new Set([plain(app.name), ...programs, id, id.split('.').pop() ?? '', family, family.split('.').pop() ?? ''].filter(name => name.length > 1))
 }
 
 /**
@@ -56,6 +63,11 @@ export function blockedWindow(
   return blocked.find((app) => {
     const names = namesOf(app)
     if ([process, stemOf(window.process), plain(window.appId ?? ''), plain(window.app ?? '')].some(name => names.has(name))) return true
+    // A browser's own windows end with its name; that of an installed website begins with the website's.
+    if (app.webApp === true && BROWSERS.test(process)) {
+      const name = app.name.toLowerCase()
+      return title === name || (title.startsWith(`${name} - `) && !/ - (?:google chrome|chromium|.*edge|brave|vivaldi)$/u.test(title))
+    }
     if (process.length === SHORT_NAME && [...names].some(name => name.startsWith(process))) return true
     // A window whose program is not known, or runs other apps too, is told by the name its title has at either end.
     if (!HOSTS.test(process)) return false
@@ -65,25 +77,50 @@ export function blockedWindow(
   })
 }
 
+/** A blocked app that a launch may mean, and whether there is no doubt about it. */
+export interface BlockedLaunch {
+  readonly app: BlockedApp
+  /** False when only a part of a name fits, or the first word of a longer one: another app may have exactly that name. */
+  readonly certain: boolean
+}
+
 /**
- * The blocked app a launch asks for. A launcher also takes a part of a name, so a part of a blocked name counts too;
- * the exact name or program of another app does not.
+ * The blocked app a launch asks for. A launcher also takes a part of a name, so a part of a blocked name counts too.
  * @param blocked - the apps agents must not use.
- * @param asked - the name, command, path or address.
+ * @param asked - the name or command.
  * @returns the app, or undefined.
  */
-export function blockedLaunch(blocked: readonly BlockedApp[], asked: string): BlockedApp | undefined {
-  const text = asked.trim()
-  if (/^https?:/iu.test(text)) return undefined
-  const wanted = plain(text), file = text.replace(/^"([^"]+)".*$/u, '$1')
-  const given = new Set([wanted, stemOf(file), stemOf(text.split(/\s+/u)[0] ?? ''), plain(text.replace(/^shell:appsfolder\\/iu, '').split('!')[0] ?? '')])
-  const whole = /[\\/]|\.exe\b/iu.test(text)
-  return blocked.find((app) => {
+export function blockedLaunch(blocked: readonly BlockedApp[], asked: string): BlockedLaunch | undefined {
+  const text = asked.trim(), wanted = plain(text)
+  const file = text.replace(/^"([^"]+)".*$/u, '$1'), path = /[\\/]/u.test(file)
+  const whole = path || /\.exe\b/iu.test(text)
+  const given = [wanted, stemOf(file), plain(text.replace(/^shell:appsfolder\\/iu, '').split('!')[0] ?? '')]
+  const first = stemOf(text.split(/\s+/u)[0] ?? '')
+  let doubtful: BlockedApp | undefined
+  for (const app of blocked) {
     const names = namesOf(app)
-    if ([...given].some(name => names.has(name))) return true
-    // The same program with its path, also when its name is that of a program which runs other apps too.
-    if (app.executable !== undefined && file.toLowerCase() === app.executable.toLowerCase() && app.programs?.length !== 0) return true
-    return !whole && wanted.length > 1 && plain(app.name).includes(wanted)
+    const same = app.executable !== undefined && app.programs?.length !== 0 && app.webApp !== true
+      && file.toLowerCase() === app.executable.toLowerCase()
+    if (same || given.some(name => names.has(name))) return { app, certain: true }
+    // A command with arguments, or the first word of another app's longer name.
+    if (names.has(first) || (!whole && wanted.length > 1 && plain(app.name).includes(wanted))) doubtful ??= app
+  }
+  return doubtful === undefined ? undefined : { app: doubtful, certain: /\s-{1,2}\w/u.test(text) }
+}
+
+/**
+ * The blocked app that opening a file, folder or address starts; not one whose name a folder on the way happens to have.
+ * @param blocked - the apps agents must not use.
+ * @param target - the file, folder or address.
+ * @returns the app, or undefined.
+ */
+export function blockedTarget(blocked: readonly BlockedApp[], target: string): BlockedApp | undefined {
+  const text = target.trim().replace(/^"(.*)"$/u, '$1')
+  const store = /^shell:appsfolder\\(.+)$/iu.exec(text)?.[1]
+  return blocked.find((app) => {
+    if (store !== undefined) return packageOf(app) === plain(store.split('!')[0] ?? '')
+    if (app.executable !== undefined && app.programs?.length !== 0 && text.toLowerCase() === app.executable.toLowerCase()) return true
+    return /\.(?:exe|lnk|desktop|appimage)$/iu.test(text) && namesOf(app).has(stemOf(text))
   })
 }
 
@@ -113,9 +150,14 @@ function contains(outer: Box, inner: Box): boolean {
  * The backend with every method refusing the apps agents must not use. While there are none, calls pass straight through.
  * @param backend - platform backend.
  * @param blockedApps - the apps agents must not use now; asked at every call, so a change counts at once.
+ * @param installedNames - the names of all installed apps, to tell another app's exact name from a part of a blocked one.
  * @returns the guarded backend.
  */
-export function guardedBackend(backend: DisplayBackend, blockedApps: () => readonly BlockedApp[]): DisplayBackend {
+export function guardedBackend(
+  backend: DisplayBackend,
+  blockedApps: () => readonly BlockedApp[],
+  installedNames: () => Promise<readonly string[]> = () => Promise.resolve([]),
+): DisplayBackend {
   const checkWindow = (window: WindowInfo | undefined): void => {
     const app = window === undefined ? undefined : blockedWindow(blockedApps(), window)
     if (app !== undefined) refuse(app)
@@ -172,11 +214,13 @@ export function guardedBackend(backend: DisplayBackend, blockedApps: () => reado
       if (seen !== undefined && (window === front || front === undefined || !contains(front, seen))) checkWindow(window)
     }
   }
-  const checkLaunch = (asked: string): void => {
-    const app = blockedLaunch(blockedApps(), asked)
-    if (app === undefined) return
-    const part = plain(asked) !== plain(app.name) && plain(app.name).includes(plain(asked))
-    refuse(app, part ? ` If another app was meant, give its program file, such as ${plain(asked)}.exe, or its full name.` : '')
+  const checkLaunch = async (asked: string): Promise<void> => {
+    const hit = blockedLaunch(blockedApps(), asked)
+    if (hit === undefined) return
+    if (hit.certain) refuse(hit.app)
+    const names = await installedNames().catch((): readonly string[] => [])
+    if (names.some(name => plain(name) === plain(asked) && plain(name) !== plain(hit.app.name))) return
+    refuse(hit.app, ` If another app was meant, "${asked.trim()}" is not enough to tell it apart: give its full name as the app menu shows it.`)
   }
   const checks: {
     readonly [Method in keyof DisplayBackend]?: (...args: Parameters<NonNullable<DisplayBackend[Method]>>) => Promise<void> | void
@@ -210,8 +254,11 @@ export function guardedBackend(backend: DisplayBackend, blockedApps: () => reado
     elementLine: handle => checkHandle(handle),
     elementText: handle => checkHandle(handle),
     elementPoint: handle => checkHandle(handle),
-    launch: (asked) => { checkLaunch(asked) },
-    open: (target) => { checkLaunch(target) },
+    launch: asked => checkLaunch(asked),
+    open: (target) => {
+      const app = blockedTarget(blockedApps(), target)
+      if (app !== undefined) refuse(app)
+    },
   }
   /** Take the titles of blocked windows out of what another window shows, such as the taskbar. */
   const withoutTitles = async (text: string): Promise<string> => {

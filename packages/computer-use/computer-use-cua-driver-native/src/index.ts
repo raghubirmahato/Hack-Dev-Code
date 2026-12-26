@@ -353,7 +353,10 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
     const displays = displayBackend(process.platform, { elevation: config.elevation ?? 'ask' })
     if (displays !== undefined) {
       inner.effect(() => () => { displays.close() }, 'computer-use-cua-driver-native.desktop-helper')
-      registerDisplayTools(inner, displays, onDemand ? DESKTOP_GROUP : undefined, { blockedApps })
+      registerDisplayTools(inner, displays, onDemand ? DESKTOP_GROUP : undefined, {
+        blockedApps,
+        installedNames: async () => (await ctx.get('mcpDirectory')?.installedApps() ?? []).map(app => app.name),
+      })
       // Loading the group is a model step of its own; a request that plainly is for the screen starts with it loaded.
       if (onDemand) {
         // The message is claimed right before the step's tools are gathered; at agent/pre-step they already are.

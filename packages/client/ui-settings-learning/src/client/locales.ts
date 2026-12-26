@@ -19,7 +19,7 @@ export const en = {
   'transfer.bringIn': 'Bring in',
   'transfer.busy': 'Working…',
   'transfer.saved': 'Saved {facts} facts, {lessons} lessons and {sources} studied sources to {path}.',
-  'transfer.added': 'New here: {facts} facts, {lessons} lessons and {sources} studied sources. What was here already stayed as it is.',
+  'transfer.added': 'New here: {facts} facts, {lessons} lessons and {sources} studied sources. Nothing here was lost; lessons with a newer version in the file were updated.',
   'pitfalls.title': 'Known pitfalls',
   'pitfalls.empty': 'No open known pitfalls. Recurring tool errors and voice corrections appear here.',
   'pitfalls.unavailable': 'Feedback mining is not enabled on this Host.',

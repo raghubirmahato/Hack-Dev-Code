@@ -605,7 +605,8 @@ export class LearningController extends TypertRemoteService {
     }
     let deleted: boolean
     try {
-      deleted = await memory.deletePlaybook(request.name)
+      // For good: a repair from an older copy must not bring it back.
+      deleted = (await memory.forget([request.name])).removed.length > 0
     } catch (error) {
       throw mapMemoryError(error, 'deletePlaybook', request.name)
     }

@@ -350,7 +350,7 @@ describe('LearningController (Host)', () => {
       preferences: async () => [],
       aboutPerson: async () => [],
       listPlaybooks: async () => [],
-      deletePlaybook: async () => { throw new MemoryStoreError('Memory database is locked', 'MEMORY_DB_ERROR') },
+      forget: async () => { throw new MemoryStoreError('Memory database is locked', 'MEMORY_DB_ERROR') },
     } as never)
     const controller = new LearningController(ctx)
 

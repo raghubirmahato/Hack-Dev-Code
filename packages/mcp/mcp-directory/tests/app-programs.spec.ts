@@ -10,7 +10,12 @@ const app = (over: Partial<InstalledApp>): InstalledApp => ({ key: 'k', name: 'A
 describe('the programs of an app', () => {
   it('are its own file on Windows, and nothing for a program that runs other apps', () => {
     expect(programNames(app({ executable: 'C:\\Program Files\\Bank\\BankApp.exe' }), undefined, 'win32')).toEqual(['bankapp'])
-    expect(programNames(app({ executable: 'C:\\Windows\\System32\\cmd.exe' }), undefined, 'win32')).toEqual([])
+    const cmd = 'C:\\Windows\\System32\\cmd.exe'
+    expect(programNames(app({ executable: cmd, launch: [cmd, '/k', 'nodevars.bat'] }), undefined, 'win32')).toEqual([])
+    // Without arguments it is the app itself.
+    expect(programNames(app({ executable: cmd, launch: [cmd] }), undefined, 'win32')).toEqual(['cmd'])
+    const site = ['C:\\Chrome\\chrome_proxy.exe', '--profile-directory=Default', '--app-id=abc']
+    expect(programNames(app({ executable: site[0], launch: site }), undefined, 'win32')).toEqual([])
     expect(programNames(app({}), undefined, 'win32')).toEqual([])
   })
 
@@ -23,12 +28,16 @@ describe('the programs of an app', () => {
     await chmod(starter, 0o755)
     await symlink(starter, join(root, 'google-chrome-stable'))
     expect(programNames(app({ executable: join(root, 'google-chrome-stable') }), 'Google-chrome', 'linux')).toEqual(['google-chrome-stable', 'google-chrome', 'chrome'])
-    expect(programNames(app({ executable: '/usr/bin/libreoffice' }), 'libreoffice-writer', 'linux')).toEqual(['libreoffice-writer'])
+    expect(programNames(app({ executable: '/no/such/libreoffice', launch: ['/no/such/libreoffice', '--writer'] }), 'libreoffice-writer', 'linux')).toEqual(['libreoffice-writer'])
   })
 
   it('are the same for two shortcuts to one program, but not for two apps of one host', () => {
     expect(sameProgram(app({ executable: 'C:\\Chrome\\chrome.exe' }), app({ executable: 'c:\\chrome\\Chrome.exe' }))).toBe(true)
     expect(sameProgram(app({ executable: 'C:\\Windows\\cmd.exe' }), app({ executable: 'C:\\Windows\\cmd.exe' }))).toBe(false)
     expect(sameProgram(app({ kind: 'store', packageId: 'A!App' }), app({ kind: 'store', packageId: 'A!App' }))).toBe(true)
+    const site = (id: string) => app({ executable: 'C:\\Chrome\\chrome.exe', launch: ['chrome.exe', `--app-id=${id}`] })
+    expect(sameProgram(site('a'), site('b'))).toBe(false)
+    expect(sameProgram(site('a'), site('a'))).toBe(true)
+    expect(sameProgram(site('a'), app({ executable: 'C:\\Chrome\\chrome.exe', launch: ['chrome.exe'] }))).toBe(false)
   })
 })

@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { strToU8, zipSync } from 'fflate'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { listBackups } from '@hackdevcode/dsh-memory-store'
@@ -241,4 +242,23 @@ it('goes on with its copy after damage, and keeps no copy of what is to be forgo
   const left = await listBackups(path)
   expect(left).toHaveLength(1)
   expect((await readFile(left[0]!.path)).includes('Handbook')).toBe(false)
+})
+
+it('keeps how things are connected when a damaged file is mended', async () => {
+  const path = join(await folder(), 'brain.sqlite'), warnings: string[] = []
+  const first = new KnowledgeStore(path)
+  await first.add({ id: 'hand', kind: 'text', title: 'Handbook', location: '/h.md' }, passagesOf(textSections(HANDBOOK)))
+  const about = await first.overview(1, 3)
+  expect(about[0]!.about.length).toBeGreaterThan(0)
+  first.close()
+  // The search index is spoiled; the passages, concepts and their links are whole.
+  const db = new DatabaseSync(path, { defensive: false })
+  db.exec("UPDATE passages_fts_data SET block = x'00000000' WHERE id > 10; PRAGMA wal_checkpoint(TRUNCATE);")
+  db.close()
+  const second = new KnowledgeStore(path, (message) => { warnings.push(message) })
+  onTestFinished(() => { second.close() })
+  expect(await second.backUp()).toBeDefined()
+  expect(warnings.join()).toContain('were carried into a new one')
+  expect(await second.overview(1, 3)).toEqual(about)
+  expect((await second.recall(about[0]!.about[0]!, 1))).toHaveLength(1)
 })

@@ -1081,7 +1081,7 @@ describe('the mcpDirectory service', () => {
     expect(state.apps['node-test']).toEqual({ enabled: true, key: 'node-test', addedBy: 'agent' })
     expect(control.blockedApps()).toEqual([])
     await control.setAppBlocked('node-test', true)
-    expect(control.blockedApps()).toEqual([{ name: 'Node Test', executable: process.execPath, programs: [] }])
+    expect(control.blockedApps()).toEqual([{ name: 'Node Test', executable: process.execPath, programs: expect.arrayContaining(['node']) as string[] }])
     expect((await control.apps())[0]).toMatchObject({ blocked: true, enabled: true })
     expect((await ctx.skills.list()).map(entry => entry.name)).not.toContain('app-node-test')
     expect(await run({ action: 'connect', app: 'node-test' })).toMatchObject({ isError: true, text: expect.stringContaining('Agents may not use Node Test') as string })
@@ -1092,6 +1092,14 @@ describe('the mcpDirectory service', () => {
     expect(state.blockedApps).toEqual({})
     expect((await ctx.skills.list()).map(entry => entry.name)).toContain('app-node-test')
   }, 120_000)
+
+  it('keeps every one of several changes made at once', async () => {
+    const { control, state } = await mount({ settingsDelayMs: 20, installed: [nodeApp, { ...nodeApp, key: 'b', name: 'B' }, { ...nodeApp, key: 'c', name: 'C' }] })
+    await Promise.all([control.setAppBlocked('node-test', true), control.setAppBlocked('b', true), control.setAppBlocked('c', true),
+      control.saveCustom('one', { command: 'node', args: [] } as never), control.saveCustom('two', { command: 'node', args: [] } as never)])
+    expect(Object.keys(state.blockedApps).sort()).toEqual(['b', 'c', 'node-test'])
+    expect(Object.keys(state.custom).sort()).toEqual(['one', 'two'])
+  })
 
   it('blocks every entry of the same program, and lets all of them go again', async () => {
     const browser = { ...nodeApp, executable: '/opt/web/browser', launch: ['/opt/web/browser'] }

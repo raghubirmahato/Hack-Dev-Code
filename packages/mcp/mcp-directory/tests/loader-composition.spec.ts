@@ -93,7 +93,7 @@ describe('App Control through a real Loader composition', () => {
     const [site] = await ctx.mcpDirectory.sites()
     expect(site).toMatchObject({ id: 'forum', enabled: true })
     expect(site).not.toHaveProperty('signIn')
-    expect(ctx.mcpDirectory.blockedApps()).toEqual([{ name: 'Kept Out', programs: [] }])
+    expect(ctx.mcpDirectory.blockedApps()).toEqual([{ name: 'Kept Out' }])
 
     // An agent loads the app's group, as load_tools does, before it calls the app's tools.
     const agent = { id: brandString<SessionId>('app-control') } as Agent

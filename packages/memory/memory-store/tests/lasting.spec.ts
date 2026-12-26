@@ -11,7 +11,7 @@ import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@hackde
 import type { SessionId } from '@hackdevcode/dsh-session'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SessionStore from '@hackdevcode/dsh-session-store'
-import MemoryStoreService, { backUp, listBackups, repairDatabase, type Config } from '../src/index.ts'
+import MemoryStoreService, { backUp, listBackups, oweForgetting, repairDatabase, type Config } from '../src/index.ts'
 import type { KeptLook, LookStore } from '../src/looks.ts'
 import { mayHoldPreference, tellingPart } from '../src/preferences.ts'
 import { Reflector } from '../src/reflection.ts'
@@ -107,6 +107,37 @@ describe('copies of the memory', () => {
     expect((await readFile(copies[0]!.path)).includes('likes tea')).toBe(false)
   }, 30_000)
 
+  it('stay when only the copying shows the damage, and reading ends on a page that leads back', async () => {
+    const dbPath = join(await folder(), 'memory.sqlite')
+    const db = new DatabaseSync(dbPath)
+    db.exec('PRAGMA page_size = 4096; CREATE TABLE facts (id INTEGER PRIMARY KEY, text TEXT)')
+    const add = db.prepare('INSERT INTO facts (text) VALUES (?)')
+    for (let index = 0; index < 300; index += 1) add.run(`fact ${String(index)} ${'words '.repeat(40)}`)
+    db.close()
+    const bytes = await readFile(dbPath)
+    // A lost write: a later page holds what an earlier one holds. SQLite reads on without an error.
+    bytes.copy(bytes, 12 * 4096, 5 * 4096, 6 * 4096)
+    await writeFile(dbPath, bytes)
+    const done = await repairDatabase(dbPath, { prepare: (fresh) => { fresh.exec('CREATE TABLE facts (id INTEGER PRIMARY KEY, text TEXT)') }, tables: ['facts'], fromCopy: false })
+    if (done.kind === 'rescued') expect(done.rows).toBeGreaterThan(250)
+    else expect(done.kind).toBe('whole')
+  })
+
+  it('do not bring back what was forgotten while they could not be removed', async () => {
+    const dbPath = join(await folder(), 'memory.sqlite')
+    const first = await store(dbPath)
+    const gone = await first.memory.storeEpisode({ content: 'The person met Zanzibarquokka.', importance: 0.9 })
+    await first.memory.storeEpisode({ content: 'The person likes tea.', importance: 0.9 })
+    await first.memory.backUp()
+    await first.ctx.fiber.dispose()
+    // As after a scanner held the copy while the fact was forgotten, and a crash that spoiled the file later.
+    await oweForgetting(dbPath, [gone.id])
+    await writeFile(dbPath, 'x'.repeat(5_000))
+    await rm(`${dbPath}-wal`, { force: true })
+    const { memory } = await store(dbPath)
+    expect(contents(await memory.preferences())).toEqual(['The person likes tea.'])
+  })
+
   it('are used once when two find the file damaged at the same moment', async () => {
     const dbPath = join(await folder(), 'memory.sqlite')
     const first = await store(dbPath)
@@ -169,6 +200,21 @@ describe('facts that are set aside', () => {
     expect(await memory.tidyMemory()).toEqual({ mergedDuplicates: 0, droppedStale: 1, remaining: 2 })
     expect(await memory.tidyMemory()).toEqual({ mergedDuplicates: 0, droppedStale: 0, remaining: 2 })
     expect(await memory.recallEpisodes('three', { archived: true })).toHaveLength(1)
+  })
+})
+
+describe('what another computer learned', () => {
+  it('never takes the place of the lesson of another folder, and keeps the better record', async () => {
+    const { memory } = await store(':memory:')
+    await memory.upsertPlaybook({ name: 'run-tests', trigger: 'tests', domain: 'folder:D:\\shop', steps: ['pnpm test'] })
+    for (let run = 0; run < 3; run += 1) await memory.recordPlaybookOutcome('run-tests', true)
+    const later = Date.now() + 60_000
+    const lesson = { name: 'run-tests', trigger: 'tests', successCount: 1, failureCount: 0, createdAt: 1, updatedAt: later }
+    await memory.importLearned({ facts: [], lessons: [{ ...lesson, domain: 'folder:/home/me/blog', steps: ['make check'] }] })
+    expect(await memory.getPlaybook('run-tests')).toMatchObject({ steps: ['pnpm test'], successCount: 3 })
+    expect(await memory.getPlaybook('run-tests-blog')).toMatchObject({ steps: ['make check'], successCount: 1 })
+    await memory.importLearned({ facts: [], lessons: [{ ...lesson, domain: 'folder:D:\\shop', steps: ['pnpm vitest run'] }] })
+    expect(await memory.getPlaybook('run-tests')).toMatchObject({ steps: ['pnpm vitest run'], successCount: 3 })
   })
 })
 

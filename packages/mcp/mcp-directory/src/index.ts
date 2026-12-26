@@ -52,7 +52,7 @@ import type { ConnectorStatus, CustomServer, McpDirectoryControl, ServerStatus, 
 import { appId, listLinuxApps, mergeWindowsDiscovery, WINDOWS_DISCOVERY } from './app-discovery.ts'
 import type { InstalledApp, WindowsDiscovery } from './app-discovery.ts'
 import { appAtPath } from './app-path.ts'
-import { programNames, sameProgram } from './app-programs.ts'
+import { programNames, sameProgram, webAppOf } from './app-programs.ts'
 import { controlMode, probeApp, runProbe } from './app-probe.ts'
 import type { AppMode, AppProfile, ProbeRunner } from './app-probe.ts'
 import { APP_FILES, APP_SERVER_VERSION, writeAppServer } from './app-server.ts'
@@ -296,7 +296,9 @@ export const Config: z<Config> = z.object({
     name: z.string().required(),
     executable: z.string(),
     packageId: z.string(),
-    programs: z.array(z.string()),
+    // A union, so that a list which an earlier version did not save stays missing instead of becoming an empty one.
+    programs: z.union([z.array(z.string())]),
+    webApp: z.boolean(),
   })).default({}).volatile().description('Apps agents must never use, by their key in the installed-app list.'),
   appAutoUpdate: z.boolean().default(true).description('Re-check an app\'s agent-built operations with an agent when the app is updated.'),
   appMaxBuilders: z.number().step(1).min(1).max(8).default(2).description('Most App Control builder sessions that run at once; more wait in a queue.'),
@@ -1070,13 +1072,28 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     const ops = Object.entries(change).map(([field, value]): SettingsPathOp => ({ op: 'set', path: [field], value }))
     await settings.mutate(entryId, ops)
   }
-  /** One website change at a time: the page and agents may change the same entry at the same moment. */
-  let sitesPatchQueue: Promise<void> = Promise.resolve()
-  const patchSites = (mutate: (current: Readonly<Record<string, SiteEntry>>) => Record<string, SiteEntry>): Promise<void> => {
-    const next = sitesPatchQueue.then(async () => { await patch({ sites: mutate(config.sites.get()) }) })
-    sitesPatchQueue = next.catch(() => undefined)
+  /**
+   * One change of a field at a time, each on what is stored by then: the page and agents may change the same field at
+   * the same moment, and writing back what was read earlier would undo the other change.
+   */
+  const patchQueues = new Map<string, Promise<void>>()
+  const patchField = <Entry>(
+    field: 'servers' | 'custom' | 'connectors' | 'sites' | 'blockedApps',
+    mutate: (current: Readonly<Record<string, Entry>>) => Record<string, Entry>,
+    read: () => Readonly<Record<string, Entry>>,
+  ): Promise<void> => {
+    const next = (patchQueues.get(field) ?? Promise.resolve()).then(async () => { await patch({ [field]: mutate(read()) }) })
+    patchQueues.set(field, next.catch(() => undefined))
     return next
   }
+  const patchServers = (mutate: (current: Readonly<Record<string, ServerChoice>>) => Record<string, ServerChoice>): Promise<void> =>
+    patchField('servers', mutate, choices)
+  const patchCustom = (mutate: (current: Readonly<Record<string, CustomServer>>) => Record<string, CustomServer>): Promise<void> =>
+    patchField('custom', mutate, () => config.custom.get())
+  const patchConnectors = (mutate: (current: Readonly<Record<string, ConnectorEntry>>) => Record<string, ConnectorEntry>): Promise<void> =>
+    patchField('connectors', mutate, () => config.connectors.get())
+  const patchSites = (mutate: (current: Readonly<Record<string, SiteEntry>>) => Record<string, SiteEntry>): Promise<void> =>
+    patchField('sites', mutate, () => config.sites.get())
   /** Change one website as it is stored by then; one removed meanwhile stays removed. */
   const patchSite = (id: string, change: (site: SiteEntry) => SiteEntry): Promise<void> => patchSites((current) => {
     const site = current[id]
@@ -1236,7 +1253,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       path = listed === undefined ? given.source : undefined
     }
     refuseBlocked(app.key)
-    const twin = Object.values(config.blockedApps.get()).find(blocked => sameProgram({ ...blocked, kind: app.kind }, app))
+    const twin = Object.values(config.blockedApps.get())
+      .find(blocked => blocked.webApp !== true && sameProgram({ ...blocked, kind: app.kind, launch: [] }, app))
     if (twin !== undefined) throw new McpDirectoryError(blockedMessage(twin.name), 'MCP_DIRECTORY_CONFLICT')
     const map = choice.map === true
     // Deduplicate concurrent connects of the same app key; if a new caller needs mapping while an unmapped probe runs,
@@ -1344,27 +1362,29 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     async setServer(id, change) {
       const server = DIRECTORY.find(candidate => candidate.id === id)
       if (server === undefined) {
-        const custom = config.custom.get()
-        const own = custom[id]
+        const own = config.custom.get()[id]
         if (own === undefined) throw new McpDirectoryError(`no server has the id "${id}"`, 'MCP_DIRECTORY_NOT_FOUND')
-        await patch({ custom: { ...custom, [id]: { ...own, enabled: change.enabled } } })
+        await patchCustom((current) => {
+          const latest = current[id] ?? own
+          return { ...current, [id]: { ...latest, enabled: change.enabled } }
+        })
         return
       }
-      const current = choices()
-      const previous = current[server.id]
       if (!change.enabled) {
-        if (previous !== undefined) await patch({ servers: { ...current, [server.id]: { ...previous, enabled: false } } })
+        if (choices()[server.id] === undefined) return
+        await patchServers(current => ({ ...current, [server.id]: { ...current[server.id], enabled: false } }))
         return
       }
       await storeKeys(server, Object.entries(change.keys ?? {}).flatMap(([key, value]) => value.trim() === '' ? [] : [[key, value.trim()] as const]))
-      const roots = change.roots ?? previous?.roots
-      await patch({
-        servers: {
+      await patchServers((current) => {
+        const previous = current[server.id]
+        const roots = change.roots ?? previous?.roots
+        return {
           ...current,
           [server.id]: {
             enabled: true, ...previous?.env === undefined ? {} : { env: previous.env }, ...roots === undefined ? {} : { roots },
           },
-        },
+        }
       })
     },
     async saveCustom(id, server) {
@@ -1372,10 +1392,10 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       if (taken !== undefined) throw new McpDirectoryError(taken, 'MCP_DIRECTORY_CONFLICT')
       const built = customConfig(id, server)
       if ('note' in built) throw new McpDirectoryError(`the server ${built.note}`, 'MCP_DIRECTORY_INVALID_ARGUMENT')
-      await patch({ custom: { ...config.custom.get(), [id]: server } })
+      await patchCustom(current => ({ ...current, [id]: server }))
     },
     async removeCustom(id) {
-      await patch({ custom: without(config.custom.get(), id) })
+      await patchCustom(current => without(current, id))
     },
     async connectors() {
       const added = config.connectors.get()
@@ -1410,14 +1430,13 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       const client = choice.clientId === undefined ? undefined : { clientId: choice.clientId, clientSecret: choice.clientSecret }
       const entry = { enabled: true, ...title === undefined ? {} : { title }, url }
       // Persist the connector row first so a failed authorization never leaves an OAuth grant with no connector.
-      await patch({ connectors: { ...current, [choice.id]: entry } })
+      await patchConnectors(latest => ({ ...latest, [choice.id]: entry }))
       let result: { authorizeUrl?: string }
       try {
         result = await auth.begin(choice.id, url, client)
       } catch (error) {
-        const latest = config.connectors.get()
-        const rolledBack = stored === undefined ? without(latest, choice.id) : { ...latest, [choice.id]: stored }
-        await patch({ connectors: rolledBack }).catch((rollbackError: unknown) => {
+        const undo = patchConnectors(latest => stored === undefined ? without(latest, choice.id) : { ...latest, [choice.id]: stored })
+        await undo.catch((rollbackError: unknown) => {
           ctx.logger.warn('mcp-directory: could not undo connector %s after its sign-in failed: %s', choice.id, rollbackError)
         })
         if (stored === undefined) {
@@ -1432,7 +1451,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     },
     async disconnect(id) {
       await auth.forget(id)
-      await patch({ connectors: without(config.connectors.get(), id) })
+      await patchConnectors(current => without(current, id))
     },
     async sites() {
       const browser = siteBrowser()
@@ -1646,12 +1665,12 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       invalidateSkills()
     },
     async setAppBlocked(key, blocked) {
-      const current = config.blockedApps.get()
       const entryOf = (app: InstalledApp): BlockedAppEntry => ({
         name: app.name,
         ...app.executable === undefined ? {} : { executable: app.executable },
         ...app.packageId === undefined ? {} : { packageId: app.packageId },
         programs: programNames(app, app.windowClass),
+        ...webAppOf(app) === undefined ? {} : { webApp: true },
       })
       const listed = await listInstalled().catch((): InstalledApp[] => [])
       const id = Object.entries(config.apps.get()).find(([, entry]) => entry.key === key)?.[0]
@@ -1663,8 +1682,10 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       // Another shortcut to the same program is the same app.
       const same = app === undefined ? [] : [app, ...listed.filter(other => other.key !== key && sameProgram(app, other))]
       const keys = new Set([key, ...same.map(one => one.key)])
-      const rest = Object.fromEntries(Object.entries(current).filter(([known]) => !keys.has(known)))
-      await patch({ blockedApps: blocked ? { ...rest, ...Object.fromEntries(same.map(one => [one.key, entryOf(one)])) } : rest })
+      const added = blocked ? Object.fromEntries(same.map(one => [one.key, entryOf(one)])) : {}
+      await patchField<BlockedAppEntry>('blockedApps', current => ({
+        ...Object.fromEntries(Object.entries(current).filter(([known]) => !keys.has(known))), ...added,
+      }), () => config.blockedApps.get())
       invalidateSkills()
       await sync()
       ctx.emit('mcp-directory/changed')
