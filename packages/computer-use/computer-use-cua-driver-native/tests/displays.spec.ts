@@ -423,11 +423,31 @@ describe('window action results', () => {
   it('confirms a close, or points at a save prompt that kept the window open', async () => {
     const target = window(9, 'notes.txt - Editor')
     const gone = { windows: async (): Promise<WindowInfo[]> => [] }
-    await expect(windowOutcome(gone, target, 'close', undefined, 1, 50)).resolves.toBe('Closed "notes.txt - Editor" (handle 9); it is no longer open.')
+    await expect(windowOutcome(gone, target, 'close', undefined, 1, 50)).resolves
+      .toBe('Closed "notes.txt - Editor" (handle 9); it is no longer open. No visible windows are left.')
     const prompting = { windows: async (): Promise<WindowInfo[]> => [target, window(10, 'Save changes?')] }
     const text = await windowOutcome(prompting, target, 'close', undefined, 1, 20)
     expect(text).toMatch(/^Asked "notes.txt - Editor" to close, but it is still open/u)
     expect(text).toContain('possibly a save prompt: handle 10 pid 50 app "Save changes?"')
+  })
+
+  it('names the first windows that are left after a close, unless the caller says it itself', async () => {
+    const target = window(9, 'notes.txt - Editor')
+    const others = Array.from({ length: 8 }, (_, at) => window(20 + at, at === 0 ? 'x'.repeat(80) : `Other ${String(at)}`))
+    const left = { windows: async (): Promise<WindowInfo[]> => others }
+    const text = await windowOutcome(left, target, 'close', undefined, 1, 50)
+    expect(text).toContain(`Still open: handle 20 app "${'x'.repeat(60)}\u2026", handle 21 app "Other 1"`)
+    expect(text).toContain('handle 25 app "Other 5" and 2 more.')
+    expect(text).not.toContain('Other 6')
+    await expect(windowOutcome(left, target, 'close', undefined, 1, 50, undefined, false)).resolves
+      .toBe('Closed "notes.txt - Editor" (handle 9); it is no longer open.')
+    // A key that the cut goes through must not leave its first half.
+    const secret = { windows: async (): Promise<WindowInfo[]> => [window(30, `${'y'.repeat(44)} xk-${'Zq7Lm2Rt9Wb4'.repeat(3)}`)] }
+    const hidden = await windowOutcome(secret, target, 'close', undefined, 1, 50)
+    expect(hidden).toContain('[key hidden]')
+    expect(hidden).not.toContain('Zq7Lm2')
+    const broken = { windows: async (): Promise<WindowInfo[]> => { throw new Error('no window list') } }
+    await expect(windowOutcome(broken, target, 'close', undefined, 1, 50)).rejects.toThrow('no window list')
   })
 })
 

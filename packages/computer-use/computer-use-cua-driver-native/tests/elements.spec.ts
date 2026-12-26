@@ -9,7 +9,8 @@ import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import { ToolCallId } from '@hackdevcode/dsh-llm'
 import {
-  findOcrLine, formatOcr, launchScript, ocrScript, psQuote, parseOcrLines, parseTesseractTsv, registerDisplayTools, selectWindow,
+  changedBehind, findOcrLine, formatOcr, launchScript, ocrScript,
+  psQuote, parseOcrLines, parseTesseractTsv, registerDisplayTools, selectWindow,
   waitForText, whatChanged,
 } from '../src/displays.ts'
 import type { DisplayBackend, ElementPatternAction, OcrLine, WindowInfo } from '../src/displays.ts'
@@ -448,6 +449,7 @@ describe('reading the screen', () => {
     expect(outcome).toContain('Found the text')
     await expect(waitForText(async () => 'Loading...', 'Done', false, 500, undefined, 50)).rejects.toThrow('did not appear within 500 ms')
     expect(await waitForText(async () => 'idle', 'Loading', true, 500)).toContain('The text is gone')
+    expect(await waitForText(async () => '[1] Edit = "first version \u21B5 test only"', 'version\ntest', false, 500)).toContain('Found the text')
   })
 
   it('formats, bounds and matches recognized lines', () => {
@@ -921,4 +923,268 @@ describe('desktop_fill', () => {
     expect(result.text).toContain('was not pressed')
     expect(actions.filter(action => action.startsWith('pointer'))).toEqual([])
   })
+})
+
+describe('dialogs and closes in one call', () => {
+  const frame = { x: 0, y: 0, width: 800, height: 600, minimized: false }
+  const window = (handle: number, title: string, foreground: boolean, pid = 5): WindowInfo => ({ ...frame, handle, pid, process: 'editor', title, foreground })
+  const SAVE_DIALOG = '[1] Button "Save" @(700,40)\n[2] Text "Name" @(200,40)\n[3] Edit @(300,40) (focused)\n[4] FileChooser "File Chooser Widget" @(400,300)'
+
+  /** An editor whose "Save As..." button opens a dialog after a while. */
+  function editor(opensAfter: number): { backend: DisplayBackend; actions: string[]; state: { started: boolean; dialog: boolean } } {
+    const { backend, actions } = fakeDesktop({ find: '=[8] Button "Save As..." @(700,560)' })
+    const state = { started: true, dialog: false }
+    backend.windows = async () => [
+      ...state.started ? [window(6, 'Untitled - Editor', !state.dialog)] : [],
+      ...state.dialog ? [window(9, 'Save As', true)] : [],
+    ]
+    backend.launch = async () => { state.started = true; return 'Started Editor' }
+    backend.pointer = async () => { setTimeout(() => { state.dialog = true }, opensAfter) }
+    backend.readText = async handle => handle === 9 ? SAVE_DIALOG : '[7] Edit = "text" @(300,300)\n[8] Button "Save As..." @(700,560)'
+    return { backend, actions, state }
+  }
+
+  it('waits for the dialog that a name with three dots announces, and shows it', async () => {
+    const single = editor(900)
+    await mount(single.backend)
+    const click = await call('desktop_element', { action: 'click', name: 'Save As...' })
+    expect(click.text).toContain('It opened handle 9')
+    expect(click.text).toContain('[3] Edit @(300,40) (focused)')
+  }, 30_000)
+
+  it('waits for it as well when the main window opened in the same sequence', async () => {
+    const { backend, state } = editor(900)
+    state.started = false
+    await mount(backend)
+    const result = await call('desktop_sequence', { steps: [
+      { action: 'launch', app: 'Editor' }, { action: 'element', element_action: 'click', name: 'Save As...', title: 'Editor' },
+    ] })
+    expect(result.text).toContain('Foreground now: handle 9')
+    expect(result.text).toContain('[3] Edit @(300,40) (focused)')
+  }, 30_000)
+
+  it('ends the wait when the window draws the dialog inside itself, and adds nothing when none came', async () => {
+    const { backend } = editor(60_000)
+    let drawn = false
+    const read = backend.readText.bind(backend)
+    backend.pointer = async () => { setTimeout(() => { drawn = true }, 500) }
+    backend.readText = async handle => `${await read(handle)}${drawn ? '\n[9] Edit "Shortcut" @(300,400)' : ''}`
+    await mount(backend)
+    const started = Date.now()
+    const click = await call('desktop_element', { action: 'click', name: 'Save As...' })
+    expect(Date.now() - started).toBeLessThan(2_500)
+    expect(click.isError).toBe(false)
+    expect(click.text).not.toContain('It opened')
+  }, 30_000)
+
+  it('does not read a window to wait where a read numbers its controls anew', async () => {
+    const { backend } = editor(400)
+    const reads: number[] = []
+    const read = backend.readText.bind(backend)
+    backend.readText = async (handle) => { reads.push(handle); return await read(handle) }
+    backend.elementLine = async () => 'Button "Save As..." @(700,560)'
+    await mount(backend)
+    expect((await call('desktop_element', { action: 'click', name: 'Save As...' })).text).toContain('It opened handle 9')
+    expect(new Set(reads)).toEqual(new Set([9]))
+  }, 30_000)
+
+  it('does not wait where the dots end a hint or a title that is cut short', async () => {
+    const { backend } = fakeDesktop({ find: '=[2] Edit "Search..." @(300,40)' })
+    let lists = 0
+    const list = backend.windows.bind(backend)
+    backend.windows = async () => { lists++; return await list() }
+    await mount(backend)
+    expect((await call('desktop_element', { action: 'click', name: 'Search...' })).isError).toBe(false)
+    const once = lists
+    expect((await call('desktop_element', { action: 'click', index: 2 })).isError).toBe(false)
+    // The click by a number whose name is not known never waits: both ask for the windows as often.
+    expect(lists - once).toBe(once)
+  }, 30_000)
+
+  it('fills the path into a file dialog and shows the question that follows, unanswered', async () => {
+    const { backend, actions } = fakeDesktop()
+    let path = '', asks = false
+    backend.windows = async () => [window(6, 'Untitled - Editor', false), window(9, 'Save As', !asks), ...asks ? [window(12, 'Question', true)] : []]
+    backend.readText = async handle => handle === 12 ? '[1] Text "Replace it?"\n[2] Button "Replace" @(5,5)'
+      : handle === 9 ? SAVE_DIALOG.replace('Edit @', `Edit${path === '' ? '' : ` = "${path}"`} @`) : ''
+    backend.findElements = async (_handle, query) => query.name === 'Save' ? '=[1] Button "Save" @(700,40)' : ''
+    backend.elementPoint = async () => ({ x: 700, y: 40 })
+    backend.elementAction = async (_handle, index, action, value) => {
+      actions.push(`${action} [${String(index)}]`)
+      if (action === 'set_value') path = value ?? ''
+      return 'done'
+    }
+    backend.pointer = async () => { actions.push('press'); setTimeout(() => { asks = true }, 800) }
+    await mount(backend)
+    const steps = [{ action: 'fill', title: 'Save As', fields: [{ field: 'File name', value: '/tmp/a.txt' }], submit: 'Save' }]
+    const result = await call('desktop_sequence', { steps })
+    expect(result.isError).toBe(false)
+    expect(result.text).toContain('- File name: \\"/tmp/a.txt\\"')
+    expect(result.text).toContain('Foreground now: handle 12')
+    expect(result.text).toContain('Replace it?')
+    expect(actions).toEqual(['set_value [3]', 'press'])
+  }, 30_000)
+
+  it('sets the path box of a file dialog by a name that only its label has', async () => {
+    const { backend, actions } = fakeDesktop({ find: '=[2] Text "Name" @(200,40)', act: 'Edit = "/tmp/a.txt" @(300,40)' })
+    backend.windows = async () => [window(9, 'Save As', true)]
+    backend.readText = async () => SAVE_DIALOG
+    await mount(backend)
+    expect((await call('desktop_element', { action: 'set_value', name: 'Name', value: '/tmp/a.txt' })).isError).toBe(false)
+    expect(actions).toContain('act 9 [3] set_value /tmp/a.txt')
+  })
+
+  it('does not read for the path box where that would number the controls anew', async () => {
+    const { backend, actions } = fakeDesktop({ find: '=[2] Text "Name" @(200,40)', act: 'Text "Name" @(200,40)' })
+    const reads: number[] = []
+    backend.windows = async () => [window(9, 'Save As', true)]
+    backend.readText = async (handle) => { reads.push(handle); return SAVE_DIALOG }
+    backend.elementLine = async () => 'Text "Name" @(200,40)'
+    await mount(backend)
+    await call('desktop_element', { action: 'set_value', name: 'Name', value: '/tmp/a.txt' })
+    expect(reads).toEqual([])
+    expect(actions).toContain('act 9 [2] set_value /tmp/a.txt')
+  })
+
+  it('says which windows are left once an action closed its window', async () => {
+    const { backend } = fakeDesktop({ find: '=[2] Button "Close" @(700,40)' })
+    let open = [window(6, 'Editor', true), window(7, 'Ledger', false, 7)]
+    const closeFront = (): void => { open = open.filter(one => !one.foreground).map(one => ({ ...one, foreground: true })) }
+    backend.windows = async () => open
+    backend.readText = async () => '[2] Button "Close" @(700,40)\n[3] Edit @(300,300)'
+    backend.pointer = async () => { closeFront() }
+    backend.keys = async () => { closeFront() }
+    await mount(backend)
+    const click = await call('desktop_element', { action: 'click', name: 'Close' })
+    expect(click.text).toContain('\\"Editor\\" closed. Still open: handle 7 editor \\"Ledger\\".')
+    const keys = await call('desktop_keys', { keys: 'alt+f4', then_read: true })
+    expect(keys.text).toContain('\\"Ledger\\" closed. No visible windows are left.')
+    expect(keys.text).not.toContain('no window has focus')
+    // Nothing is open: a plain answer without a target, an error for a window that was named.
+    const read = await call('desktop_window', { action: 'read' })
+    expect(read).toMatchObject({ isError: false })
+    expect(read.text).toContain('No visible windows are open.')
+    expect((await call('desktop_sequence', { steps: [{ action: 'read' }] })).text).toContain('1. No visible windows are open.')
+    expect((await call('desktop_window', { action: 'read', title: 'Ledger' })).isError).toBe(true)
+    backend.windows = async () => { throw new Error('no window list') }
+    expect(await call('desktop_window', { action: 'read' })).toMatchObject({ isError: true })
+  }, 30_000)
+
+  it('says it once at the end of a sequence that closed several', async () => {
+    const { backend } = fakeDesktop()
+    let open = [window(6, 'Editor', true), window(7, 'Ledger', false, 7), window(8, 'Mail', false, 8)]
+    backend.windows = async () => open
+    backend.window = async (handle) => { open = open.filter(one => one.handle !== handle) }
+    await mount(backend)
+    const result = await call('desktop_sequence', { steps: [{ action: 'close', handle: 6 }, { action: 'close', handle: 7 }] })
+    expect(result.text.split('Still open')).toHaveLength(2)
+    expect(result.text).toContain('Foreground now: the desktop or shell. Still open: handle 8 editor \\"Mail\\".')
+    expect((await call('desktop_sequence', { steps: [{ action: 'sleep', ms: 50 }] })).text).not.toContain('Still open')
+  }, 30_000)
+})
+
+describe('what changed behind a dialog', () => {
+  const text = (value: string, extra = ''): string => `[1] Text "a.txt - Editor" @(5,5)\n[2] Button "Save" @(9,9)\n[3] Edit = "${value}" @(300,300)${extra}`
+
+  it('shows the first place where a text differs, with a little around it', () => {
+    const line = 'The colour of the harbour is a good colour. '
+    const told = changedBehind(text(line.repeat(20)), text(line.repeat(20).replaceAll('colour', 'color'), ' (focused)'), ['a.txt - Editor'])
+    expect(told).toContain('Edit: "The colour of the harbour')
+    expect(told).toContain('is now "The color of the harbour')
+    expect(told.length).toBeLessThan(320)
+  })
+
+  it('finds a change at the end of a text that is shown cut, and says when it is in the part left out', () => {
+    const cut = (end: string): string => `${'a'.repeat(1000)} ... ${end}`
+    const told = changedBehind(text(cut(`${'b'.repeat(993)}old end`)), text(cut(`${'b'.repeat(993)}new end`)), [])
+    expect(told).toContain('bold end" is now "')
+    expect(told).toContain('bnew end"')
+    const same = text(cut('b'.repeat(1000)))
+    expect(changedBehind(same, same, [])).toBe('What changed there is outside the part that a read shows.')
+  })
+
+  it('names changed controls when no text differs, not what only moved or lost the focus', () => {
+    const before = '[1] CheckBox "Done" @(5,5) (unchecked)\n[2] Edit "Name" @(5,30) (focused)\n[3] Text "One" @(5,60)'
+    const after = '[1] CheckBox "Done" @(5,5) (checked)\n[2] Edit "Name" @(5,90)'
+    expect(changedBehind(before, after, []))
+      .toBe('Changed there: [1] CheckBox "Done" @(5,5) (checked)\nNo longer there: [3] Text "One" @(5,60)')
+    expect(changedBehind(before, `[1] Button "New" @(1,1)\n${before.replace('[1]', '[4]')}`, [])).toContain('may have new numbers')
+  })
+
+  it('hides a key and keeps to its limit', () => {
+    const key = `xk-${'Zq7Lm2Rt9Wb4'.repeat(3)}`
+    const told = changedBehind(text('note'), text(`note ${key}`), [])
+    expect(told).toContain('[key hidden]')
+    expect(told).not.toContain('Zq7Lm2')
+    const rows = Array.from({ length: 60 }, (_, at) => `[${String(at + 1)}] Text "Row number ${String(at)}" @(5,5)`).join('\n')
+    expect(changedBehind('', rows, []).length).toBeLessThanOrEqual(601)
+  })
+
+  it('is read once and told with the new title, without bringing the window forward', async () => {
+    const { backend, actions } = fakeDesktop({ find: '=[4] Button "Replace All" @(300,300)' })
+    let title = 'a.txt - Editor', content = 'the colour', dialog = false
+    const reads: number[] = []
+    const frame = { x: 0, y: 0, width: 800, height: 600, minimized: false, pid: 5, process: 'editor' }
+    backend.windows = async () => [
+      { ...frame, handle: 6, title, foreground: !dialog }, ...dialog ? [{ ...frame, handle: 5, title: 'Replace', foreground: true }] : [],
+    ]
+    backend.readText = async (handle) => {
+      reads.push(handle)
+      return handle === 6 ? text(content) : '[3] Text "0 matches" @(200,300)\n[4] Button "Replace All" @(300,300)'
+    }
+    backend.open = async () => { title = 'a.txt - Editor ' }
+    await mount(backend)
+    await call('desktop_open', { target: 'C:/a.txt' })
+    dialog = true
+    reads.length = 0
+    await call('desktop_element', { action: 'click', name: 'Replace All', then_read: true })
+    expect(reads).not.toContain(6)
+    backend.pointer = async () => { [title, content] = ['*a.txt - Editor', 'the color'] }
+    const done = await call('desktop_element', { action: 'click', name: 'Replace All', then_read: true })
+    expect(done.text).toContain('Changed there: Edit: \\"the colour\\" is now \\"the color\\"')
+    expect(reads.filter(handle => handle === 6)).toHaveLength(1)
+    expect(actions.filter(action => action.startsWith('focus 6') || action.startsWith('ocr'))).toEqual([])
+  }, 30_000)
+})
+
+describe('pictures of a window without controls', () => {
+  const captures = (actions: readonly string[]): number => actions.filter(action => action.startsWith('capture')).length
+
+  it('come with the first read of it, and then after each action', async () => {
+    const { backend, actions } = fakeDesktop()
+    await mount(backend)
+    await backend.window(20, 'focus')
+    const read = await call('desktop_window', { action: 'read', handle: 20 })
+    expect(read.text).toContain('text recognized on screen')
+    expect(read.text).toContain('To act on a point in this image')
+    await call('desktop_window', { action: 'read', handle: 20 })
+    await call('desktop_window', { action: 'list' })
+    expect(captures(actions)).toBe(1)
+    // A look at a part of the window goes on following it.
+    await call('desktop_screenshot', { x: 1000, y: 0, width: 100, height: 100 })
+    await call('desktop_pointer', { x: 1100, y: 100 })
+    expect(captures(actions)).toBe(3)
+    await call('desktop_screenshot', { x: 0, y: 0, width: 100, height: 100 })
+    await call('desktop_pointer', { x: 1100, y: 100 })
+    expect(captures(actions)).toBe(4)
+  }, 30_000)
+
+  it('come with a read at the end of a sequence, and a failing one does not fail the read', async () => {
+    const { backend, actions } = fakeDesktop()
+    await mount(backend)
+    backend.capture = async () => { throw new Error('no capture') }
+    const failed = await call('desktop_window', { action: 'read', handle: 20 })
+    expect(failed.isError).toBe(false)
+    expect(failed.text).toContain('Start game')
+    backend.capture = async (path) => {
+      actions.push('capture')
+      await writeFile(path, PIXEL)
+      return { width: 1, height: 1, scale: 1 }
+    }
+    const middle = await call('desktop_sequence', { steps: [{ action: 'read', handle: 20 }, { action: 'sleep', ms: 50 }] })
+    expect(middle.text).not.toContain('To act on a point in this image')
+    const last = await call('desktop_sequence', { steps: [{ action: 'read', handle: 20 }] })
+    expect(last.text).toContain('To act on a point in this image')
+    expect(captures(actions)).toBe(1)
+  }, 30_000)
 })

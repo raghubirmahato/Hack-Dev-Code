@@ -13,6 +13,7 @@ import type { DisplayBackend, ElementPatternAction, OcrLine, WindowInfo } from '
 import {
   editDistance,
   formatMatchNote,
+  oneLine,
   parseControlLines,
   rankControlMatches,
   selectControlMatch,
@@ -318,5 +319,24 @@ describe('desktop_element scored matching integration', () => {
     expect(res.isError).toBe(false)
     expect(actions).toEqual(['pointer 350,210 left x1'])
     expect(res.text).toContain('recognized on screen was clicked')
+  })
+})
+
+describe('line breaks as a read shows them', () => {
+  it('compares as a blank, with a number and at the end as well', () => {
+    expect(oneLine('first version \u21B5 test only \u21B5')).toBe('first version test only')
+    expect(oneLine('a \u21B5 \u21B5 b \u21B5x12 c\r\n\n d')).toBe('a b c d')
+    expect(oneLine('x3 \u21B5 x3')).toBe('x3 x3')
+  })
+
+  it('leaves the label of an Enter key alone', () => {
+    const keys = parseControlLines(['[1] Button "\u21B5" @(5,5)', '[2] Button "a" @(9,9)'])
+    expect(rankControlMatches(keys, '\u21B5').map(match => match.candidate.index)).toEqual([1])
+    expect(rankControlMatches(keys, 'a').map(match => match.candidate.index)).toEqual([2])
+  })
+
+  it('finds a control by a value that goes over two lines', () => {
+    const [box] = parseControlLines(['[1] Edit = "first version \u21B5 test only" @(5,5)'])
+    expect(rankControlMatches(box === undefined ? [] : [box], 'version test')).toHaveLength(1)
   })
 })

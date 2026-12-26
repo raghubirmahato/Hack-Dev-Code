@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dateOrder, findField, formFields, isChosen, isoDate, isOn, shows, tellsDateOrder, wantsOn } from '../src/fill.ts'
+import { dateOrder, findField, formFields, isChosen, isoDate, isOn, pathBox, shows, tellsDateOrder, wantsOn } from '../src/fill.ts'
 
 /** The dialog of a WinForms program, as UI Automation gives it. */
 const WINDOWS_DIALOG = `[1] Window "Add entry" @(762,526)
@@ -107,4 +107,52 @@ it('knows when a date does not tell whether the day comes first', () => {
   expect(tellsDateOrder('05/04/2026')).toBe(false)
   expect(tellsDateOrder('28/04/2026')).toBe(true)
   expect(tellsDateOrder('2026-04-05')).toBe(true)
+})
+
+describe('the path box of a file dialog', () => {
+  /** The Save dialog of Mousepad, as AT-SPI gives it. */
+  const GTK_SAVE = `[1] Button @(1456,49)
+[2] Button "Save" @(1516,49) (disabled)
+[3] Text "Name" @(742,49)
+[4] Edit @(986,49) (focused)
+[5] Button "Cancel" @(403,49)
+[6] FileChooser "File Chooser Widget" @(960,474)
+[9] Text "Home" @(460,88)`
+  const WINDOWS_SAVE = `[1] Window "Save As" @(500,400)
+[2] ComboBox "File name:" @(500,600) (collapsed)
+[3] Edit "File name:" = "Untitled" @(490,600) (focused)
+[4] ComboBox "Save as type:" = "Text files" @(500,630) (collapsed)
+[5] Button "Save" @(700,660)`
+  const find = (text: string, name: string): number | undefined => findField(formFields(text), name, '', pathBox(text))?.index
+
+  it('goes by every usual name for it', () => {
+    for (const name of ['File name', 'Name', 'Path', 'Location:']) {
+      expect(find(GTK_SAVE, name)).toBe(4)
+      expect(find(WINDOWS_SAVE, name)).toBe(3)
+    }
+    expect(find(GTK_SAVE, 'Title')).toBeUndefined()
+  })
+
+  it('is no other box in no other window', () => {
+    expect(find(GTK_FORM, 'Path')).toBeUndefined()
+    expect(find(WINDOWS_DIALOG, 'File name')).toBeUndefined()
+    // Two boxes could be meant.
+    expect(pathBox(`${GTK_SAVE}\n[10] Text "Location" @(742,90)\n[11] Edit @(986,90)`)).toBeUndefined()
+  })
+})
+
+describe('texts of several lines', () => {
+  const field = (value: string): Parameters<typeof shows>[0] => ({ index: 1, role: 'Edit', kind: 'text', name: 'Notes', value, rawLine: '' })
+
+  it('shows what was wanted when a sign stands for each line break', () => {
+    expect(shows(field('first version \u21B5 test only \u21B5'), 'first version\ntest only\n')).toBe(true)
+    expect(shows(field('a \u21B5x4 b'), 'a\n\n\n\nb')).toBe(true)
+    expect(shows(field('a \u21B5 b'), 'a\nc')).toBe(false)
+  })
+
+  it('takes a cut through the number of a run for no difference', () => {
+    const start = 'start '.repeat(170), end = ' end'.repeat(260)
+    const whole = `${start}${'\n'.repeat(12)}middle${'\n'.repeat(12)}${end.trimStart()}`
+    expect(shows(field(`${start}\u21B5x1 ... 2${end}`), whole)).toBe(true)
+  })
 })

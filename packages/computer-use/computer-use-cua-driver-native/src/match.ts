@@ -72,9 +72,22 @@ export function stripAccelerators(text: string): string {
   return text.replace(/&&/gu, '\u0000').replace(/&(?=[^\s&])/gu, '').replace(/\u0000/gu, '&')
 }
 
+/** What a window read shows in a text for a line break; a run of three or more is one of it with `x` and their number. */
+export const LINE_BREAK = '\u21B5'
+
+/**
+ * Text with every run of white space, and of the {@link LINE_BREAK} signs that a read puts for line breaks, as one
+ * space, so that a text as shown compares equal to the text itself.
+ * @param text - a text, or what a read shows of one.
+ * @returns the text on one line; nothing but the sign, as an Enter key is labelled, stays as it is.
+ */
+export function oneLine(text: string): string {
+  return text.replace(/(?:\s|\u21B5(?:x\d*)?)+/gu, ' ').trim() || text.trim()
+}
+
 /** Normalize accelerator ampersands, whitespace runs, and case while preserving punctuation. */
 function cleanLabel(text: string): string {
-  return stripAccelerators(text).replace(/\s+/gu, ' ').trim().toLowerCase()
+  return oneLine(stripAccelerators(text)).toLowerCase()
 }
 
 /** Normalize text for punctuation-insensitive matching (`Save As…` -> `save as`, `Sign-in` -> `sign in`). */

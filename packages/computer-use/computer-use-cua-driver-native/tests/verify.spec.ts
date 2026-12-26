@@ -104,6 +104,8 @@ describe('expectation validation', () => {
     setTimeout(() => { value = 'a b c' }, 60)
     await expect(waitForChange(async () => value, 'a b', 2000, undefined, 10)).resolves.toMatch(/^The window changed after \d+ ms\.$/u)
     await expect(waitForChange(async () => 'same', 'same', 30, undefined, 10)).rejects.toThrow('did not change within 30 ms')
+    // Else an enter that took would be pressed again.
+    await expect(waitForChange(async () => 'Edit = "a \u21B5"', 'Edit = "a"', 30, undefined, 10)).resolves.toContain('changed')
   })
 })
 

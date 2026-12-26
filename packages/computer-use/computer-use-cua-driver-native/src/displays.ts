@@ -17,13 +17,17 @@ import { createMcpToolDefinition } from '@hackdevcode/dsh-mcp-client'
 import { defineTool } from '@hackdevcode/dsh-tools'
 import { holdsKey, replaceUnknownKeys, SECRET_PATTERNS } from '@hackdevcode/dsh-llm'
 import type { ToolDefinition, ToolExecution } from '@hackdevcode/dsh-tools'
-import { dateOrder, findField, formFields, isChosen, isoDate, isOn, shows, tellsDateOrder, wantsOn, type FormField } from './fill.ts'
+import {
+  dateOrder, findField, formFields, isChosen, isoDate, isOn, namesPath, pathBox, shows, tellsDateOrder, wantsOn, type FormField,
+} from './fill.ts'
 import { parseKeys } from './keys.ts'
 import type { Chord } from './keys.ts'
-import { holdsWhole, formatMatchNote, parseControlLines, rankControlMatches, selectControlMatch } from './match.ts'
+import {
+  holdsWhole, formatMatchNote, LINE_BREAK, oneLine, parseControlLines, rankControlMatches, selectControlMatch, stripAccelerators,
+} from './match.ts'
 import { desktopApps, matchApps } from './desktop-apps.ts'
 import { menuArea, nameItems, unnamedItems, type NamedItem } from './menu-names.ts'
-import type { ScoredControlMatch } from './match.ts'
+import type { ControlCandidate, ScoredControlMatch } from './match.ts'
 import { elementRoutePlan, reResolveFromRead } from './heal.ts'
 import type { ElementRoute } from './heal.ts'
 import { assertSafeOpenTarget } from './open-target.ts'
@@ -719,6 +723,22 @@ public static class Uia {
   /** So much of a document is fetched to show its start and its end; a book open in Word can be far longer. */
   const int TextLimit = 200000;
   static string Clean(string text) { return (text ?? "").Replace("\r", " ").Replace("\n", " ").Trim(); }
+  /** The text of a document or a box of several lines, with a sign for each line break, or one with their number for a run of them. */
+  static string Lined(string text) {
+    string[] lines = (text ?? "").Replace("\r\n", "\n").Replace("\r", "\n").Split('\n');
+    StringBuilder shown = new StringBuilder();
+    int breaks = 0;
+    for (int at = 0; at < lines.Length; at++) {
+      if (at > 0) breaks++;
+      string line = lines[at].TrimEnd();
+      if (line.Length == 0 && at + 1 < lines.Length) continue;
+      if (breaks > 2) shown.Append(" \u21B5x").Append(breaks);
+      else for (int one = 0; one < breaks; one++) shown.Append(" \u21B5");
+      breaks = 0;
+      if (line.Length > 0) shown.Append(' ').Append(line);
+    }
+    return shown.ToString().Trim();
+  }
   static string Quote(string text) { return Quote(text, 200); }
   /** A value in quotes; a long one keeps its start and its end, where new typing usually lands. */
   static string Quote(string text, int limit) {
@@ -926,7 +946,7 @@ public static class Uia {
   }
   /** One line for an element: type, name, value, centre point and states. */
   static string Describe(AutomationElement e, out bool useful) {
-    string name = "", type = "", value = "", automationId = "";
+    string name = "", type = "", text = "", value = "", automationId = "";
     useful = false;
     try {
       AutomationElement.AutomationElementInformation info = Info(e);
@@ -934,17 +954,21 @@ public static class Uia {
       type = info.ControlType.ProgrammaticName.Replace("ControlType.", "");
       automationId = info.AutomationId ?? "";
       object pattern;
-      if (Has(e, ValuePattern.Pattern, out pattern)) value = Clean(IsWhole(e) ? ((ValuePattern)pattern).Cached.Value : ((ValuePattern)pattern).Current.Value);
+      if (Has(e, ValuePattern.Pattern, out pattern)) text = IsWhole(e) ? ((ValuePattern)pattern).Cached.Value : ((ValuePattern)pattern).Current.Value;
+      value = Clean(text);
       // Rich editors such as Windows 11 Notepad expose their text only through TextPattern; without it a read cannot
       // show what was typed, and the title (which lags behind typing) becomes the only, misleading, evidence.
-      if (value.Length == 0 && (type == "Document" || type == "Edit") && e.TryGetCurrentPattern(TextPattern.Pattern, out pattern))
-        value = Clean(DocumentText((TextPattern)pattern));
+      if (value.Length == 0 && (type == "Document" || type == "Edit") && e.TryGetCurrentPattern(TextPattern.Pattern, out pattern)) {
+        text = DocumentText((TextPattern)pattern);
+        value = Clean(text);
+      }
     } catch { return ""; }
     useful = name.Length > 0 || value.Length > 0 || Controls.Contains(type);
     StringBuilder line = new StringBuilder(type);
     if (name.Length > 0) line.Append(' ').Append(Quote(name));
     else if (automationId.Length > 0 && Controls.Contains(type)) line.Append(" id=").Append(automationId.Length > 60 ? automationId.Substring(0, 60) : automationId);
-    if (value.Length > 0 && value != name) line.Append(" = ").Append(Quote(value, type == "Edit" || type == "Document" ? 2000 : 200));
+    bool several = type == "Edit" || type == "Document";
+    if (value.Length > 0 && value != name) line.Append(" = ").Append(Quote(several ? Lined(text) : value, several ? 2000 : 200));
     int x, y;
     if (Centre(e, out x, out y)) line.Append(" @(").Append(x).Append(',').Append(y).Append(')');
     line.Append(States(e));
@@ -3385,7 +3409,7 @@ export async function waitForWindow(
 export async function waitForText(
   read: () => Promise<string>, text: string | undefined, gone: boolean, timeoutMs: number, signal?: AbortSignal, intervalMs = 400,
 ): Promise<string> {
-  const squash = (value: string): string => value.replace(/\s+/gu, ' ').trim().toLowerCase()
+  const squash = (value: string): string => oneLine(value).toLowerCase()
   const needle = squash(text ?? '')
   if (needle.length === 0) throw new CuaDriverError('wait for text needs text', 'CUA_DRIVER_INVALID_ARGUMENT')
   if (!Number.isFinite(timeoutMs) || timeoutMs < 500 || timeoutMs > 60_000) {
@@ -3447,7 +3471,7 @@ export function formatOcr(lines: readonly OcrLine[]): string {
  * @returns the line, or undefined.
  */
 export function findOcrLine(lines: readonly OcrLine[], label: string): OcrLine | undefined {
-  const squash = (value: string): string => value.replace(/\s+/gu, ' ').trim().toLowerCase()
+  const squash = (value: string): string => oneLine(value).toLowerCase()
   const needle = squash(label)
   if (needle.length === 0) return undefined
   // A word that is the whole label, such as "Edit" in a menu bar read as one line, is found by its own box.
@@ -3509,11 +3533,12 @@ async function isTextOnlyRoute(ctx: Context, execution: ToolExecution): Promise<
  * @param settleMs - time for the window manager to apply the action.
  * @param closeMs - how long a close is followed.
  * @param asked - the windows before the action and a way to read one, so that a question the close brings up is part of the answer.
+ * @param tellOpen - after a close, also say which windows are left.
  * @returns one line for the model.
  */
 export async function windowOutcome(
   backend: Pick<DisplayBackend, 'windows'>, window: WindowInfo, action: WindowAction, signal?: AbortSignal, settleMs = 300, closeMs = 3000,
-  asked?: { readonly before: readonly WindowInfo[]; readonly read: (prompt: WindowInfo) => Promise<string> },
+  asked?: { readonly before: readonly WindowInfo[]; readonly read: (prompt: WindowInfo) => Promise<string> }, tellOpen = true,
 ): Promise<string> {
   const deadline = Date.now() + (action === 'close' ? closeMs : settleMs)
   for (;;) {
@@ -3521,7 +3546,9 @@ export async function windowOutcome(
     signal?.throwIfAborted()
     const windows = await backend.windows()
     const now = windows.find(candidate => candidate.handle === window.handle)
-    if (action === 'close' && now === undefined) return `Closed "${window.title}" (handle ${String(window.handle)}); it is no longer open.`
+    if (action === 'close' && now === undefined) {
+      return `Closed "${window.title}" (handle ${String(window.handle)}); it is no longer open.${tellOpen ? ` ${leftOpen(windows)}` : ''}`
+    }
     const question = action !== 'close' || asked === undefined
       ? undefined
       : windows.find(candidate => candidate.pid === window.pid && !asked.before.some(known => known.handle === candidate.handle))
@@ -3536,6 +3563,28 @@ export async function windowOutcome(
         + (others.length > 0 ? ` Other windows of the same app, possibly a save prompt: ${others.map(describeWindow).join('; ')}` : ' It may be waiting for an answer inside the window.')
     }
   }
+}
+
+/** How many windows {@link leftOpen} names, and how much of each title. */
+const LEFT_OPEN = 6
+const LEFT_OPEN_TITLE = 60
+
+/**
+ * Which windows are open, once one was closed.
+ * @param windows - the windows that are left.
+ * @returns a sentence naming the first few.
+ */
+export function leftOpen(windows: readonly WindowInfo[]): string {
+  if (windows.length === 0) return 'No visible windows are left.'
+  const named = windows.slice(0, LEFT_OPEN).map((window) => {
+    const app = window.app ?? window.process
+    // A key is hidden before the cut, which could leave a piece of it that nothing recognizes any more.
+    const whole = hideKeys('', window.title, '')
+    const title = whole.length > LEFT_OPEN_TITLE ? `${snip(whole, 0, LEFT_OPEN_TITLE)}\u2026` : whole
+    return `handle ${String(window.handle)}${app === '' ? '' : ` ${app}`} "${title}"`
+  })
+  const more = windows.length - named.length
+  return `Still open: ${named.join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}.`
 }
 
 /** Text longer than this is pasted through the clipboard unless the caller asks for typing. */
@@ -3593,7 +3642,7 @@ export const DISPLAY_GUIDANCE = `Whole-desktop tools use the real mouse and keyb
 - Work like a person who reads the screen: desktop_window read numbers every control as [n] with its centre point @(x,y) and state. desktop_element acts on a control by that number or by its visible name ("Save", "OK", "File name"): click, invoke, toggle, expand, select or set_value, without guessing coordinates. When a window exposes no controls (games, remote desktops, canvases, images), desktop_ocr reads the text on screen with the centre point of each line, and desktop_element click by name falls back to it.
 - Start apps by name with desktop_open app ("Calculator", "Word", "Visual Studio Code"); it reports the window that appeared. Wait for a result instead of sleeping: desktop_window wait with text waits until the window shows that text (a page loaded, "Done", an error).
 - If you cannot see images, never guess coordinates: use read, desktop_element and desktop_ocr, which give exact points.
-- File dialogs: focus the dialog, press alt+n (or click the "File name" box), type the full path, then press its Save or Open button with desktop_element invoke (enter can be taken by the path completion list), and wait for the dialog to close.
+- File dialogs: open and answer one in a single desktop_sequence: element click "Save As...", then fill with title "Save As", fields [{"field":"File name","value":"<full path>"}] and submit "Save" ("Open" in a dialog that opens a file). The result shows what is in front then; when that is a question whether to replace a file, answer it as the person wants.
 - Controls appear a moment after a window opens or a page loads. desktop_element waits for the control it was asked for (1.5 seconds by default; pass timeout_ms for slow apps, 0 to fail at once), so act on a control by name right after opening its window instead of sleeping or re-reading first.
 - Act and check in one call: pass then_read: true to desktop_element, desktop_keys, desktop_type or a desktop_pointer click and the result includes what the window in front shows afterwards (the new dialog, the changed value, the error). Use it on every action whose outcome you need to know, instead of a separate read or screenshot.
 - When you know what success looks like, pass expect so the tool checks it: {"text":"Saved"} (text the window then shows), {"window_title":"Save As"} (a window that opens; add gone for one that closes) or {"changed":true}. The call waits for it (5 s by default) and fails with what is in front instead when it does not show, so a sequence stops before acting on the wrong window. Add retries (up to 3) to repeat a click, key press, scroll or drag that did not take; typing, launching, opening and toggling are never repeated. A failed or cancelled input action releases the modifier keys and mouse button it may have left pressed.
@@ -3797,13 +3846,34 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     }
     return chosen
   }
-  /** Bring the requested window to the front, then report where real input will go. */
-  const target = async (handle?: number, title?: string, signal?: AbortSignal): Promise<string> => {
-    if (handle !== undefined || title !== undefined) {
-      const window = selectWindow(await backend.windows(), handle, title)
-      return describeWindow(await bringForward(window, signal))
+  /** What the latest click, invoke or input of each task acted on, for telling what became of it. */
+  const acted = new RecentMap<string, Acted>(REMEMBERED_WINDOWS)
+  const noteActed = (owner: string, window: WindowInfo, windows: readonly WindowInfo[], opens: boolean, closes: boolean): void => {
+    acted.set(owner, {
+      handle: window.handle, title: window.title, open: new Set(windows.map(one => one.handle)),
+      known: seen.get(`${owner} ${String(window.handle)}`), opens, closes,
+    })
+  }
+  /** The same for a click at a point; not knowing its window must not keep the click from happening. */
+  const noteClicked = async (owner: string, x: number, y: number): Promise<void> => {
+    try {
+      const windows = await backend.windows()
+      const under = await backend.windowAt?.(Math.round(x), Math.round(y))
+      const window = windows.find(one => under === undefined ? one.foreground : one.handle === under)
+      if (window !== undefined) noteActed(owner, window, windows, false, false)
+    } catch (error) {
+      ctx.logger.debug('the window under (%s, %s) is not known: %s', x, y, error)
     }
-    const front = (await backend.windows()).find(window => window.foreground)
+  }
+  /** The window a task last read from the screen because it has no controls, until its next step. */
+  const drawnRead = new RecentMap<string, WindowInfo>(REMEMBERED_WINDOWS)
+  /** Bring the requested window to the front, then report where real input will go. */
+  const target = async (owner: string, handle?: number, title?: string, signal?: AbortSignal, keys = ''): Promise<string> => {
+    acted.delete(owner)
+    const windows = await backend.windows()
+    let front = windows.find(window => window.foreground)
+    if (handle !== undefined || title !== undefined) front = await bringForward(selectWindow(windows, handle, title), signal)
+    if (front !== undefined) noteActed(owner, front, windows, false, CLOSING_KEYS.test(keys))
     return front === undefined ? 'no window (the desktop or shell has focus)' : describeWindow(front)
   }
   /**
@@ -3852,16 +3922,102 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
    * Other windows of the same program whose title changed since the last look. A dialog often says nothing about what
    * it did to the document behind it, while that one's title shows that it has unsaved changes now.
    */
-  const retitled = async (front: WindowInfo, owner: string | undefined): Promise<string> => {
-    if (owner === undefined) return ''
-    const now = (await backend.windows()).filter(window => window.pid === front.pid)
+  const retitled = (
+    windows: readonly WindowInfo[], front: WindowInfo, owner: string,
+  ): { readonly window: WindowInfo; readonly old: string }[] => {
+    const now = windows.filter(window => window.pid === front.pid)
     const before = titles.get(owner)
     titles.set(owner, new Map([...before ?? [], ...now.map(window => [window.handle, window.title] as const)]))
     return now.flatMap((window) => {
       const old = before?.get(window.handle)
-      return window.handle === front.handle || old === undefined || old === window.title
-        ? [] : [`\nBehind it, the title "${old}" is now "${window.title}", so something changed in that window.`]
-    }).join('')
+      return window.handle === front.handle || old === undefined || old === window.title ? [] : [{ window, old }]
+    })
+  }
+  /** What a task is told of changes behind the window in front: the new titles, and what changed in the first window it knows. */
+  const behindNote = async (windows: readonly WindowInfo[], front: WindowInfo, owner: string, signal: AbortSignal): Promise<string> => {
+    const changes = retitled(windows, front, owner)
+    const told = changes.map(({ window, old }) => `\nBehind it, the title "${old}" is now "${window.title}", so something changed in that window.`).join('')
+    const known = changes.find(({ window }) => seen.has(`${owner} ${String(window.handle)}`))
+    return known === undefined ? told : `${told}${await lookBehind(known.window, known.old, owner, signal)}`
+  }
+  /** What changed in a window that stays behind another, from its controls alone: text recognition could bring it forward. */
+  const lookBehind = async (window: WindowInfo, old: string, owner: string, signal: AbortSignal): Promise<string> => {
+    const key = `${owner} ${String(window.handle)}`
+    const before = seen.get(key) ?? ''
+    if (before.includes(SCREEN_TEXT_NOTE)) return ''
+    let after: string | undefined
+    try {
+      after = (await within(BEHIND_READ_MS, backend.readText(window.handle), signal))?.trimEnd()
+    } catch (error) {
+      signal.throwIfAborted()
+      ctx.logger.debug('the window behind could not be read: %s', error)
+      return ''
+    }
+    // The read goes on and may number the controls anew.
+    if (after === undefined) return ` It takes long to read; ${RENUMBERED}`
+    if (after === '') return ''
+    seen.set(key, `${window.title}\n${after}`)
+    showsKeys.set(window.handle, holdsKey(`${window.title}\n${after}`))
+    return `\n${changedBehind(before.slice(before.indexOf('\n') + 1), after, [old, window.title])}`
+  }
+  /** Says that the window an action worked in is gone, and which are left; nothing while it is open. */
+  const closedNote = (windows: readonly WindowInfo[], on: Acted | undefined): string =>
+    on === undefined || windows.some(window => window.handle === on.handle) ? '' : `\n"${on.title}" closed. ${leftOpen(windows)}`
+  /** Whether a window came up since the action. */
+  const isNew = (window: WindowInfo, on: Acted): boolean => window.handle !== on.handle && !on.open.has(window.handle)
+  /**
+   * Wait for the window that an action may open. A window that is new ends the wait; one that was open before only
+   * shortens it, since a question may still follow the dialog that just closed.
+   * @param on - what the action worked on.
+   * @param submits - the action answered a dialog, which may ask back.
+   * @returns the windows then.
+   */
+  const settled = async (on: Acted, signal: AbortSignal, submits = false): Promise<WindowInfo[]> => {
+    const usual = OBSERVE_CHANGE_MS / 2
+    const limit = on.opens ? DIALOG_WAIT_MS : submits ? OBSERVE_CHANGE_MS : usual
+    const started = Date.now()
+    let first: ReadonlySet<string> | undefined
+    for (;;) {
+      const windows = await backend.windows()
+      const front = windows.find(window => window.foreground)
+      if (front !== undefined && isNew(front, on)) break
+      const left = (front !== undefined && front.handle !== on.handle ? usual : limit) - (Date.now() - started)
+      if (left <= 0) return windows
+      // GTK 4 draws dialogs inside their window. Where a read numbers the controls anew it would spoil the numbers the
+      // task knows, so there the window is not read.
+      if (on.opens && front?.handle === on.handle && backend.elementLine === undefined) {
+        const text = await within(left, backend.readText(on.handle).catch(() => ''), signal) ?? ''
+        const controls = answering(text)
+        // A quick one is there at the first look already.
+        const { known } = on
+        const drew = first === undefined
+          ? known !== undefined && [...controls].some(control => /^(?:Dialog|Alert)\0/u.test(control) && !answering(known).has(control))
+          : [...controls].some(control => first?.has(control) !== true)
+        if (drew) break
+        if (text !== '') first ??= controls
+      }
+      await pause(Math.min(DIALOG_POLL_MS, Math.max(1, left)), signal)
+    }
+    // What just came up needs a moment until its controls can be read.
+    await pause(OBSERVE_SETTLE_MS, signal)
+    return backend.windows()
+  }
+  /**
+   * What became of an action that opens or closes a window by its name, for a call that did not ask to read: the dialog
+   * it opened, or that its window is gone. A list that cannot be read does not fail the action that already happened.
+   */
+  const aftermath = async (owner: string, signal: AbortSignal): Promise<string> => {
+    const on = acted.get(owner)
+    if (on === undefined || (!on.opens && !on.closes)) return ''
+    try {
+      const windows = await settled(on, signal)
+      const front = windows.find(window => window.foreground)
+      const opened = front === undefined || !isNew(front, on) ? '' : `\nIt opened ${describeWindow(front)}${await contents(front, signal, owner)}`
+      return `${closedNote(windows, on)}${opened}`
+    } catch (error) {
+      signal.throwIfAborted()
+      return `\nThe windows could not be listed afterwards: ${error instanceof Error ? error.message : String(error)}`
+    }
   }
   /** The numbered controls and text of a window, cut to a size that fits a result. */
   const showWindow = async (window: WindowInfo, signal: AbortSignal, owner: string | undefined): Promise<string> => {
@@ -3879,6 +4035,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
    */
   const observe = async (wanted: boolean | undefined, signal: AbortSignal, owner: string | undefined, opens = false): Promise<string> => {
     if (wanted !== true) return ''
+    const on = owner === undefined ? undefined : acted.get(owner)
     const first = opens ? await chosenWindow().then(window => window.handle, () => undefined) : undefined
     const deadline = Date.now() + OBSERVE_CHANGE_MS
     await pause(OBSERVE_SETTLE_MS, signal)
@@ -3898,7 +4055,8 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
           await pause(OBSERVE_SETTLE_MS, signal)
           continue
         }
-        const behind = await retitled(window, owner)
+        const windows = await backend.windows()
+        const behind = `${owner === undefined ? '' : await behindNote(windows, window, owner, signal)}${closedNote(windows, on)}`
         if (same) return `\nNow in front: ${describeWindow(window)}\n(Nothing in it has changed since the last look.)${behind}`
         const news = before === undefined || after === undefined
           ? undefined
@@ -3907,8 +4065,20 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       }
     } catch (error) {
       signal.throwIfAborted()
-      return `\nThe window in front could not be read: ${error instanceof Error ? error.message : String(error)}`
+      const windows = await backend.windows().catch(() => undefined)
+      const closed = windows === undefined ? '' : closedNote(windows, on)
+      if (windows?.length === 0) return closed === '' ? `\n${NONE_OPEN}` : closed
+      // That no window has the focus says nothing beside that one closed.
+      if (closed !== '' && windows?.some(window => window.foreground) === false) return closed
+      return `\nThe window in front could not be read: ${error instanceof Error ? error.message : String(error)}${closed}`
     }
+  }
+  /** {@link observe} after an action on a control; one that opens a dialog gets the time a dialog takes. */
+  const look = async (owner: string, signal: AbortSignal): Promise<string> => {
+    const on = acted.get(owner)
+    // What fails here fails again in the look, which tells it.
+    if (on?.opens === true) await settled(on, signal).catch(() => { signal.throwIfAborted() })
+    return observe(true, signal, owner)
   }
   /** Buttons and chords left pressed by press down or hold down; released when these tools are unloaded. */
   const heldButtons = new Set<PointerButton>()
@@ -4246,8 +4416,8 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     return { x: args.x, y: args.y }
   }
   /** The window chosen by handle or title, or the foreground window when neither is given. */
-  const chosenWindow = async (handle?: number, title?: string): Promise<WindowInfo> => {
-    const windows = await backend.windows()
+  const chosenWindow = async (handle?: number, title?: string): Promise<WindowInfo> => chooseFrom(await backend.windows(), handle, title)
+  const chooseFrom = (windows: readonly WindowInfo[], handle?: number, title?: string): WindowInfo => {
     if (handle !== undefined || title !== undefined) return selectWindow(windows, handle, title)
     const front = windows.find(window => window.foreground)
     if (front === undefined) throw new CuaDriverError('no window has focus; pass window or title', 'CUA_DRIVER_NOT_FOUND')
@@ -4467,7 +4637,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
   /** What a window that just opened shows, for the result of opening it; nothing when it cannot be read. */
   const contents = async (window: WindowInfo, signal: AbortSignal, owner: string): Promise<string> => {
     try {
-      await retitled(window, owner)
+      retitled(await backend.windows(), window, owner)
       const shown = (await showWindow(window, signal, owner)).replace(LONG_VALUE, (_all, start: string, rest: string) => `${start}… (${String(rest.length)} more characters; read the window for them)"`)
       return `\nIt shows:${shown.slice(shown.indexOf('\n'))}`
     } catch (error) {
@@ -4644,6 +4814,8 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       const displays = await backend.list()
       let area: CaptureArea | undefined
       let captured: WindowInfo | undefined
+      /** The capture shows a part of the app that the task follows by pictures. */
+      let followed = false
       let label: string
       if (args.x !== undefined || args.y !== undefined || args.width !== undefined || args.height !== undefined) {
         if (args.x === undefined || args.y === undefined || args.width === undefined || args.height === undefined) {
@@ -4680,6 +4852,11 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
           && window.x >= front.x && window.y >= front.y
           && window.x + window.width <= front.x + front.width && window.y + window.height <= front.y + front.height
         for (const window of windows) if (!window.minimized && inside(window) && !covered(window)) keepKeysOut(window)
+        const watching = watchedBy.get(ownerOf(execution))
+        const part = args.x === undefined ? undefined : area
+        followed = part !== undefined && windows.some(window => window.pid === watching && !window.minimized
+          && part.x >= window.x && part.y >= window.y
+          && part.x + part.width <= window.x + window.width && part.y + part.height <= window.y + window.height)
       }
       const textOnly = captured !== undefined && (args.ocr === undefined || args.controls === undefined)
         ? await isTextOnlyRoute(ctx, execution)
@@ -4715,7 +4892,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       lastCapture = { originX, originY, scale: size.scale, width: size.width, height: size.height }
       const viewer = ownerOf(execution)
       if (captured !== undefined && !await isTextOnlyRoute(ctx, execution)) watchedBy.set(viewer, captured.pid)
-      else watchedBy.delete(viewer)
+      else if (!followed) watchedBy.delete(viewer)
       let text = `${label}, image ${String(size.width)}x${String(size.height)}. To act on a point in this image: ${mapping}, `
         + 'or pass the image point as image_x and image_y to desktop_pointer, or image: true to desktop_drag, desktop_scroll and sequence steps, '
         + 'and it is converted for you.'
@@ -4752,8 +4929,9 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
    * An action tool whose result also shows the window, for a task that follows it by pictures. Somebody who watches a
    * window sees what a click did without asking; a task that last looked at a window through a screenshot gets the new
    * picture of it, or of the dialog its app opened, with the action's result.
+   * @param onlyAsked - add a picture only when the call asked for one, for a tool that mostly looks.
    */
-  const watched = (definition: ToolDefinition): ToolDefinition => {
+  const watched = (definition: ToolDefinition, onlyAsked = false): ToolDefinition => {
     const pictures = new WeakMap<object, NonNullable<ReturnType<NonNullable<ToolDefinition['projectContent']>>>>()
     return {
       ...definition,
@@ -4763,7 +4941,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         const value = await definition.execute(args, execution)
         const asked = askedPicture.get(owner)
         const watching = watchedBy.get(owner)
-        if (asked === undefined && (watching === undefined || !changesTheScreen(args))) return value
+        if (asked === undefined && (onlyAsked || watching === undefined || !changesTheScreen(args))) return value
         try {
           await pause(SCREEN_SETTLE_MS, execution.signal)
           const front = (await backend.windows()).find(window => window.foreground)
@@ -4787,6 +4965,16 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         return shown === undefined || result.isError ? undefined : [...result.content, ...shown]
       },
     }
+  }
+
+  /**
+   * Ask for the picture of a window that was read from the screen, since such a read is followed by a look at it: once,
+   * after which the task follows its app by pictures.
+   */
+  const showDrawn = async (window: WindowInfo, execution: ToolExecution): Promise<void> => {
+    const owner = ownerOf(execution)
+    if (watchedBy.get(owner) === window.pid || showsKeys.get(window.handle) === true || askedPicture.has(owner)) return
+    if (!await isTextOnlyRoute(ctx, execution)) askedPicture.set(owner, window.handle)
   }
 
   register(watched(defineTool({
@@ -4849,8 +5037,10 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         how = `${modPrefix}${pressed} click x${String(count)} at`
       }
       const owner = ownerOf(execution)
+      acted.delete(owner)
       const done = await verified(expectation, pressed === 'none' ? [] : [pressed], execution.signal, async () => {
         await admit(owner, { x, y })
+        if (args.then_read === true) await noteClicked(owner, x, y)
         await backend.pointer(x, y, pressed, count, held, execution.signal)
         return `${how} (${String(x)}, ${String(y)}) on display ${describe(on)}`
       })
@@ -4982,7 +5172,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
           throw new CuaDriverError('hold takes one chord, such as shift or ctrl+alt', 'CUA_DRIVER_INVALID_ARGUMENT')
         }
         return { done: await exclusive(execution.signal, async () => {
-          const receiver = await target(args.window, args.title, execution.signal)
+          const receiver = await target(ownerOf(execution), args.window, args.title, execution.signal)
           if (args.hold === 'down') await admit(ownerOf(execution), undefined)
           await backend.holdKeys(chord, args.hold === 'down', execution.signal)
           const name = chord.names.join('+')
@@ -4997,14 +5187,16 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       }
       const expectation = checkedExpectation(args.expect, true)
       const done = await verified(expectation, [], execution.signal, async () => {
-        const receiver = await target(args.window, args.title, execution.signal)
+        const receiver = await target(ownerOf(execution), args.window, args.title, execution.signal, args.keys)
         await admit(ownerOf(execution), undefined)
         const all = Array.from({ length: repeat }, () => chords).flat()
         await spareTab(all, ownerOf(execution))
         await backend.keys(all, execution.signal)
         return `Pressed ${args.keys}${repeat > 1 ? ` x${String(repeat)}` : ''} into ${receiver}`
       })
-      return { done: `${done}${await observe(args.then_read, execution.signal, ownerOf(execution), OPENING_KEYS.test(args.keys))}` }
+      const owner = ownerOf(execution)
+      return { done: `${done}${args.then_read === true
+        ? await observe(true, execution.signal, owner, OPENING_KEYS.test(args.keys)) : await aftermath(owner, execution.signal)}` }
     },
   })), options)
 
@@ -5030,7 +5222,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       const expectation = checkedExpectation(args.expect, NOT_REPEATABLE.type)
       const paste = args.paste ?? pastesByDefault(args.text)
       const done = await verified(expectation, [], execution.signal, async () => {
-        const receiver = await target(args.window, args.title, execution.signal)
+        const receiver = await target(ownerOf(execution), args.window, args.title, execution.signal)
         await admit(ownerOf(execution), undefined)
         await backend.type(args.text, paste, execution.signal)
         return `${paste ? 'Pasted' : 'Typed'} ${String(args.text.length)} characters into ${receiver}`
@@ -5039,10 +5231,11 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     },
   })), options)
 
-  register(defineTool({
+  register(watched(defineTool({
     name: 'desktop_window',
-    description: 'List visible top-level windows and dialogs (handle, process, title, position, foreground); read one window (every control numbered [n] with its type, name, value, centre point @(x,y) and state; far cheaper than a screenshot); '
-      + 'focus, minimize, maximize, restore, close or move (position and size) one chosen by handle, title or process name; or wait until a window whose title contains title appears (or, with gone, closes), with text until a window shows that text, or with stable until it stops changing. '
+    description: 'List visible top-level windows and dialogs (handle, process, title, position, foreground), or read one window (every control numbered [n] with its type, name, value, centre point @(x,y) and state; far cheaper than a screenshot). '
+      + `In the text of a box ${LINE_BREAK} stands for a line break, ${LINE_BREAK}x5 for five, and is no part of the text. `
+      + 'Or focus, minimize, maximize, restore, close or move (position and size) one chosen by handle, title or process name; or wait until a window whose title contains title appears (or, with gone, closes), with text until a window shows that text, or with stable until it stops changing. '
       + 'close asks the app to close and may leave a save prompt open. reserve keeps a window for this task: until release (or the lease runs out), input that would land in another app\'s window is refused, and other tasks cannot act in it.',
     parameters: {
       action: { type: 'string', required: true, description: 'list, read, focus, minimize, maximize, restore, close, move, wait, reserve or release.' },
@@ -5084,16 +5277,17 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       if (args.action === 'list') return { done: windows.length === 0 ? 'No visible windows.' : windows.map(describeWindow).join('\n') }
       if (args.action === 'reserve' || args.action === 'release') return { done: reserveStep(args.action, windows, args.handle, args.title, args.seconds, ownerOf(execution)) }
       if (args.action === 'read') {
-        const window = args.handle === undefined && args.title === undefined
-          ? await chosenWindow()
-          : selectWindow(windows, args.handle, args.title)
+        const unnamed = args.handle === undefined && args.title === undefined
+        if (windows.length === 0 && unnamed && args.index === undefined) return { done: NONE_OPEN }
+        const window = unnamed ? await chosenWindow() : selectWindow(windows, args.handle, args.title)
         if (args.index !== undefined) return { done: await readPart(window, args.index, args.from ?? 0, ownerOf(execution)) }
         if (args.from !== undefined) {
           throw new CuaDriverError('from needs index, the number of the control whose text to read', 'CUA_DRIVER_INVALID_ARGUMENT')
         }
-        watchedBy.delete(ownerOf(execution))
         const text = await windowText(window, execution.signal)
-        seen.set(`${ownerOf(execution)} ${String(window.handle)}`, `${window.title}\n${cutShown(text)}`)
+        if (text.includes(SCREEN_TEXT_NOTE)) await showDrawn(window, execution)
+        else watchedBy.delete(ownerOf(execution))
+        seen.set(`${ownerOf(execution)} ${String(window.handle)}`, `${window.title}\n${text}`)
         return { done: `Text of ${describeWindow(window)}:\n${text.length > 0 ? text : '(no readable text; capture it with desktop_screenshot)'}${partsNote(text)}` }
       }
       if (args.action === 'move') {
@@ -5119,7 +5313,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       const read = (prompt: WindowInfo): Promise<string> => contents(prompt, execution.signal, ownerOf(execution))
       return { done: await windowOutcome(backend, window, action, execution.signal, undefined, undefined, { before: windows, read }) }
     },
-  }), options)
+  }), true), options)
 
   register(defineTool({
     name: 'desktop_open',
@@ -5207,7 +5401,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       const expectation = checkedExpectation(args.expect, elementRepeatable(args.action))
       const owner = ownerOf(execution)
       const done = await verifiedElement(args, expectation, execution.signal, owner)
-      return { done: `${done}${await observe(args.then_read, execution.signal, ownerOf(execution))}` }
+      return { done: `${done}${args.then_read === true ? await look(owner, execution.signal) : await aftermath(owner, execution.signal)}` }
     },
   })), options)
 
@@ -5521,13 +5715,22 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     if (!ELEMENT_ACTIONS.has(action)) {
       throw new CuaDriverError(`action must be one of ${[...ELEMENT_ACTIONS].join(', ')}`, 'CUA_DRIVER_INVALID_ARGUMENT')
     }
-    const window = await chosenWindow(args.window, args.title)
+    acted.delete(owner)
+    const windows = await backend.windows()
+    const window = chooseFrom(windows, args.window, args.title)
     if (action !== 'find') await admit(owner, { handle: window.handle })
     if (window.minimized) await backend.window(window.handle, 'restore', signal)
     const clicks = CLICK_ACTIONS[action]
     const held = clicks === undefined ? undefined : heldKeys(args.modifiers)
     let index = args.index
     let matchNote: string | undefined
+    /** The control's own name and type, as far as they are known. */
+    let name = '', role = ''
+    const note = (): void => {
+      const presses = action === 'click' || action === 'invoke' || action === 'double_click'
+      const opens = presses && OPENS_DIALOG.test(name) && !HOLDS_CONTENT.has(role)
+      noteActed(owner, window, windows, opens, presses && CLOSES_WINDOW.test(stripAccelerators(name).trim()))
+    }
     if (index === undefined) {
       const query = { name: args.name, role: args.role, automationId: args.automation_id }
       const nameQuery = (query.name ?? '').trim()
@@ -5560,6 +5763,18 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       const hasMatch = (r: { lines: string[]; ranked: ScoredControlMatch[] }): boolean =>
         r.ranked.length > 0 || (nameQuery.length === 0 && r.lines.length > 0) || (r.lines.length > 0 && r.ranked.length === 0)
       for (;;) {
+        // The path box of a GTK file dialog has no name of its own, and only its label may match. Windows names the box,
+        // and a read there would number the controls anew.
+        if (action === 'set_value' && namesPath(nameQuery) && (result.lines.length === 0 || backend.elementLine === undefined)
+          && result.lines.length === result.ranked.length
+          && result.ranked.every(entry => entry.candidate.role === 'Text')) {
+          const box = pathBox(await backend.readText(window.handle).catch(() => ''))
+          if (box !== undefined) {
+            index = box.index
+            matchNote = `the box for the path in this file dialog, [${String(index)}]`
+            break
+          }
+        }
         if (hasMatch(result)) break
         if (clicks !== undefined && args.name !== undefined && backend.ocr !== undefined) {
           const seen = findOcrLine(await windowOcr(window, signal), args.name)
@@ -5567,6 +5782,8 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
             const x = Math.round(seen.x + seen.width / 2)
             const y = Math.round(seen.y + seen.height / 2)
             onAttempt?.({ route: 'ocr', windowHandle: window.handle })
+            name = seen.text
+            note()
             await backend.pointer(x, y, clicks.button, clicks.count, held, signal)
             return `No control is named "${args.name}", so the text "${seen.text}" recognized on screen was clicked at (${String(x)}, ${String(y)}) in ${describeWindow(window)}. Check the result.`
           }
@@ -5575,7 +5792,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         await pause(Math.min(ELEMENT_POLL_MS, Math.max(1, deadline - Date.now())), signal)
         result = await look()
       }
-      if (!hasMatch(result)) {
+      if (index === undefined && !hasMatch(result)) {
         if (backend.findElements === undefined) {
           throw new CuaDriverError(
             'controls are not available on this platform; use desktop_ocr to find text and desktop_pointer to click it',
@@ -5589,7 +5806,8 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
           'CUA_DRIVER_NOT_FOUND',
         )
       }
-      if (nameQuery.length > 0 && result.ranked.length > 0) {
+      if (index !== undefined) name = nameQuery
+      else if (nameQuery.length > 0 && result.ranked.length > 0) {
         const shown = result.ranked.map(entry => entry.candidate.rawLine)
         if (action === 'find') return `Controls of ${describeWindow(window)} matching ${JSON.stringify(query)}:\n${shown.join('\n')}`
         const selection = selectControlMatch(result.ranked)
@@ -5603,6 +5821,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
           throw new CuaDriverError(`${String(result.ranked.length)} controls match; pass index:\n${shown.join('\n')}`, 'CUA_DRIVER_CONFLICT')
         }
         index = selection.match.candidate.index
+        ;({ name, role } = selection.match.candidate)
         if (selection.match.kind !== 'exact') matchNote = formatMatchNote(selection.match, selection.runnerUp)
       } else {
         const shown = result.lines.map(line => line.replace(/^[=~]/u, ''))
@@ -5615,9 +5834,13 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
           throw new CuaDriverError(`${String(result.lines.length)} controls match; pass index:\n${shown.join('\n')}`, 'CUA_DRIVER_CONFLICT')
         }
         index = Number(/\[(\d+)\]/u.exec(chosen)?.[1])
+        ;({ name, role } = parseControlLines([chosen])[0] ?? { name, role })
       }
     } else if (action === 'find') {
       throw new CuaDriverError('find needs name, role or automation_id', 'CUA_DRIVER_INVALID_ARGUMENT')
+    } else {
+      const known = parseControlLines((seen.get(`${owner} ${String(window.handle)}`) ?? '').split('\n'))
+      ;({ name, role } = known.find(control => control.index === index) ?? { name, role })
     }
     const withNote = (done: string): string => matchNote === undefined ? done : `${done} (${matchNote})`
     if (backend.elementPoint === undefined || backend.elementAction === undefined) {
@@ -5625,7 +5848,10 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     }
     // Real input lands on whatever is on top at the point, so the window comes to the front first.
     const front = async (): Promise<void> => { await bringForward(window, signal) }
-    if (clicks !== undefined || action === 'invoke') await spareTabButton(window, index, owner)
+    if (clicks !== undefined || action === 'invoke') {
+      await spareTabButton(window, index, owner)
+      note()
+    }
     if (clicks !== undefined) {
       const at = await backend.elementPoint(window.handle, index).catch(async (error: unknown) => {
         // Apps such as GTK 4 ones report positions inside their window only: a plain click is pressed through the
@@ -5759,7 +5985,10 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
   ): Promise<string | undefined> {
     const step = (action: string, extra: Partial<ElementArgs> = {}): Promise<string> =>
       elementStep({ action, index: field.index, window: window.handle, ...extra }, signal, owner)
-    const now = async (): Promise<FormField | undefined> => findField(formFields(await backend.readText(window.handle)), field.name, value)
+    const now = async (): Promise<FormField | undefined> => {
+      const text = await backend.readText(window.handle)
+      return findField(formFields(text), field.name, value, pathBox(text))
+    }
     /** Focus the control without moving the pointer where the app allows it. */
     const focus = async (): Promise<void> => { await step('focus').catch(() => step('click')) }
     if (field.kind === 'check') {
@@ -5857,7 +6086,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     const trouble = new Map<string, string>(), unsure = new Map<string, string>()
     for (const { field: name, value } of args.fields) {
       signal.throwIfAborted()
-      const field = findField(await read(), name, value)
+      const field = findField(await read(), name, value, pathBox(text))
       if (field === undefined) {
         trouble.set(name, 'no single field has this label')
         continue
@@ -5870,10 +6099,10 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       if (doubt !== undefined) unsure.set(name, doubt)
     }
     await pause(OPTION_SETTLE_MS, signal)
-    const after = await read()
+    const after = await read(), path = pathBox(text)
     let wrong = 0
     const lines = args.fields.map(({ field: name, value }) => {
-      const field = findField(after, name, value)
+      const field = findField(after, name, value, path)
       const right = field === undefined ? undefined : shows(field, value) ?? (field.kind === 'choice' ? isChosen(text, field, value) : undefined)
       const shown = field?.value === undefined ? /\(([^)]*)\)\s*$/u.exec(field?.rawLine ?? '')?.[1] ?? '' : `"${field.value.slice(0, 80)}"`
       const doubt = unsure.get(name)
@@ -5927,8 +6156,13 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     const owner = ownerOf(execution)
     const done: string[] = []
     const there = new Set((await backend.windows()).map(window => window.handle))
+    /** The windows the steps worked in, and whether one was waited for to close. */
+    const worked = new Set<number>()
+    let gone = false
     for (const [index, step] of ready.entries()) {
       execution.signal.throwIfAborted()
+      acted.delete(owner)
+      drawnRead.delete(owner)
       try {
         let result: string
         if (step.action === 'element') {
@@ -5949,7 +6183,10 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         } else {
           result = await runStep(step, execution.signal, owner)
         }
-        done.push(`${String(index + 1)}. ${result}${await observe(step.then_read, execution.signal, ownerOf(execution))}`)
+        const on = acted.get(owner)
+        if (on !== undefined) worked.add(on.handle)
+        if (step.action === 'wait' && step.gone === true && step.text === undefined) gone = true
+        done.push(`${String(index + 1)}. ${result}${step.then_read === true ? await look(owner, execution.signal) : ''}`)
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error)
         // A cancelled call stops the sequence even on an optional step.
@@ -5962,16 +6199,16 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         throw new CuaDriverError(`step ${String(index + 1)} (${step.action}) failed: ${reason}${before}`, code, { cause: error })
       }
     }
-    const inFront = async (): Promise<WindowInfo | undefined> => (await backend.windows()).find(window => window.foreground)
-    let front = await inFront()
+    const last = ready.at(-1), on = acted.get(owner)
+    const windows = on !== undefined && mayOpen(last) ? await settled(on, execution.signal, last?.action === 'fill') : await backend.windows()
+    const front = windows.find(window => window.foreground)
     /** A window that opened during the sequence and that no step has shown: the next call would only read it. */
-    const unseen = (): boolean => front !== undefined && !there.has(front.handle) && !seen.has(`${owner} ${String(front.handle)}`)
-    if (!unseen() && mayOpen(ready.at(-1))) {
-      await pause(OBSERVE_CHANGE_MS / 2, execution.signal)
-      front = await inFront()
-    }
-    const shown = front === undefined || !unseen() ? '' : await contents(front, execution.signal, owner)
-    return { done: `${done.join('\n')}\nForeground now: ${front === undefined ? 'the desktop or shell' : describeWindow(front)}${shown}` }
+    const unseen = front !== undefined && !there.has(front.handle) && !seen.has(`${owner} ${String(front.handle)}`)
+    const shown = unseen ? await contents(front, execution.signal, owner) : ''
+    const left = gone || [...worked].some(handle => !windows.some(window => window.handle === handle)) ? `. ${leftOpen(windows)}` : ''
+    const drawn = drawnRead.get(owner)
+    if (drawn !== undefined) await showDrawn(drawn, execution)
+    return { done: `${done.join('\n')}\nForeground now: ${front === undefined ? 'the desktop or shell' : describeWindow(front)}${left}${shown}` }
   }
 
   register(watched(defineTool({
@@ -6092,13 +6329,13 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     at: { readonly x: number; readonly y: number; readonly direction: string },
     sign: number, until: string, signal: AbortSignal, owner: string,
   ): Promise<string> {
-    const wanted = until.trim().toLowerCase(), sideways = at.direction === 'left' || at.direction === 'right'
+    const wanted = oneLine(until).toLowerCase(), sideways = at.direction === 'left' || at.direction === 'right'
     const under = await backend.windowAt?.(at.x, at.y).catch(() => undefined)
     const window = (await backend.windows()).find(one => one.handle === under) ?? await chosenWindow()
     /** The line that shows the text inside the window. */
     const shown = (text: string): string | undefined => text.split('\n').find((line) => {
       const place = /@\((-?\d+),(-?\d+)\)/u.exec(line)
-      if (place === null || !holdsWhole(line.toLowerCase(), wanted)) return false
+      if (place === null || !holdsWhole(oneLine(line).toLowerCase(), wanted)) return false
       const [x, y] = [Number(place[1]), Number(place[2])]
       return x >= window.x && x < window.x + window.width && y >= window.y && y < window.y + window.height
     })?.trim()
@@ -6118,7 +6355,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       const found = drawn ? await windowText(window, signal) : await backend.findElements?.(window.handle, { name: until, distance: cut }).catch(() => '') ?? ''
       const told = /^AWAY (-?\d+)$/mu.exec(found)?.[1]
       away = told === undefined ? undefined : Number(told)
-      const index = Number(/^[=~]?\[(\d+)\]/u.exec(found.split('\n').find(row => holdsWhole(row.toLowerCase(), wanted)) ?? '')?.[1])
+      const index = Number(/^[=~]?\[(\d+)\]/u.exec(found.split('\n').find(row => holdsWhole(oneLine(row).toLowerCase(), wanted)) ?? '')?.[1])
       // An entry that is there but not in view: some apps bring it there themselves.
       if (!drawn && shown(found) === undefined && index > 0 && !asked) {
         asked = true
@@ -6273,7 +6510,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
       }
       case 'keys': {
         const chords = parseKeys(step.keys ?? '')
-        const receiver = await target(step.handle, step.title, signal)
+        const receiver = await target(owner, step.handle, step.title, signal, step.keys)
         await admit(owner, undefined)
         await spareTab(chords, owner)
         await backend.keys(chords, signal)
@@ -6284,7 +6521,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         if (text.length === 0 || text.length > 100_000) {
           throw new CuaDriverError('type needs text of 1 to 100000 characters', 'CUA_DRIVER_INVALID_ARGUMENT')
         }
-        const receiver = await target(step.handle, step.title, signal)
+        const receiver = await target(owner, step.handle, step.title, signal)
         const paste = step.paste ?? pastesByDefault(text)
         await admit(owner, undefined)
         await backend.type(text, paste, signal)
@@ -6326,8 +6563,12 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         return `the picture of "${window.title}" follows`
       }
       case 'read': {
-        const window = await chosenWindow(step.handle, step.title)
+        const windows = await backend.windows()
+        if (windows.length === 0 && step.handle === undefined && step.title === undefined) return NONE_OPEN
+        const window = chooseFrom(windows, step.handle, step.title)
         const text = await windowText(window, signal)
+        seen.set(`${owner} ${String(window.handle)}`, `${window.title}\n${text}`)
+        if (text.includes(SCREEN_TEXT_NOTE)) drawnRead.set(owner, window)
         return `text of "${window.title}":
 ${text.length > 0 ? text : '(no readable text)'}${partsNote(text)}`
       }
@@ -6337,8 +6578,10 @@ ${text.length > 0 ? text : '(no readable text)'}${partsNote(text)}`
         if (step.action === 'close') await refuseTabbedClose(window)
         await admit(owner, { handle: window.handle })
         await backend.window(window.handle, step.action, signal)
+        if (step.action === 'close') noteActed(owner, window, before, false, true)
         const read = (prompt: WindowInfo): Promise<string> => contents(prompt, signal, owner)
-        return windowOutcome(backend, window, step.action, signal, undefined, undefined, { before, read })
+        // The end of the sequence says which windows are left.
+        return windowOutcome(backend, window, step.action, signal, undefined, undefined, { before, read }, false)
       }
       case 'click': {
         const count = step.count ?? 1
@@ -6352,6 +6595,7 @@ ${text.length > 0 ? text : '(no readable text)'}${partsNote(text)}`
         const pressed = button(step.button)
         const held = heldKeys(step.modifiers)
         await admit(owner, { x: step.x, y: step.y })
+        await noteClicked(owner, step.x, step.y)
         await backend.pointer(step.x, step.y, pressed, count, held, signal)
         return `${held === undefined ? '' : `${held.names.join('+')}+`}${pressed} click x${String(count)} at (${String(step.x)}, ${String(step.y)})`
       }
@@ -6523,9 +6767,52 @@ const OBSERVE_SETTLE_MS = 300
 /** Key chords that menus use for commands with a dialog, such as ctrl+s, alt+f or f2; copy, paste and undo open none. */
 const OPENING_KEYS = /(?:^|\s)(?:(?:ctrl|alt|cmd|shift)\+)*(?:(?:ctrl|alt|cmd)\+(?![acvxyz](?:\s|$))\S+|f\d+)(?:\s|$)/iu
 
+/** Chords that close the window or tab they go to. */
+const CLOSING_KEYS = /(?:^|\s)(?:alt\+f4|ctrl\+[qw])\s*$/iu
+
+/** The name of a control that opens a dialog, by convention on every system; a menu item may name its shortcut behind it. */
+const OPENS_DIALOG = /(?:\.{3}|\u2026)(?:\s+(?:ctrl|alt|shift|f\d)\S*)?$/iu
+
+/** Controls whose name is a hint or a title cut short, so that dots at its end announce nothing. */
+const HOLDS_CONTENT: ReadonlySet<string> = new Set([
+  'Edit', 'Document', 'ComboBox', 'Text', 'ListItem', 'DataItem', 'TreeItem', 'TableCell', 'TabItem',
+])
+
+/** The name of a control that closes its window. */
+const CLOSES_WINDOW = /^(?:close(?: window| without saving)?|quit|exit|discard|don.?t save)$/iu
+
+/** How long an action whose control opens a dialog is given to show it, and how often it is looked for. */
+const DIALOG_WAIT_MS = 3000
+const DIALOG_POLL_MS = 150
+
+/** How long a window behind the one in front may take to be read. */
+const BEHIND_READ_MS = 1000
+/** How much of what changed in it is told, and how much around a change in a text. */
+const BEHIND_CHARS = 600
+const AROUND_CHANGE = 60
+
+const RENUMBERED = 'its controls may have new numbers, so read it before using one.'
+
+/** What a read of the window in front says when there is none at all. */
+const NONE_OPEN = 'No visible windows are open.'
+
+/** What the latest action of a task worked on. */
+interface Acted {
+  readonly handle: number
+  readonly title: string
+  /** The windows that were open then. */
+  readonly open: ReadonlySet<number>
+  /** What the task was last shown of the window. */
+  readonly known: string | undefined
+  /** The name of the control says that it opens a dialog, or that it closes its window. */
+  readonly opens: boolean
+  readonly closes: boolean
+}
+
 /** Whether a dialog may follow a step that nobody has looked at yet. */
 function mayOpen(step: SequenceStep | undefined): boolean {
   if (step === undefined || step.then_read === true) return false
+  if (step.action === 'fill') return (step.submit ?? '').trim() !== ''
   return step.action === 'keys' ? OPENING_KEYS.test(step.keys ?? '') : step.action === 'element' && /^(?:click|invoke)$/u.test(step.element_action ?? '')
 }
 
@@ -6655,6 +6942,82 @@ export function whatChanged(before: string, after: string): string | undefined {
   ].join('\n')
 }
 
+/** The controls that a person answers a dialog with, by type and name; menus and labels come and go without one. */
+function answering(text: string): ReadonlySet<string> {
+  return new Set(parseControlLines(text.split('\n')).filter(control => ANSWERING_ROLES.has(control.role)).map(control => `${control.role}\0${control.name}`))
+}
+
+const ANSWERING_ROLES: ReadonlySet<string> = new Set(['Dialog', 'Alert', 'Button', 'Edit', 'ComboBox', 'CheckBox', 'RadioButton', 'Spinner'])
+
+/** A part of a text that cuts no character of two units in half. */
+function snip(text: string, from: number, to: number): string {
+  const half = (at: number): boolean => at > 0 && /^[\uD800-\uDBFF][\uDC00-\uDFFF]$/.test(text.slice(at - 1, at + 1))
+  return text.slice(half(from) ? from + 1 : from, half(to) ? to - 1 : to)
+}
+
+/** The start and the end of a long text as a read shows it, or twice the whole one. */
+function shownParts(value: string): readonly [start: string, end: string, cut: boolean] {
+  const at = value.length < 2_000 ? -1 : value.indexOf(' ... ', 999)
+  return at < 0 ? [value, value, false] : [value.slice(0, at), value.slice(at + 5), true]
+}
+
+/**
+ * Where two texts, as a read shows them, first differ: that place in both, with a little around it.
+ * @returns the two pieces, or undefined when the shown parts are the same.
+ */
+function firstDifference(old: string, now: string): readonly [old: string, now: string] | undefined {
+  const [[oldStart, oldEnd, oldCut], [nowStart, nowEnd, nowCut]] = [shownParts(old), shownParts(now)]
+  const piece = (text: string, from: number, to: number): string =>
+    `${from > 0 ? '\u2026' : ''}${snip(text, Math.max(0, from), Math.min(text.length, to))}${to < text.length ? '\u2026' : ''}`
+  const least = Math.min(oldStart.length, nowStart.length)
+  let at = 0
+  while (at < least && oldStart[at] === nowStart[at]) at++
+  if (at < least || (!oldCut && !nowCut)) {
+    const around = (text: string): string => piece(text, at - AROUND_CHANGE, at + AROUND_CHANGE)
+    return old === now ? undefined : [around(oldStart), around(nowStart)]
+  }
+  // The end is compared from behind: where it starts moves with every change before it.
+  const most = Math.min(oldEnd.length, nowEnd.length)
+  let same = 0
+  while (same < most && oldEnd.at(-1 - same) === nowEnd.at(-1 - same)) same++
+  if (same === most) return undefined
+  const end = (text: string): string => piece(text, text.length - same - AROUND_CHANGE, text.length - same + AROUND_CHANGE)
+  return [end(oldEnd), end(nowEnd)]
+}
+
+/**
+ * What changed in a window that stands behind a dialog, in a few words: where its text differs, else the controls that
+ * are new, changed or gone. Its frame, the places of its controls and which one has the focus do not count.
+ * @param before - its numbered controls at the last look.
+ * @param after - those of now.
+ * @param titles - its title then and now.
+ * @returns the text for the model, which never says that nothing changed.
+ */
+export function changedBehind(before: string, after: string, titles: readonly string[]): string {
+  const controls = (text: string): ControlCandidate[] => parseControlLines(hideKeys('', text, '').split('\n'))
+    .filter(control => !titles.includes(control.name) && control.role !== 'Window' && control.role !== 'TitleBar')
+  const states = (control: ControlCandidate): string =>
+    (/ \(([^()]*)\)$/u.exec(control.rawLine)?.[1] ?? '').split(', ').filter(state => state !== 'focused').join(', ')
+  const whole = (control: ControlCandidate): string => [control.role, control.name, control.value ?? '', states(control)].join('\0')
+  const label = (control: ControlCandidate): string => `${control.role}${control.name === '' ? '' : ` "${control.name}"`}`
+  const [old, now] = [controls(before), controls(after)]
+  const [had, has] = [new Set(old.map(whole)), new Set(now.map(whole))]
+  const fresh = now.filter(control => !had.has(whole(control))), gone = old.filter(control => !has.has(whole(control)))
+  const texts = fresh.flatMap((control) => {
+    const at = gone.findIndex(one => label(one) === label(control))
+    // One that is there under the same name is changed, not gone.
+    const [was] = at < 0 ? [] : gone.splice(at, 1)
+    if (was === undefined || (control.role !== 'Edit' && control.role !== 'Document') || (was.value ?? '') === (control.value ?? '')) return []
+    const pieces = firstDifference(was.value ?? '', control.value ?? '')
+    return pieces === undefined ? [] : [`${label(control)}: "${pieces[0]}" is now "${pieces[1]}"`]
+  })
+  const lines = texts.length > 0 ? texts : [...fresh.map(control => control.rawLine), ...gone.map(control => `No longer there: ${control.rawLine}`)]
+  const news = lines.length === 0 ? 'What changed there is outside the part that a read shows.' : `Changed there: ${lines.join('\n')}`
+  const numbers = new Map(now.map(control => [control.index, label(control)]))
+  const moved = old.some(control => (numbers.get(control.index) ?? label(control)) !== label(control))
+  return `${news.length > BEHIND_CHARS ? `${snip(news, 0, BEHIND_CHARS)}\u2026` : news}${moved ? `\nIn that window ${RENUMBERED}` : ''}`
+}
+
 /** Whether an action is over and may have changed the screen. */
 function changesTheScreen(args: unknown): boolean {
   const { button, press, hold, action } = (typeof args === 'object' && args !== null ? args : {}) as Readonly<Record<string, unknown>>
@@ -6704,6 +7067,11 @@ function hideKeys(before: string, text: string, after: string): string {
 /** Window text cut to {@link OBSERVE_MAX_CHARS}. */
 function cutShown(text: string): string {
   return text.length > OBSERVE_MAX_CHARS ? `${text.slice(0, OBSERVE_MAX_CHARS)}\n… (cut; read the window for the rest)` : text
+}
+
+/** What a promise gives within a time, else undefined; ends early with the cancellation when the call is cancelled. */
+function within<T>(ms: number, work: Promise<T>, signal: AbortSignal): Promise<T | undefined> {
+  return Promise.race([work, pause(ms, signal).then(() => undefined)])
 }
 
 /** Wait, ending early with the cancellation when the call is cancelled. */

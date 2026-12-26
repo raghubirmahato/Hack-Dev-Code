@@ -23,7 +23,7 @@ export const ATSPI_HELPERS = 'sudo apt-get install -y python3-gi gir1.2-atspi-2.
  * numbering survives between calls except through that order.
  */
 export const ATSPI_CONTROLS = String.raw`
-import json, sys, time
+import json, re, sys, time
 import gi
 gi.require_version('Atspi', '2.0')
 from gi.repository import Atspi
@@ -221,7 +221,7 @@ def read_values(nodes):
     texts = [(n, c) for n, c in zip(nodes, counts) if isinstance(c, int)]
     parts = [(n, a, b) for n, c in texts for a, b in ([(0, c)] if c <= 4000 else [(0, 2000), (c - 2000, c)]) if c > 0]
     for (node, start, end), text in zip(parts, BUS.all([(n.ref, TEXT, 'GetText', ('(ii)', (a, b))) for n, a, b in parts])):
-        node.value = clean(text) if not node.value else node.value + ' ... ' + clean(text)
+        node.value = (node.value + ' ... ' if node.value else '') + (text or '')
     numbers = [n for n, c in zip(nodes, counts) if not isinstance(c, int)]
     for node, number in zip(numbers, BUS.all([(n.ref, PROPS, 'Get', ('(ss)', (VALUE, 'CurrentValue'))) for n in numbers])):
         if number is not None:
@@ -382,6 +382,13 @@ EMBEDDED = chr(0xFFFC)
 def clean(text):
     return ' '.join((text or '').replace(EMBEDDED, ' ').split())
 
+def lined(text):
+    # A document or a box of several lines: each line break shows as a sign, a run of them as the sign with their number.
+    def sign(run):
+        count = run.group().count('\n')
+        return ' \u21b5x%d ' % count if count > 2 else ' \u21b5 ' * count
+    return clean(re.sub(r'\n\s*', sign, text))
+
 def quote(text, limit=200):
     # Long values keep their start and their end, where new typing usually lands.
     if len(text) > limit:
@@ -393,6 +400,7 @@ NO_VALUE = set(['Panel', 'Filler', 'ScrollPane', 'Viewport', 'ToolBar', 'Button'
     'Separator', 'Frame', 'Window', 'LayeredPane', 'SplitPane', 'TabList', 'CheckBox', 'RadioButton', 'Grouping'])
 
 def value_of(node):
+    # As the app gives it, line breaks included.
     if kind(node) in NO_VALUE:
         return ''
     if isinstance(node, Node):
@@ -402,8 +410,8 @@ def value_of(node):
         if text is not None:
             count = Atspi.Text.get_character_count(text)
             if count <= 4000:
-                return clean(Atspi.Text.get_text(text, 0, count))
-            return clean(Atspi.Text.get_text(text, 0, 2000)) + ' ... ' + clean(Atspi.Text.get_text(text, count - 2000, count))
+                return Atspi.Text.get_text(text, 0, count)
+            return Atspi.Text.get_text(text, 0, 2000) + ' ... ' + Atspi.Text.get_text(text, count - 2000, count)
     except Exception:
         pass
     try:
@@ -556,7 +564,8 @@ def centre(node):
 def describe(node):
     name = clean(node.get_name())
     role = kind(node)
-    value = value_of(node)
+    text = value_of(node)
+    value, long = clean(text), role in ('Edit', 'Document')
     if role == 'ComboBox' and name and not value and name.lower() in entries_of(node):
         # GTK 3 calls a list by the entry chosen in it.
         name, value = '', name
@@ -564,7 +573,7 @@ def describe(node):
     if name:
         line += ' ' + quote(name)
     if value and value != name:
-        line += ' = ' + quote(value, 2000 if role in ('Edit', 'Document') else 200)
+        line += ' = ' + quote(lined(text) if long else value, 2000 if long else 200)
     point = centre(node)
     if point is not None:
         line += ' @(' + str(point[0]) + ',' + str(point[1]) + ')'
@@ -616,7 +625,7 @@ def repeats(node, owner):
         return True
     if role not in ('Text', 'Button'):
         return False
-    return (clean(node.get_name()) or (value_of(node) if role == 'Text' else '')) == owner
+    return (clean(node.get_name()) or (clean(value_of(node)) if role == 'Text' else '')) == owner
 
 def walk(frame):
     """Every useful element with its depth, in the order of the numbers all modes share."""
@@ -712,7 +721,7 @@ def main():
             own = clean(node.get_name()).lower()
             if not name or own == name:
                 same.append((index, line))
-            elif name in own or name in value_of(node).lower():
+            elif name in own or name in clean(value_of(node)).lower():
                 partial.append((index, line))
             elif not own and kind(node) == 'MenuItem' and showing(node):
                 unnamed.append((index, line))
@@ -826,8 +835,8 @@ main()
 /** What {@link ATSPI_CONTROLS} is asked to do. */
 export type AtspiMode = 'read' | 'find' | 'point' | 'act' | 'text'
 
-/** The script as it is sent, without its comments: a command line has a limited length. */
-const CONTROLS_CODE = ATSPI_CONTROLS.replace(/^[ \t]*#.*\n/gmu, '').replace(/^[ \t]*"""[^"]*"""\n/gmu, '')
+/** The script as it is sent, without its comments and empty lines: a command line has a limited length. */
+const CONTROLS_CODE = ATSPI_CONTROLS.replace(/^[ \t]*#.*\n/gmu, '').replace(/^[ \t]*"""[^"]*"""\n/gmu, '').replace(/\n{2,}/gu, '\n')
 
 /**
  * Arguments for `python3 -c ATSPI_CONTROLS` in one mode.

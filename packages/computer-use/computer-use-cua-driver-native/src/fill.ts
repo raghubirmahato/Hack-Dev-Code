@@ -4,7 +4,7 @@
  * @module @hackdevcode/dsh-computer-use-cua-driver-native/fill
  */
 
-import { parseControlLines, rankControlMatches, type ControlCandidate } from './match.ts'
+import { oneLine, parseControlLines, rankControlMatches, stripAccelerators, type ControlCandidate } from './match.ts'
 
 /** How a control takes its value. */
 export type FieldKind = 'text' | 'choice' | 'check' | 'radio' | 'number' | 'date'
@@ -79,9 +79,10 @@ function holdsItsText(field: FormField, next: FormField | undefined): boolean {
  * @param fields - the form's fields.
  * @param name - the name as a person says it.
  * @param value - the wanted value, which names the option when the field is a group of radio buttons.
+ * @param path - the {@link pathBox} of the window, which any usual name for it means when no field has that name.
  * @returns the control, or undefined when none or several fit.
  */
-export function findField(fields: readonly FormField[], name: string, value: string): FormField | undefined {
+export function findField(fields: readonly FormField[], name: string, value: string, path?: FormField): FormField | undefined {
   const best = (among: readonly FormField[], wanted: string): FormField | undefined => {
     const ranked = rankControlMatches(among, wanted.replace(/[:*]\s*$/u, ''))
     const [first, second] = ranked
@@ -89,7 +90,41 @@ export function findField(fields: readonly FormField[], name: string, value: str
     if (first === undefined || second?.score === first.score) return undefined
     return among.find(field => field.index === first.candidate.index)
   }
-  return best(fields, name) ?? best(fields.filter(field => field.kind === 'radio'), value)
+  const unnamed = path !== undefined && namesPath(name) && rankControlMatches(fields, bare(name)).length === 0
+  return best(fields, name) ?? best(fields.filter(field => field.kind === 'radio'), value) ?? (unnamed ? path : undefined)
+}
+
+/** A label without its accelerator and the colon or star at its end. */
+function bare(label: string): string {
+  return stripAccelerators(label).replace(/[\s:*]+$/u, '').trim()
+}
+
+/**
+ * Whether a name is one that people use for the box of a file dialog that takes the path.
+ * @param name - the name as given.
+ * @returns true for "File name", "Name", "Path" and "Location".
+ */
+export function namesPath(name: string): boolean {
+  return /^(?:file ?name|name|path|location)$/iu.test(bare(name))
+}
+
+/**
+ * The box of a file dialog that takes the path: beside a GTK file chooser, or the "File name" box of a Windows dialog
+ * that saves or opens.
+ * @param text - the window's numbered controls.
+ * @returns the box, or undefined in any other window and when several could be meant.
+ */
+export function pathBox(text: string): FormField | undefined {
+  const controls = parseControlLines(text.split('\n'))
+  const boxes = formFields(text).filter(field => field.role === 'Edit')
+  let named: FormField[]
+  if (controls.some(control => control.role === 'FileChooser')) {
+    named = boxes.filter(field => namesPath(field.name))
+    if (named.length === 0 && boxes.length === 1 && boxes[0]?.name === '') named = boxes
+  } else if (controls.some(control => control.role === 'Button' && /^(?:save|open)$/iu.test(bare(control.name)))) {
+    named = boxes.filter(field => /^file ?name$/iu.test(bare(field.name)))
+  } else return undefined
+  return named.length === 1 ? named[0] : undefined
 }
 
 /** Year, month and day of a date written with the year first, or undefined. */
@@ -171,11 +206,14 @@ export function shows(field: FormField, value: string): boolean | undefined {
   // A password box shows only marks.
   if (/^[*\u2022\u25cf\u2217\u00b7\u26ab]+$/u.test(field.value.trim()) && field.value.trim() !== value.trim()) return undefined
   // Windows are read with their double quotes written as single ones.
-  const plain = (text: string): string => text.normalize('NFC').replaceAll('"', '\'').replace(/\s+/gu, ' ').trim().toLowerCase()
+  const plain = (text: string): string => oneLine(text.normalize('NFC').replaceAll('"', '\'')).toLowerCase()
   if (field.kind === 'number') return Number(field.value.replace(/[^\d.-]/gu, '')) === Number(value.replace(/[^\d.-]/gu, ''))
   // A long value may be shown cut.
   const shown = plain(field.value)
   const [head = '', tail] = shown.split(' ... ')
-  if (tail !== undefined && shown.length >= 1_000) return plain(value).startsWith(head) && plain(value).endsWith(tail)
+  if (tail !== undefined && field.value.length >= 1_000) {
+    // The cut may go through the number of a run of line breaks.
+    return plain(value).startsWith(head) && plain(value).endsWith(tail.replace(/^x?\d+ /u, ''))
+  }
   return shown === plain(value) || (shown.length >= 60 && plain(value).startsWith(shown.replace(/(?:\.\.\.|\u2026)$/u, '')))
 }

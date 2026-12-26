@@ -114,6 +114,26 @@ describe.skipIf(PYTHON === undefined)('AT-SPI controls script', () => {
     expect(found[1]).toBe('~[72] MenuItem "Filetype 70"')
   })
 
+  it.each([false, true])('shows the line breaks of a text and finds it without them (direct %s)', async (direct) => {
+    const shown = ['sensitive', 'showing']
+    writeFileSync(treeFile, JSON.stringify([{ pid: 50, children: [{ name: 'notes', role: 'frame', states: shown, box: [0, 0, 700, 480], children: [
+      { name: 'Two\nlines', role: 'push button', states: shown, box: [0, 0, 100, 20] },
+      { role: 'text', text: 'first version\ntest  only\n', states: [...shown, 'editable'], box: [0, 100, 100, 20], editable: true },
+      { role: 'text', text: 'a\r\n\r\nb\n\n\n \nc', states: [...shown, 'editable'], box: [0, 200, 100, 20], editable: true },
+      { role: 'entry', text: 'one line', states: [...shown, 'editable'], box: [0, 300, 100, 20], editable: true },
+      { role: 'text', text: `start ${'x'.repeat(5000)} end\n`, states: [...shown, 'editable'], box: [0, 400, 100, 20], editable: true },
+    ] }] }]))
+    const out = (await python(atspiArgs('read', 50, 'notes'), direct)).trimEnd().split('\n')
+    expect(out.slice(0, 4)).toEqual([
+      '  [1] Button "Two lines" @(50,10)',
+      '  [2] Edit = "first version \u21B5 test only \u21B5" @(50,110)',
+      '  [3] Edit = "a \u21B5 \u21B5 b \u21B5x4 c" @(50,210)',
+      '  [4] Edit = "one line" @(50,310)',
+    ])
+    expect(out[4]).toMatch(/^ {2}\[5\] Edit = "start x+ \.\.\. x+ end \u21B5" @/u)
+    expect((await python(atspiArgs('find', 50, 'notes', 'version test only', '', '', '15'), direct)).trim()).toMatch(/^~\[2\] Edit = "first version \u21B5/u)
+  })
+
   it('finds controls by name, type and accessible id, exact matches first', async () => {
     expect((await python(atspiArgs('find', 42, 'Display Settings', 'apply', '', '', '15'))).trim()).toBe('=[8] Button "Apply" @(640,565)')
     expect((await python(atspiArgs('find', 42, 'Display Settings', 'bright', '', '', '15'))).trim().split('\n'))

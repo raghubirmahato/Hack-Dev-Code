@@ -14,9 +14,11 @@ async function testWindow(): Promise<{ child: ChildProcess; handle: number }> {
     '$form = New-Object Quiet; $form.Text = "HackDev long texts"; $form.Width = 700; $form.Height = 500; $form.ShowInTaskbar = $false',
     "$text = New-Object System.Windows.Forms.RichTextBox; $text.Dock = 'Top'; $text.Height = 150",
     "$text.Text = ('a' * 5000) + 'MIDDLE' + ('b' * 5000) + 'THE END'",
+    "$lines = New-Object System.Windows.Forms.TextBox; $lines.Multiline = $true; $lines.Dock = 'Bottom'; $lines.Height = 90",
+    '$lines.Text = "first version`r`ntest only`r`n`r`n`r`n`r`nlast`r`n"',
     "$list = New-Object System.Windows.Forms.ListView; $list.Dock = 'Fill'; $list.View = 'Details'; $null = $list.Columns.Add('Name', 300)",
     "for ($i = 0; $i -lt 1000; $i++) { $null = $list.Items.Add('Item ' + $i.ToString('0000')) }",
-    '$form.Controls.Add($list); $form.Controls.Add($text)',
+    '$form.Controls.Add($list); $form.Controls.Add($text); $form.Controls.Add($lines)',
     '$form.Add_Shown({ $list.EnsureVisible(999); [Console]::Out.WriteLine("HANDLE " + $form.Handle.ToInt64()) })',
     '[System.Windows.Forms.Application]::Run($form)',
   ].join('\n')
@@ -38,6 +40,12 @@ describe('Windows texts and lists longer than a read', () => {
   it('fetches enough of a document for its end to show', () => {
     expect(WINDOWS_PRELUDE).not.toContain('GetText(2000));')
     expect(WINDOWS_PRELUDE).toContain('all.GetText(TextLimit + 1)')
+  })
+
+  it('shows the line breaks of a text, and searches it without them', () => {
+    expect(WINDOWS_PRELUDE).toContain('Quote(several ? Lined(text) : value, several ? 2000 : 200)')
+    expect(WINDOWS_PRELUDE).toContain('bool several = type == "Edit" || type == "Document";')
+    expect(WINDOWS_PRELUDE).toMatch(/ v = Clean\(IsWhole\(e\)/u)
   })
 
   it('returns a part of the text with what is around it, never half a character', async () => {
@@ -66,6 +74,7 @@ describe('Windows texts and lists longer than a read', () => {
         const read = await backend.readText(handle)
         expect(read).toContain('THE END')
         expect(read).not.toContain('MIDDLE')
+        expect(read).toContain('= "first version \u21B5 test only \u21B5x4 last \u21B5"')
         const document = Number(/\[(\d+)\] (?:Document|Edit)\b[^\n]*THE END/u.exec(read)?.[1])
         const part = await backend.elementText?.(handle, document, 4900, 300, 100)
         expect(part?.text).toContain('MIDDLE')
