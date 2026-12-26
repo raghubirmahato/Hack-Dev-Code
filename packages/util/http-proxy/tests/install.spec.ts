@@ -99,7 +99,7 @@ describe('slow connections', () => {
   const before = getDefaultAutoSelectFamilyAttemptTimeout()
   afterEach(() => { setDefaultAutoSelectFamilyAttemptTimeout(before) })
 
-  it.each([[250, 1_500], [4_000, 4_000]])('turns the limit of %i ms for each address into %i ms', async (given, expected) => {
+  it.each([[250, 3_500], [4_000, 4_000]])('turns the limit of %i ms for each address into %i ms', async (given, expected) => {
     setDefaultAutoSelectFamilyAttemptTimeout(given)
     const dispose = await installProxyFromEnvironment({ get: () => undefined }, () => {})
     expect(getDefaultAutoSelectFamilyAttemptTimeout()).toBe(expected)

@@ -303,8 +303,8 @@ export function proxyEnvironmentForChild(): Readonly<Record<string, string | und
 
 /** What Node gives each address of a server to answer, unless it was started with another limit. */
 const NODE_ATTEMPT_MS = 250
-/** Enough for a server on the other side of the world and one lost packet, which is sent again after a second. */
-const ATTEMPT_MS = 1_500
+/** Enough for a line that is gone for a moment: the system asks again after one and after three seconds. */
+const ATTEMPT_MS = 3_500
 
 /**
  * Give each address of a server longer to answer. With 250 ms, a server that is a little slower than that counts as
