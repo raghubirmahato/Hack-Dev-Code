@@ -203,6 +203,32 @@ export function mayHoldPreference(text: string): boolean {
     && (SOUNDS_LIKE.test(text) || THEIR_DATE.test(text) || NEPALI_OR_HINDI.test(text.normalize('NFC')))
 }
 
+/** Nepali verbs as people type them, up to the ending that says not. */
+const NEPALI_STEMS = 'kha+|piu|gar|ga|ja|bas|bol|her|sun|kin|lagau|la|man ?par|manpar|man|rakh|lekh|padh|sak|hu|par|mil|chaha|paun?|dekh|jan|aa?u|di'
+/**
+ * Words of Nepali and Hindi in Latin letters that say not. "khanna" is also a family name, so with a capital inside a
+ * sentence it counts for nothing.
+ */
+const SAYS_NOT = new RegExp(String.raw`(?<![\p{L}\p{N}_./-])(?:(?:${NEPALI_STEMS})(?:n?d[ae]?i?n[ae]?u?|nna|i?nna|enau?|ina)|chh?ai?na|haina|nahi+n?|nahee`
+  + String.raw`|mat (?:kar|kha|ja|bol|use|de|lo|rakh)\p{L}*)(?![\p{L}\p{N}_]|[./-][\p{L}\p{N}])`, 'gu')
+/** English words and names that look like one of them. */
+const NO_NOT = new Set(['china', 'dina', 'gina', 'gana', 'mana', 'jana', 'khana', 'hunt', 'janna', 'sunna', 'manna', 'lana', 'diana', 'garden'])
+
+/**
+ * A note on the words of a message that turn its meaning round in Nepali or Hindi typed in Latin letters. Models read
+ * "Ma masu khanna" (I do not eat meat) as its opposite now and then, however clearly their instructions explain it.
+ * @param text - what the person said.
+ * @returns the note to put beside the message, or an empty text.
+ */
+export function sayingNot(text: string): string {
+  const plain = text.replace(/^\p{Lu}/gmu, letter => letter.toLowerCase())
+  const found = [...new Set(plain.match(SAYS_NOT) ?? [])].filter(word => !NO_NOT.has(word)).slice(0, 5)
+  if (found.length === 0) return ''
+  const eats = found.some(word => /^kha+n?n[nd]/u.test(word)) ? ' ("khanna" = do NOT eat, "khanchhu" = eat)' : ''
+  return `In the person's message, ${found.map(word => `"${word}"`).join(', ')} says NOT, if it is Nepali or Hindi${eats}: `
+    + 'that sentence tells what they do NOT do, have or want. Answer and store it that way round.'
+}
+
 /** The person as the one who does, wants or cannot do something, not somebody or something of theirs. */
 const ABOUT_THE_PERSON = new RegExp(String.raw`\b(?:the )?(?:user|person) (?:(?:always|never|usually|only|also|really|strongly|generally) )?`
   + String.raw`(?:prefers?|wants?|likes?|dislikes?|hates?|loves?|needs?|avoids?|expects?|asked|asks|cannot|can't|does(?: not|n't)|must|rounds?|writes?|reads?|`

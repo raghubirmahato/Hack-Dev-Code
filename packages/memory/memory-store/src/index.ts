@@ -65,7 +65,7 @@ export type { Repair, Rescue } from './backup.ts'
 export type { BackupFile, BackupKeep } from './backup.ts'
 export type { ModelQuestion } from './ask.ts'
 export { holdsSecret, requestedText } from './lessons.ts'
-export { hasPassed } from './preferences.ts'
+export { hasPassed, sayingNot } from './preferences.ts'
 export type { BroughtIn, LearnedFact, LearnedLesson, LearnedMemory } from './transfer.ts'
 export type * from './types.ts'
 

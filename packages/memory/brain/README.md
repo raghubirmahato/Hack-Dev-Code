@@ -117,7 +117,7 @@ This request brought to mind the following from sources the person had you study
 
 #### Token effect
 
-At most about 700 tokens (`recallChars`), 1,700 more when lessons with ready calls fit the request, and nothing for most requests. A subagent gets at most about 600 tokens, once.
+A message with a Nepali or Hindi word for "not" in Latin letters, such as "khanna", gets a line that says so (about 60 tokens), because models read such a sentence as its opposite now and then. At most about 700 tokens (`recallChars`), 1,700 more when lessons with ready calls fit the request, and nothing for most requests. A subagent gets at most about 600 tokens, once.
 
 #### KV Cache effect
 

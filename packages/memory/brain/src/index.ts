@@ -15,7 +15,7 @@ import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
 import { createUserMessage, type ContextFormed, type UserMessage } from '@hackdevcode/dsh-llm'
 import { extractTextContent } from '@hackdevcode/dsh-llm/message'
 import type { Session, SessionEvent } from '@hackdevcode/dsh-session'
-import { hasPassed, LESSON_NEARNESS, LESSON_STANDS_OUT, requestedText, type ProceduralPlaybook } from '@hackdevcode/dsh-memory-store'
+import { hasPassed, LESSON_NEARNESS, LESSON_STANDS_OUT, requestedText, sayingNot, type ProceduralPlaybook } from '@hackdevcode/dsh-memory-store'
 import type {} from '@hackdevcode/dsh-system-prompt'
 import { transcribeAudioFile } from '@hackdevcode/dsh-tool-audio'
 import type { ToolExecution } from '@hackdevcode/dsh-tools'
@@ -302,8 +302,9 @@ export class BrainService extends Service {
         } catch (error) {
           // Remembering is a bonus: without it the request goes on as it is.
           this.ctx.logger.warn('brain: nothing recalled for session %s: %s', agent.session.id, error)
-          return decision
+          text = ''
         }
+        if (!child) text = [sayingNot(cue), text].filter(part => part !== '').join('\n\n')
         if (text === '') return decision
         return { ...decision, messages: decision.messages.concat(createUserMessage({
           content: [{ type: 'text', text: `<system-reminder>\n${text}\n</system-reminder>` }], source: { kind: 'brain-recall', form: 'recall' },

@@ -464,7 +464,7 @@ describe('lessons from finished tasks', () => {
     await ctx.memoryStore.finishLessons()
     expect((await ctx.memoryStore.listPlaybooks()).map(({ name }) => name)).toEqual(['a-guess'])
     type Append = (type: string, data: object, op?: object) => void
-    const next: Append = (type, data, op) => { (session.append.bind(session) as Append)(type, data, op) }
+    const next: Append = (type, data, op) => { (session.append.bind(session) as unknown as Append)(type, data, op) }
     next('turn/start', { turn: 2 })
     next('user/message', createUserMessage({ content: [{ type: 'text', text: 'continue' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
     WORK.forEach(([name, args, error], at) => {

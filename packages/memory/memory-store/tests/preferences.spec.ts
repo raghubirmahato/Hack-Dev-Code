@@ -9,7 +9,7 @@ import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { createLiveSession, MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import MemoryStoreService from '../src/index.ts'
 import type { Config } from '../src/types.ts'
-import { isStanding, mayHoldPreference, parsePreferences } from '../src/preferences.ts'
+import { isStanding, mayHoldPreference, parsePreferences, sayingNot } from '../src/preferences.ts'
 
 class ScriptedAdapter extends LlmAdapter {
   readonly requests: GenerateOptions[] = []
@@ -46,6 +46,23 @@ async function host(config: Config = {}): Promise<{ ctx: Context; adapter: Scrip
   }
   return { ctx, adapter, say }
 }
+
+describe('words that say not in Nepali and Hindi in Latin letters', () => {
+  it.each([
+    ['Ma masu khanna. Suggest one dinner in one line.', 'khanna'], ['ma raksi piudina', 'piudina'], ['Malai yo man pardaina', 'man pardaina'],
+    ['Main doodh nahin peeta', 'nahin'], ['mero ghar ma internet chaina', 'chaina'], ['Ma maachha khanchhu tara kukhura khandina', 'khandina'],
+    ['yo file delete nagara, ma testo gardina', 'gardina'], ['Hindi me baat mat karo', 'mat karo'],
+  ])('notes them in %s', (text, word) => {
+    expect(sayingNot(text)).toContain(`"${word}"`)
+  })
+
+  it.each([
+    'Ma masu khanchhu', 'Write to Mr Khanna about the China trip', 'Aaja khana ke banaune?', 'Put the yoga mat in the garden', 'Dina and Gina like henna',
+    'Fix src/khanna.ts and the retina images', 'I do not eat meat', 'const chaina_x = 1',
+  ])('says nothing about %s', (text) => {
+    expect(sayingNot(text)).toBe('')
+  })
+})
 
 describe('preferences from what a person says', () => {
   it('looks back on a wish in a quick chat before newer messages push it out', async () => {
