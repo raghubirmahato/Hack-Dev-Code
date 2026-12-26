@@ -9,6 +9,7 @@ import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { createLiveSession, MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import MemoryStoreService from '../src/index.ts'
 import type { Config } from '../src/types.ts'
+import { joinCalls, splitCalls } from '../src/calls.ts'
 import { followed, parseLesson, requestedText, sameJob, taskRecord } from '../src/lessons.ts'
 
 const LESSON = {
@@ -99,6 +100,163 @@ describe('playbooks for the same job', () => {
     await store.upsertPlaybook({ name: 'mode', trigger: 'Another mode', steps: other })
     expect((await store.tidyMemory()).mergedDuplicates).toBe(1)
     expect((await store.listPlaybooks()).map(({ name }) => name).toSorted()).toEqual(['mode', 'type-and-read'])
+  })
+})
+
+describe('desktop calls of a lesson', () => {
+  type Step = Record<string, unknown>
+  const sequence = (...steps: Step[]): string => `desktop_sequence ${JSON.stringify({ steps })}`
+  const click = (name: string, more: Step = {}): Step => ({ action: 'element', element_action: 'click', name, ...more })
+  const join = (...steps: string[]): string[] => joinCalls(steps, 1_800)
+  /** The steps of the one call that a lesson step holds. */
+  const stepsOf = (step = ''): Step[] => (JSON.parse(step.slice(step.indexOf('{'))) as { steps: Step[] }).steps
+  const SETTLE = { action: 'wait', stable: true, timeout_ms: 3_000, optional: true }
+  const SAVE = [
+    `Open Mousepad: ${sequence({ action: 'launch', app: 'Mousepad' }, { action: 'wait', title: 'Mousepad' }, { action: 'read' })}`,
+    `Enter the text and open Save As: ${
+      sequence({ action: 'type', text: '<text>' }, click('Save As...'), { action: 'wait', title: 'Save' }, { action: 'read' })
+    }`,
+    `Open the path entry: ${sequence({ action: 'keys', keys: 'ctrl+l' }, { action: 'read' })}`,
+    `Type the path: ${sequence({ action: 'type', text: '<path>' }, { action: 'read', title: 'Save As' })}`,
+    `Save: ${sequence(click('Save'), { action: 'read' })}`,
+  ]
+
+  it('become one when nothing is decided between them', () => {
+    const joined = join(...SAVE)
+    expect(joined).toHaveLength(1)
+    expect(joined[0]?.split(': desktop_sequence ')[0]).toBe('Open Mousepad; Enter the text and open Save As; Open the path entry; Type the path; Save')
+    expect(stepsOf(joined[0])).toEqual([
+      { action: 'launch', app: 'Mousepad' }, { action: 'wait', title: 'Mousepad' }, { action: 'type', text: '<text>' }, click('Save As...'),
+      { action: 'wait', title: 'Save' }, { action: 'keys', keys: 'ctrl+l' }, SETTLE, { action: 'type', text: '<path>' },
+      { action: 'wait', title: 'Save As' }, click('Save'), { action: 'read' },
+    ])
+    expect(parseLesson({ ...LESSON, steps: SAVE }, '/w')?.steps).toEqual([...joined, 'Avoid: plain mode'])
+  })
+
+  it('become one from single calls, with a wait for each new window and a look at the end', () => {
+    const joined = join(
+      'Open Settings with desktop_open {"app":"Settings"}.', 'List the windows: desktop_window {"action":"list"}',
+      'Open the page: desktop_element {"action":"invoke","name":"Custom Shortcuts","then_read":true}',
+      'Fill the form with desktop_fill {"title":"Add Shortcut","fields":[{"field":"Name","value":"<name>"}]}.',
+    )
+    expect(joined).toHaveLength(1)
+    expect(stepsOf(joined[0])).toEqual([
+      { action: 'open', app: 'Settings' }, { action: 'wait', title: 'Settings' }, { action: 'element', element_action: 'invoke', name: 'Custom Shortcuts' },
+      { action: 'wait', title: 'Add Shortcut' }, { action: 'fill', title: 'Add Shortcut', fields: [{ field: 'Name', value: '<name>' }], then_read: true },
+    ])
+  })
+
+  it('stay as they are when anything is unclear', () => {
+    const open = 'Open it: desktop_open {"app":"Shop"}'
+    const entry = `Open Entry: ${sequence(click('Entry', { title: 'Shop' }))}`
+    for (const next of [
+      'Press it: desktop_element {"action":"click","index":4,"title":"Shop"}', 'Set it: desktop_element {"action":"set_value","value":"<path>"}',
+      'Press it: desktop_element {"action":"click","name":"Add","window":<window id>}', 'Point at it: desktop_pointer {"x":4,"y":5}',
+      `Drag it: ${sequence({ action: 'drag', x: 1, y: 2, to_x: 3, to_y: 4 })}`, 'Add it: desktop_sequence {"steps":[{"action":"element"',
+      `If a tip shows, close it: ${sequence(click('Got it', { title: 'Shop' }))}`, `Two match, so read again and disambiguate: ${sequence(click('Add', { title: 'Shop' }))}`,
+      `Add it: ${sequence(click('Add', { title: 'Shop' }))}, or press ctrl+n`, 'The form is a separate window.', 'Look it up with bash: cat <path>',
+      // Input that names no window, after a click that may have opened one.
+      `Type it: ${sequence({ action: 'type', text: '<item>' })}`, `Save it: ${sequence(click('Save'))}`,
+      // What only a look tells.
+      `Type it: ${sequence({ action: 'type', text: '<the number shown>', title: 'Shop' })}`,
+    ]) expect(join(entry, next), next).toEqual([entry, next])
+    // An app whose file or window is not named could have opened anything.
+    const typed = 'Type it: desktop_type {"text":"<text>"}'
+    expect(join(open, typed)).toEqual([open, typed])
+    const file = 'Open it: desktop_open {"target":"<path>"}', list = 'desktop_window {"action":"list"}', press = 'Press it: desktop_element {"action":"click","name":"Reports"}'
+    expect(join(file, list, press)).toEqual([file, list, press])
+  })
+
+  it('stay apart around what deletes, sends or confirms', () => {
+    const pick = `Pick it: ${sequence(click('<entry>', { title: 'Shop' }), { action: 'read' })}`
+    const after = `Open Reports: ${sequence(click('Reports', { title: 'Shop' }))}`
+    for (const step of [
+      click('Delete entry', { title: 'Shop' }), click('Send', { title: 'Shop' }), click('Yes', { title: 'Shop' }), click('Replace', { title: 'Shop' }),
+      { action: 'keys', keys: 'delete', title: 'Shop' }, { action: 'keys', keys: 'enter', title: 'Shop' },
+      { action: 'keys', keys: 'space', title: 'Shop' }, { action: 'keys', keys: 'alt+n', title: 'Shop' }, { action: 'keys', keys: 'y', title: 'Shop' },
+      click('\u0939\u091f\u093e\u090f\u0901', { title: 'Shop' }),
+      { action: 'fill', title: 'Shop', fields: [{ field: 'To', value: '<name>' }], submit: 'Send' },
+    ]) {
+      const risky = `Go on: ${sequence(step)}`
+      expect(join(pick, risky, after)).toEqual([pick, risky, after])
+    }
+    // Enter for what the same call typed was one step of the task already; what it did is still looked at.
+    const run = `Run it: ${sequence({ action: 'type', text: '<command>', title: 'Terminal' }, { action: 'keys', keys: 'enter' })}`
+    const joined = join('Open it: desktop_open {"app":"Terminal"}', run, after)
+    expect(joined).toHaveLength(2)
+    expect(joined[1]).toBe(after)
+    // What is typed and sent goes nowhere that an earlier click only chose.
+    const contact = `Open the contact: ${sequence(click('<contact>', { title: 'Chat' }))}`
+    const message = `Write to them: ${sequence({ action: 'type', text: '<message>', title: 'Chat' }, { action: 'keys', keys: 'enter' })}`
+    expect(join(contact, message)).toEqual([contact, message])
+    // Saving may ask whether to replace the file.
+    const save = `Save: ${sequence(click('Save', { title: 'Save As' }))}`
+    expect(join(save, after)).toEqual([save, after])
+  })
+
+  it('do not wait for the window of an optional step, and keep warnings and what to read', () => {
+    const entry = `Open Entry: ${sequence(click('Entry', { title: 'Shop' }))}`
+    const tip = click('Got it', { title: 'Tip', optional: true })
+    const joined = join(entry, `Close the tip: ${sequence(tip)}`)
+    expect(joined).toHaveLength(1)
+    expect(stepsOf(joined[0])).toEqual([click('Entry', { title: 'Shop' }), SETTLE, { ...tip, then_read: true }])
+    for (const next of [
+      `Avoid this: ${sequence(click('Add', { title: 'Shop' }))}`, `Read the total: ${sequence({ action: 'read', title: 'Shop' })}`,
+    ]) expect(join(entry, next), next).toEqual([entry, next])
+    // Nothing says which window is in front when a lesson begins with a look.
+    const look = 'List the windows: desktop_window {"action":"list"}', typed = 'Type it: desktop_type {"text":"<text>"}'
+    expect(join(look, typed)).toEqual([look, typed])
+  })
+
+  it('keep a look whose result a later step needs', () => {
+    const list = 'List the windows: desktop_window {"action":"list"}', open = 'Open it: desktop_open {"target":"<image>"}'
+    const ocr = 'Read the text: desktop_ocr {"window":"<window id>"}'
+    expect(join(open, list, ocr)).toEqual([open, list, ocr])
+    const entry = `Open Entry: ${sequence(click('Entry', { title: 'Shop' }), { action: 'read' })}`, form = `Open the form: ${sequence(click('Add entry', { title: 'Shop' }))}`
+    const note = "Write it down with bash: echo '<total>'"
+    expect(join(entry, form, note)).toEqual([entry, form, note])
+    expect(join(entry, form)).toHaveLength(1)
+    // What was read before a window closes may be what was asked for.
+    const close = 'Close it: desktop_window {"action":"close","title":"Shop"}'
+    expect(join(entry, close)).toEqual([entry, close])
+    // A list at the end tells more than a read.
+    expect(join(form, list)).toEqual([form, list])
+  })
+
+  it('begin anew at the limits and are split between steps, never inside one', () => {
+    const presses = (count: number): Step[] => Array.from({ length: count }, (_, at) => click(`Control ${String(at)}`, { title: 'Shop' }))
+    const long = `Press them: ${sequence(...presses(14))}`
+    expect(join(long, long)).toEqual([long, long])
+    const short = `Press them: ${sequence(...presses(16))}`
+    expect(joinCalls([short, short], 10_000)).toEqual([short, short])
+    const stored = parseLesson({ ...LESSON, avoid: '', steps: [`Press them: ${sequence(...presses(40))}`] }, '/w')?.steps ?? []
+    expect(stored.length).toBeGreaterThan(1)
+    for (const step of stored) expect(step.length).toBeLessThanOrEqual(1_800)
+    expect(stored.flatMap(stepsOf)).toEqual(presses(40))
+    expect(splitCalls(sequence({ action: 'type', text: 'x'.repeat(2_000) }), 1_800)).toBeUndefined()
+  })
+
+  it('are the same job and followed alike, joined or not', () => {
+    const joined = join(...SAVE)
+    expect(sameJob(SAVE, joined)).toBe(true)
+    const other = [`Work it out: ${sequence({ action: 'launch', app: 'Calculator' }, click('Seven'), { action: 'read' })}`]
+    for (const [actions, did] of [[SAVE, true], [other, false]] as const) {
+      const worked = actions.map(step => `${step.slice(step.indexOf('desktop_'))} -> ok`)
+      expect(followed(SAVE, worked)).toBe(did)
+      expect(followed(joined, worked)).toBe(did)
+      expect(sameJob(SAVE, actions)).toBe(did)
+      expect(sameJob(joined, actions)).toBe(did)
+    }
+  })
+
+  it('are asked for as one call, and files that repeat what a window said are no lesson', async () => {
+    const { ctx, adapter } = await host()
+    await play(ctx, WORK)
+    await ctx.memoryStore.finishLessons()
+    const asked = JSON.stringify(adapter.requests[0]?.system)
+    expect(asked).toContain('wait for its title and go on in the same call')
+    expect(asked).toContain('own data files to check what its window already said')
+    expect(await ctx.memoryStore.getSessionDigest('asks-no-outcome', '/work/shop')).toContain('record only one that failed')
   })
 })
 

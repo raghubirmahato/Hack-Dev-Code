@@ -66,7 +66,7 @@ export function formatMemoryDigest(
   if ((episodes.length === 0 && playbooks.length === 0) || maxChars <= 0) return ''
 
   const intro = '## Memory Digest\n'
-    + 'Snapshot fixed at session start; use `memory_recall` for deeper lookups and `memory_store` to save new facts or playbook outcomes.'
+    + 'Snapshot fixed at session start; use `memory_recall` for deeper lookups and `memory_store` to save new facts. A playbook that works is counted by itself; record only one that failed.'
   const bullets = (facts: readonly EpisodicMemory[]): string[] => facts.map((episode) => {
     const tagPrefix = episode.tags.length > 0 ? `[${episode.tags.join(', ')}] ` : ''
     const scopeSuffix = episode.scope !== 'global' ? ` (scope: ${episode.scope})` : ''

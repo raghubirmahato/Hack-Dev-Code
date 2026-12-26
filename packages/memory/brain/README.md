@@ -57,6 +57,7 @@ The parts follow what is known about human memory.
 - **Connecting.** `connect` finds the passage that holds both ideas, or the chain of shared concepts that leads from one to the other, also across sources.
 - **Knowing what is not there.** Recall names words of the question that a source never uses, so an agent stops searching early.
 - **Subagents** get up to two lessons (at most 2,400 characters) that fit the task they were started with, once; no facts and no passages, which are their parent's to pass on.
+- **The right lesson.** Up to three playbooks come to mind by the words of their name and trigger, the best first. A word that few stored playbooks hold weighs more, and everyday words of desktop work (open, close, window, file) weigh little. A playbook that shares three words is enough when one of them is telling.
 - **Certainty.** Recall speaks up only when a passage holds at least three telling words of a sentence and most of their weight. On 40 questions about a Python book and 15 unrelated requests, no unrelated request brought anything up.
 - **Measured** on 70 questions about a 332-page book: asked as a person says it, the right passage came first for 25 and among five for 49; asked again in the agent's own words, 54 and 65; with notes, 58 and 64 for about 190,000 tokens, which is why notes are not made by default. The shown gist held the answer in 90% of cases at 39% of the length.
 

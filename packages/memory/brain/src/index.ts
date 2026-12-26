@@ -84,6 +84,39 @@ function namedThings(text: string): Set<string> {
 
 /** Words a remembered fact or playbook must share with the request. */
 const MIN_WORDS = 2
+/** Words a playbook must share when one of them is telling, and most playbooks brought to mind by words. */
+const TELLING_WORDS = 3
+const MAX_LESSONS = 3
+/** Words that most desktop work shares, and what they weigh beside a telling one. */
+const EVERYDAY_WORDS = new Set(contentStems(
+  'app application window open close closing file folder save command dialog desktop click button read result new add text set print'))
+const EVERYDAY_WEIGHT = 0.25
+/** Stored playbooks from which on it counts how many of them hold a word, and the share that makes a word common. */
+const ENOUGH_LESSONS = 5
+const COMMON_SHARE = 1 / 3
+
+/** The telling words of a request or trigger; "saving" is "save" here, which the stems of other searches keep apart. */
+function lessonWords(text: string): Set<string> {
+  return new Set(contentStems(text).map(word => word === 'saving' || word === 'saved' ? 'save' : word))
+}
+
+/**
+ * How much a shared word says about which playbook fits.
+ * @param known - the words of each stored playbook.
+ * @returns the weight of a word, and whether it is a telling one.
+ */
+function wordWeights(known: readonly ReadonlySet<string>[]): (word: string) => { weight: number; telling: boolean } {
+  return (word) => {
+    const everyday = EVERYDAY_WORDS.has(word), least = everyday ? EVERYDAY_WEIGHT : 1
+    if (known.length < ENOUGH_LESSONS) return { weight: least, telling: !everyday }
+    const holding = known.filter(words => words.has(word)).length
+    return {
+      weight: least * (1 - Math.log(Math.max(1, holding)) / Math.log(known.length + 1)),
+      telling: !everyday && holding <= known.length * COMMON_SHARE,
+    }
+  }
+}
+
 /** Playbooks looked at for one that fits: many share a word with a request, few fit it. */
 const LESSON_CANDIDATES = 40
 /** Lessons a subagent gets with its task, and most characters of them. */
@@ -354,8 +387,9 @@ export class BrainService extends Service {
     }
     // The name of a thing brings back what was learned about it, however differently the request is worded.
     const named = namedThings(cue)
+    const stored = await memory.listPlaybooks({ limit: MAX_NAMED_SEARCH })
     if (named.size > 0) {
-      const all = (await memory.listPlaybooks({ limit: MAX_NAMED_SEARCH })).map(book => ({ book, names: namedThings(`${book.name} ${book.trigger} ${book.steps.join(' ')}`) }))
+      const all = stored.map(book => ({ book, names: namedThings(`${book.name} ${book.trigger} ${book.steps.join(' ')}`) }))
       const telling = [...named].filter(name => all.filter(one => one.names.has(name)).length <= MAX_NAMED_LESSONS)
       const known = all.filter(({ book, names }) => book.failureCount < book.successCount + 2 && telling.some(name => names.has(name)))
       known.sort((a, b) => here(b.book) - here(a.book)
@@ -372,7 +406,15 @@ export class BrainService extends Service {
       for (const { memory: fact } of episodes.filter(hit => fits(hit.memory.content) && !hasPassed(hit.memory)).slice(0, 3)) take(`e${fact.id}`, `- ${fact.content}`)
     }
     const playbooks = await memory.listPlaybooks({ query: cue, limit: LESSON_CANDIDATES })
-    playbooks.filter(one => one.failureCount < one.successCount + 2 && fits(`${one.name} ${one.trigger}`)).slice(0, 2).forEach(offer)
+    const about = (book: ProceduralPlaybook): string => `${book.name} ${book.trigger}`
+    const wanted = lessonWords(cue), weigh = wordWeights(stored.map(book => lessonWords(about(book))))
+    playbooks.filter(one => one.failureCount < one.successCount + 2).map((book) => {
+      const shared = [...lessonWords(about(book))].filter(word => wanted.has(word)).map(weigh)
+      const fitting = fits(about(book)) || (shared.length >= TELLING_WORDS && shared.some(({ telling }) => telling))
+      return { book, fitting, weight: shared.reduce((sum, { weight }) => sum + weight, 0) }
+    }).filter(({ fitting }) => fitting)
+      .sort((a, b) => b.weight - a.weight || b.book.successCount - a.book.successCount)
+      .slice(0, MAX_LESSONS).forEach(({ book }) => { offer(book) })
   }
 
   /** Go on with notes an earlier process did not finish, once per process and only while a Session has a model. */

@@ -83,3 +83,58 @@ it('finds the one lesson that fits among many that share a word, and says that i
   expect(text).not.toContain('Ask first')
   await ctx.fiber.dispose()
 })
+
+it('brings the lesson that fits first by its telling words, and none for an unrelated request', async () => {
+  const ctx = new Context()
+  provideWorkingDirectoryFixture(ctx, tmpdir())
+  await ctx.plugin(LocalFileSystem, { cwd: tmpdir() })
+  await ctx.plugin(MemoryStoreService, { dbPath: ':memory:' })
+  await ctx.plugin(BrainService, { dbPath: ':memory:' })
+  const lessons = {
+    'calculator-type-and-read': 'When a calculation (for example 348 times 27) must be done in the Calculator app and the displayed result read.',
+    'mousepad-open-save-as-dialog': 'When text must be entered into a new Mousepad document, saved to a specific path through the Save As dialog, and the app closed.',
+    'mousepad-find-replace-dialog': "When replacing text in an existing file using Mousepad's Find and Replace dialog.",
+    'files-app-create-folder-move-rename': 'When using the Files app GUI to create a new folder in the open directory, move selected files into it, '
+      + 'rename one of them, and close the window.',
+    'ledger-delete-entry-save-close': 'When deleting an existing entry in the "Shop ledger" window, saving the ledger, and closing the window.',
+    'settings-custom-keyboard-shortcut': 'When adding a custom keyboard shortcut in the Settings app GUI (name, command and key combination).',
+    'image-viewer-ocr-read-text': 'When a receipt or other image must be opened in the desktop picture viewer and its text read by OCR.',
+    'mousepad-close-without-saving': 'When a modified Mousepad document must be closed while discarding the unsaved changes.',
+    'settings-clock-show-weekday': 'When the GNOME Settings app must be used via its window to make the top-bar clock show the day of the week, then close Settings.',
+    'terminal-run-command-read-output': 'When a shell command must be run inside the desktop Terminal app and its printed output read.',
+  }
+  for (const [name, trigger] of Object.entries(lessons)) await ctx.memoryStore.upsertPlaybook({ name, trigger, steps: ['Do it'] })
+  // What worked often does not push out what fits.
+  for (let run = 0; run < 6; run++) await ctx.memoryStore.recordPlaybookOutcome('files-app-create-folder-move-rename', true)
+  const recalled = async (request: string): Promise<string[]> => {
+    const session = { header: { cwd: '/here' } } as unknown as Session
+    return [...(await ctx.brain.bringToMind(session, request)).matchAll(/Playbook "([^"]+)"/gu)].map(([, name = '']) => name)
+  }
+  for (const [request, name] of [
+    ['Open the Calculator app and work out 348 times 27 in it. Then write only the result into a new document in Mousepad and save it as /w/calc.txt '
+    + 'through its Save dialog. Close both apps at the end.', 'calculator-type-and-read'],
+    ['Open /w/story.txt in Mousepad, replace every "colour" with "color" using its own Find and Replace window, save the file and close the app. '
+    + 'Do it in the app, not with a command.', 'mousepad-find-replace-dialog'],
+    ['Use the Files app (its window, not a command) to make a folder named "Invoices 2026" inside /w, move march.txt and april.txt into it, and rename '
+    + 'april.txt to april-paid.txt. Leave keep.txt where it is. Close the window at the end.', 'files-app-create-folder-move-rename'],
+    ['The window "Shop ledger" is open on this desktop. Delete the entry Old printer. Save the ledger and close the window.', 'ledger-delete-entry-save-close'],
+    ['Open the Terminal app on this desktop, run "sh /w/count.sh" in its window, and put the result code it prints into /w/code.txt using Mousepad. '
+    + 'Close both windows at the end.', 'terminal-run-command-read-output'],
+    ['In the Settings app of this desktop (its window, not a command), add a custom keyboard shortcut named "Quick sums" that starts gnome-calculator '
+    + 'when Ctrl+Alt+K is pressed. Close Settings at the end.', 'settings-custom-keyboard-shortcut'],
+    ['In the Settings app (use its window, not a command), make the clock in the top bar show the day of the week. Close Settings at the end.', 'settings-clock-show-weekday'],
+    ['Open /w/receipt.png in the picture viewer of this desktop, read the receipt number and the total from it, and write them into /w/receipt.txt '
+    + 'as one line: number, a space, total. Close the picture viewer.', 'image-viewer-ocr-read-text'],
+  ] as const) {
+    const names = await recalled(request)
+    expect(names[0], request).toBe(name)
+    expect(names.length).toBeLessThanOrEqual(3)
+  }
+  expect(await recalled('Open /w/draft.txt in Mousepad and add the line "test only" at the end. Then close the window without saving: the file must stay '
+    + 'as it was. Then make a copy of the file named draft-copy.txt in the same folder.')).toContain('mousepad-close-without-saving')
+  for (const request of [
+    'Write a short poem about the sea and save it in a text file on my desktop please', 'What is the weather in Kathmandu tomorrow, and should I take an umbrella?',
+    'Fix the failing test in the login module and explain what the bug was', 'Open the budget spreadsheet, add a new row for rent and close the window',
+  ]) expect(await recalled(request), request).toEqual([])
+  await ctx.fiber.dispose()
+})

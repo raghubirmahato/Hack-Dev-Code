@@ -34,7 +34,7 @@ const PLAYBOOKS_IN_FULL = 3
 export function registerMemoryTools(ctx: Context, service: MemoryStoreService): () => void {
   const disposeStore = ctx.tools.register(defineTool({
     name: 'memory_store',
-    description: 'Persist an episodic fact, create or update a procedural playbook, record whether applying a playbook succeeded, or forget what the person wants forgotten.',
+    description: 'Persist an episodic fact, create or update a procedural playbook, record that a playbook failed (one that works is counted by itself), or forget what the person wants forgotten.',
     parameters: {
       kind: {
         type: 'string',
@@ -87,7 +87,7 @@ export function registerMemoryTools(ctx: Context, service: MemoryStoreService): 
       },
       succeeded: {
         type: 'boolean',
-        description: 'Required for kind "outcome". True if applying the playbook succeeded, false if it failed.',
+        description: 'Required for kind "outcome". False when following the playbook failed. A playbook that works is counted by itself; record only one that failed.',
       },
     },
     output: {

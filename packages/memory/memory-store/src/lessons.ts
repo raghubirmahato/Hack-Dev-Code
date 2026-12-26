@@ -12,6 +12,7 @@
 import type { UserMessage } from '@hackdevcode/dsh-llm'
 import { extractTextContent } from '@hackdevcode/dsh-llm/message'
 import type { SessionEvent } from '@hackdevcode/dsh-session'
+import { joinCalls, splitCalls } from './calls.ts'
 import type { UpsertPlaybookInput } from './types.ts'
 
 declare module '@hackdevcode/dsh-llm' {
@@ -59,6 +60,8 @@ const COMPLAINT = /^\s*(?:\w*error|fatal|failed|usage)\b\s*:.*$/imu
 /** Tools that run a program, whose complaint is as good as a failed call's message. */
 const SHELLS: ReadonlySet<string> = new Set(['bash', 'pwsh', 'shell'])
 const MAX_STEPS = 8
+/** Most parts that the steps make when too long calls are split. */
+const MAX_PARTS = 16
 /** Most characters of a step, and of one that holds a whole call to make again. */
 const STEP_CHARS = 400
 const CALL_CHARS = 1_800
@@ -282,6 +285,13 @@ export function followed(steps: readonly string[], actions: readonly string[]): 
   return met >= (words.size + wanted.size) * FOLLOWED_SHARE
 }
 
+/** A step at its length; one with calls that are too long is split between them, never inside one that can be read. */
+function fitted(step: string): string[] {
+  if (!WINDOW_CALL.test(step)) return [cut(step, STEP_CHARS)]
+  const whole = cut(step, CALL_CHARS)
+  return whole.length < CALL_CHARS ? [whole] : splitCalls(step, CALL_CHARS)?.map(part => cut(part, CALL_CHARS)) ?? [whole]
+}
+
 /**
  * Read one lesson of the model's answer.
  * @param lesson - the lesson as the model wrote it.
@@ -294,9 +304,9 @@ export function parseLesson(lesson: unknown, folder: string): UpsertPlaybookInpu
   const string = (key: string, max: number): string => typeof fields[key] === 'string' ? cut(fields[key], max) : ''
   const name = string('name', 80).toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-|-$/gu, '')
   const trigger = string('trigger', 300)
-  const steps = (Array.isArray(fields['steps']) ? fields['steps'] : [])
+  const told = (Array.isArray(fields['steps']) ? fields['steps'] : [])
     .filter((step): step is string => typeof step === 'string' && step.trim() !== '').slice(0, MAX_STEPS)
-    .map(step => cut(step, step.includes('desktop_sequence') ? CALL_CHARS : STEP_CHARS))
+  const steps = joinCalls(told, CALL_CHARS).flatMap(fitted).slice(0, MAX_PARTS)
   const avoid = string('avoid', 300)
   if (name === '' || trigger === '' || steps.length === 0) return undefined
   const input = {
