@@ -46,6 +46,8 @@ function fakeDirectory(calls: unknown[][]): McpDirectoryControl {
     },
     setSiteProfile: record('setSiteProfile'),
     setSite: record('setSite'),
+    setAppBlocked: record('setAppBlocked'),
+    blockedApps: () => [],
     installedApps: async (refresh) => {
       calls.push(['installedApps', refresh])
       return [{ key: 'calc', name: 'Calculator', kind: 'store', version: '11', publisher: 'Microsoft', executable: 'calc.exe', description: '', connected: '' }]
@@ -102,7 +104,7 @@ describe('Customize', () => {
     const customize = await harness(fakeDirectory([]))
     expect(remoteMethods(customize).map(entry => entry.method).sort()).toEqual([
       'addSite', 'chromeProfiles', 'connect', 'connectApp', 'disconnect', 'improveApp', 'installSkill', 'installedApps', 'openSite', 'read',
-      'refreshApp', 'removeApp', 'removeCustom', 'removeSite', 'removeSkill', 'saveCustom', 'setApp', 'setServer', 'setSite', 'setSiteProfile',
+      'refreshApp', 'removeApp', 'removeCustom', 'removeSite', 'removeSkill', 'saveCustom', 'setApp', 'setAppBlocked', 'setServer', 'setSite', 'setSiteProfile',
     ])
   })
 

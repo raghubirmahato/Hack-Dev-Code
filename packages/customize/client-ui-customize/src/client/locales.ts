@@ -17,6 +17,8 @@ export type CustomizeLocaleKey =
   | 'connectorClientIdRequired'
   | 'serversIntro' | 'serversCount' | 'serversCountOne' | 'serverSwitch' | 'serverCustom' | 'serverRemove' | 'serverSave' | 'serverFolders'
   | 'serverAddTitle' | 'serverCommand' | 'serverAdd' | 'pluginsNote' | 'listShowingCount'
+  | 'appsReach' | 'appAdd' | 'appAddHint' | 'appAddPath' | 'appAddName' | 'appNoMatchHint' | 'appBlock' | 'appAllow' | 'appBlocked'
+  | 'appBlockedNote' | 'appAllowedNote' | 'appMissing' | 'appMissingHint' | 'appByAgent'
   | 'appsIntro' | 'appsConnectedTitle' | 'appsInstalledTitle' | 'appsCount' | 'appsCountOne' | 'appsShowingCount'
   | 'appShowMore' | 'appReady' | 'appOff' | 'appStatusChecking' | 'appStatusLimited' | 'appStatusUnavailable'
   | 'appPlaybook' | 'appSwitch' | 'appRefresh' | 'appReconnect' | 'appNeedsReconnect' | 'appRemove'
@@ -133,11 +135,23 @@ export const en = {
   serverAdd: 'Add server',
   pluginsNote: 'Looking for plugins? Open the Plugins page and choose Discover.',
   listShowingCount: 'Showing {shown} of {total}',
-  appsIntro: 'Connect an app installed on this computer and agents can operate it. '
-    + 'Hack Dev Code reads the app (its command line, automation interfaces, file types and windows), works out whether '
-    + 'it is controlled through its command line, its windows or both, builds an MCP server for it and checks each tool. '
-    + 'An agent session then builds and tests the app\'s own operations and a guide, which become part of its tools and skill. '
-    + 'Problems agents hit later show on the card; Update has an agent fix them, and an app update is re-checked on its own.',
+  appsIntro: 'Connect an app and agents get tools made for it: its command line, its automation and its windows are read, and an agent '
+    + 'builds and tests operations for it. Problems agents meet later show on its card.',
+  appsReach: 'Agents can also use other apps on this computer through the desktop tools. Choose Never use for an app they must not open, '
+    + 'read or operate. This is a rule for agents, not a lock: a command they run can still start a program.',
+  appAdd: 'Add an app by its path',
+  appAddHint: 'For a program that is not in the list, such as a portable app or an AppImage.',
+  appAddPath: 'Full path of the program',
+  appAddName: 'App name (optional)',
+  appNoMatchHint: 'If the program is on this computer, add it by its path.',
+  appBlock: 'Never use',
+  appAllow: 'Allow again',
+  appBlocked: 'Never used',
+  appBlockedNote: 'Agents will not open, read or operate {name} any more.',
+  appAllowedNote: 'Agents may use {name} again.',
+  appMissing: 'Not found',
+  appMissingHint: 'This app is not on this computer any more, or it moved. Disconnect it, or read the list again after installing it.',
+  appByAgent: 'Connected by an agent',
   appsConnectedTitle: 'Connected apps',
   appsInstalledTitle: 'Installed apps',
   appsCount: '{count} apps',
@@ -150,7 +164,7 @@ export const en = {
   appStatusLimited: 'Limited',
   appStatusUnavailable: 'Unavailable',
   appPlaybook: 'Playbook recorded',
-  appSwitch: 'Offer {name} to agents',
+  appSwitch: 'Offer the tools of {name} to agents',
   appRefresh: 'Check again',
   appReconnect: 'Reconnect',
   appNeedsReconnect: 'Needs reconnect',
@@ -226,7 +240,7 @@ export const en = {
   appRecheckMapTitle: 'Open once and remap main window',
   appRecheckMapHint: 'Opens the app once on this desktop to rebuild its window map, then closes it.',
   appDisconnectModalTitle: 'Disconnect {name}',
-  appDisconnectWarning: 'This removes the generated MCP server and profile for {name}.',
-  appDisconnectPlaybookWarning: 'This will also permanently delete its recorded playbook.',
-  appDisconnectPauseHint: 'To stop offering this app to agents without deleting its setup, turn off its switch instead.',
+  appDisconnectWarning: 'Agents no longer get the tools of {name}. Connect it again within 30 days and its tested operations come back.',
+  appDisconnectPlaybookWarning: 'Its recorded playbook is kept for 30 days too, then deleted.',
+  appDisconnectPauseHint: 'To only pause its tools, turn its switch off instead. To keep agents away from the app, choose Never use.',
 }

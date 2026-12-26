@@ -4,7 +4,7 @@
  * @module
  */
 
-import type { AppChoice, AppStatus, InstalledAppRow } from './apps.ts'
+import type { AppChoice, AppStatus, BlockedAppEntry, InstalledAppRow } from './apps.ts'
 import type { ChromeProfilesListing } from './chrome-profiles.ts'
 import type { SiteProfileBinding, SiteSignIn } from './sites.ts'
 
@@ -282,6 +282,15 @@ export interface McpDirectoryControl {
    * @param id - the app's id.
    */
   removeApp(id: string): Promise<void>
+  /**
+   * Never let agents use an app, or let them again. While it is blocked its own tools are off, it cannot be connected,
+   * and the whole-desktop tools neither open, read, picture nor operate it.
+   * @param key - the app's key in the installed-app list, or that of a connected app.
+   * @param blocked - whether agents must not use it.
+   */
+  setAppBlocked(key: string, blocked: boolean): Promise<void>
+  /** The apps agents must not use, for the tools that operate the desktop. */
+  blockedApps(): readonly BlockedAppEntry[]
   /**
    * List the built-in and directory skills.
    * @returns the directory skills.

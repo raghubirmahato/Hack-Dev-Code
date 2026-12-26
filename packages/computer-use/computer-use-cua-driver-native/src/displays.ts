@@ -30,6 +30,8 @@ import { menuArea, nameItems, unnamedItems, type NamedItem } from './menu-names.
 import type { ControlCandidate, ScoredControlMatch } from './match.ts'
 import { elementRoutePlan, reResolveFromRead } from './heal.ts'
 import type { ElementRoute } from './heal.ts'
+import { guardedBackend } from './blocked-apps.ts'
+import type { BlockedApp } from './blocked-apps.ts'
 import { assertSafeOpenTarget } from './open-target.ts'
 import {
   defaultPlaybooksDir, deletePlaybook, listPlaybooks, loadPlaybook,
@@ -3700,6 +3702,8 @@ const EXPECT_SPEC = {
 
 /** Optional settings for {@link registerDisplayTools}. */
 export interface DisplayToolOptions {
+  /** The apps the person never lets agents use now. */
+  blockedApps?: () => readonly BlockedApp[]
   /** Override the directory storing desktop playbooks (defaults to `<home>/desktop-playbooks`). */
   readonly playbooksDir?: string | undefined
 }
@@ -3815,7 +3819,8 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
   let sent = 0
   /** The windows of apps these tools started, by the name each was started with. */
   const startedAs = new RecentMap<number, { readonly app: string; readonly pid: number }>(REMEMBERED_WINDOWS)
-  const counted = countedInput(source, () => { sent++ })
+  const permitted = guardedBackend(source, () => toolOptions?.blockedApps?.() ?? [])
+  const counted = countedInput(permitted, () => { sent++ })
   const namedWindows = async (): Promise<WindowInfo[]> => (await counted.windows()).map((window) => {
     const started = startedAs.get(window.handle)
     // A handle is given out again once its window is closed.

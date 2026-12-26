@@ -7,7 +7,7 @@ import { MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import SkillRegistry from '@hackdevcode/dsh-skill'
@@ -185,6 +185,7 @@ describe('the mcpDirectory service', () => {
     connectors?: Record<string, { enabled: boolean; title?: string; url: string }>
     sites?: Record<string, SiteEntry>
     apps?: Record<string, AppEntry>
+    blockedApps?: Record<string, Directory.BlockedAppEntry>
     /** The installed apps App Control lists. */
     installed?: InstalledApp[]
     webServer?: boolean
@@ -227,7 +228,7 @@ describe('the mcpDirectory service', () => {
     await ctx.plugin(NativeToolRegistry)
     const state = {
       servers: start.servers ?? {}, custom: start.custom ?? {}, connectors: start.connectors ?? {},
-      sites: start.sites ?? {}, apps: start.apps ?? {},
+      sites: start.sites ?? {}, apps: start.apps ?? {}, blockedApps: start.blockedApps ?? {},
     }
     const home = start.home ?? await mkdtemp(join(tmpdir(), 'hackdev-directory-'))
     onTestFinished(() => rm(home, { recursive: true, force: true }))
@@ -326,6 +327,7 @@ describe('the mcpDirectory service', () => {
           servers: { get: () => state.servers }, custom: { get: () => state.custom }, connectors: { get: () => state.connectors },
           sites: { get: () => state.sites },
           apps: { get: () => state.apps },
+          blockedApps: { get: () => state.blockedApps },
           appLister: () => Promise.resolve(start.installed ?? []),
           appCheckDelayMs: start.checkDelay ?? 0,
           appCheckIntervalMs: start.checkDelay,
@@ -994,6 +996,77 @@ describe('the mcpDirectory service', () => {
     await control.removeApp('node-test')
     expect(state.apps).toEqual({})
     await expect(stat(dir)).rejects.toThrow()
+  }, 120_000)
+
+  it('connects a program by its path, and says so when it is gone', async () => {
+    const { control, state, home } = await mount({ installed: [nodeApp] })
+    // A copy that no list knows; small enough to make, and it answers --help like the program it is.
+    const program = join(home, process.platform === 'win32' ? 'portable.exe' : 'portable')
+    await copyFile(process.execPath, program)
+    await chmod(program, 0o755)
+    const { id } = await control.connectApp({ key: '', path: program, title: 'Portable' })
+    expect(state.apps[id]).toEqual({ enabled: true, key: program.toLowerCase(), title: 'Portable', path: program })
+    expect((await control.installedApps(true)).find(app => app.name === 'Portable')).toMatchObject({ connected: id, executable: program })
+    expect((await control.apps())[0]!.missing).toBeUndefined()
+    await rm(program, { force: true, maxRetries: 20, retryDelay: 200 })
+    await control.installedApps(true)
+    expect((await control.apps())[0]!.missing).toBe(true)
+    await expect(control.refreshApp(id)).rejects.toThrow('There is no program at')
+    // A path of a program the list has is that program.
+    await control.connectApp({ key: '', path: process.execPath })
+    expect(state.apps['node-test']).toEqual({ enabled: true, key: 'node-test' })
+  }, 120_000)
+
+  it('shows an app that was uninstalled as not found, but not when the list could not be read', async () => {
+    const installed = [nodeApp, { ...nodeApp, key: 'other', name: 'Other' }]
+    const { control } = await mount({ installed, apps: { gone: { enabled: true, key: 'gone', title: 'Gone' } } })
+    expect((await control.apps())[0]!.missing).toBeUndefined()
+    await control.installedApps(true)
+    expect((await control.apps())[0]!.missing).toBe(true)
+    await expect(control.refreshApp('gone')).rejects.toThrow('Gone is no longer installed, or it moved.')
+    installed.length = 0
+    await control.installedApps(true)
+    expect((await control.apps())[0]!.missing).toBe(true)
+    const empty = await mount({ installed: [], apps: { here: { enabled: true, key: 'here' } } })
+    await empty.control.installedApps(true)
+    expect((await empty.control.apps())[0]!.missing).toBeUndefined()
+  })
+
+  it('keeps what was learned about a disconnected app and brings it back with the app', async () => {
+    const { control, home, state } = await mount({ installed: [nodeApp] })
+    const { id } = await control.connectApp({ key: 'node-test' })
+    await writeFile(join(home, 'app-control', id, 'PLAYBOOK.md'), 'Learned.\n')
+    await control.removeApp(id)
+    expect(state.apps).toEqual({})
+    const old = join(home, 'app-control-removed', 'other.1000')
+    await mkdir(old, { recursive: true })
+    await control.connectApp({ key: 'node-test' })
+    expect(await readFile(join(home, 'app-control', id, 'PLAYBOOK.md'), 'utf8')).toBe('Learned.\n')
+    // Kept for a month only.
+    await control.removeApp(id)
+    await expect(stat(old)).rejects.toThrow()
+  }, 120_000)
+
+  it('keeps agents from an app the person blocked', async () => {
+    const { ctx, control, state } = await mount({ skills: true, installed: [nodeApp] })
+    const run = async (args: Record<string, unknown>) => {
+      const result = await executeToolFixture(ctx, { name: 'app_control', callId: ToolCallId('a1'), arguments: args, signal: new AbortController().signal })
+      return { isError: result.isError, text: result.content.map(block => block.type === 'text' ? block.text : '').join('') }
+    }
+    await run({ action: 'connect', app: 'node-test' })
+    expect(state.apps['node-test']).toEqual({ enabled: true, key: 'node-test', addedBy: 'agent' })
+    expect(control.blockedApps()).toEqual([])
+    await control.setAppBlocked('node-test', true)
+    expect(control.blockedApps()).toEqual([{ name: 'Node Test', executable: process.execPath }])
+    expect((await control.apps())[0]).toMatchObject({ blocked: true, enabled: true })
+    expect((await ctx.skills.list()).map(entry => entry.name)).not.toContain('app-node-test')
+    expect(await run({ action: 'connect', app: 'node-test' })).toMatchObject({ isError: true, text: expect.stringContaining('Agents may not use Node Test') as string })
+    expect((await run({ action: 'build', app: 'node-test' })).text).toContain('Agents may not use Node Test')
+    expect((await run({ action: 'installed' })).text).toContain('the person does not let agents use it')
+    await expect(control.setAppBlocked('nothing', true)).rejects.toThrow('no longer in the list')
+    await control.setAppBlocked('node-test', false)
+    expect(state.blockedApps).toEqual({})
+    expect((await ctx.skills.list()).map(entry => entry.name)).toContain('app-node-test')
   }, 120_000)
 
   it('names an app apart from a server that holds its name, and asks again for an app whose profile is gone', async () => {

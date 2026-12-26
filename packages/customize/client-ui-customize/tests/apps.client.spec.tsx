@@ -26,23 +26,23 @@ function at<T>(items: readonly T[], index: number): T {
 const INSTALLED: InstalledAppRow[] = [
   {
     key: 'calc', name: 'Calculator', kind: 'store', version: '11.2607', publisher: 'Microsoft Corporation',
-    executable: 'C:/Apps/Calc.exe', description: 'Desktop calculator', connected: '',
+    executable: 'C:/Apps/Calc.exe', description: 'Desktop calculator', connected: '', searchTerms: [], blocked: false,
   },
   {
     key: 'excel', name: 'Excel', kind: 'desktop', version: '', publisher: '',
-    executable: 'C:/Office/EXCEL.EXE', description: '', connected: 'excel',
+    executable: 'C:/Office/EXCEL.EXE', description: '', connected: 'excel', searchTerms: [], blocked: false,
   },
   {
     key: 'bare', name: 'Bare', kind: 'flatpak', version: '1.0', publisher: '',
-    executable: '', description: '', connected: 'bare',
+    executable: '', description: '', connected: 'bare', searchTerms: [], blocked: false,
   },
   {
     key: 'snapper', name: 'Snapper', kind: 'snap', version: '', publisher: '',
-    executable: '/snap/bin/snapper', description: '', connected: 'snapper',
+    executable: '/snap/bin/snapper', description: '', connected: 'snapper', searchTerms: [], blocked: false,
   },
   {
     key: 'exotic', name: 'Exotic', kind: 'appimage', version: '', publisher: '',
-    executable: '/opt/exotic', description: '', connected: '',
+    executable: '/opt/exotic', description: '', connected: '', searchTerms: [], blocked: false,
   },
 ]
 
@@ -84,7 +84,7 @@ interface HarnessOptions {
   needle?: string
   active?: boolean
   installedApps?: (refresh: boolean) => Promise<InstalledAppRow[]>
-  connectApp?: (app: { key: string; map: boolean }) => Promise<string>
+  connectApp?: (app: { key: string; map: boolean; path?: string; title?: string }) => Promise<string>
   refreshApp?: (id: string, map: boolean) => Promise<void>
   improveApp?: (id: string) => Promise<string>
   setApp?: (id: string, enabled: boolean) => Promise<void>
@@ -100,6 +100,7 @@ function mount(options: HarnessOptions = {}) {
   const improveApp = vi.fn(options.improveApp ?? (async () => 'session-builder'))
   const openSession = vi.fn((_sessionId: string) => {})
   const setApp = vi.fn(options.setApp ?? (async () => {}))
+  const setAppBlocked = vi.fn(async (_key: string, _blocked: boolean) => {})
   const removeApp = vi.fn(options.removeApp ?? (async () => {}))
   const refreshSnapshot = vi.fn(options.refreshSnapshot ?? (async () => {}))
   const controller = options.controller ?? createAppsController(installedApps)
@@ -125,6 +126,7 @@ function mount(options: HarnessOptions = {}) {
         dismissOutcome={controller.dismissOutcome}
         retryOutcome={controller.retryOutcome}
         connectApp={connectApp}
+        setAppBlocked={setAppBlocked}
         refreshApp={refreshApp}
         improveApp={improveApp}
         openSession={openSession}
@@ -137,7 +139,7 @@ function mount(options: HarnessOptions = {}) {
 
   const view = render(<Harness />)
   return {
-    installedApps, connectApp, refreshApp, improveApp, openSession, setApp, removeApp, refreshSnapshot, controller,
+    installedApps, connectApp, refreshApp, improveApp, openSession, setApp, setAppBlocked, removeApp, refreshSnapshot, controller,
     rerender: (next: { rows?: readonly AppRow[]; needle?: string; active?: boolean }) => {
       view.rerender(<Harness {...next} />)
     },
@@ -167,6 +169,58 @@ describe('AppsPage', () => {
     expect(screen.getByText(en.appNeedsReconnect)).toBeTruthy()
     expect(screen.getAllByRole('button', { name: en.appConnect })).toHaveLength(2)
     expect(screen.getAllByRole('button', { name: en.appReconnect })).toHaveLength(2)
+  })
+
+  it('keeps agents from an app, connected or not, and allows it again', async () => {
+    const calculator = INSTALLED.find(app => app.name === 'Calculator')!
+    const { setAppBlocked, installedApps, rerender } = mount({ rows: [EXCEL] })
+    const card = (await screen.findByText('Calculator')).closest('li') as HTMLElement
+    fireEvent.click(within(card).getByRole('button', { name: en.appBlock }))
+    await waitFor(() => { expect(setAppBlocked).toHaveBeenCalledWith(calculator.key, true) })
+    expect(await screen.findByText('Agents will not open, read or operate Calculator any more.')).toBeTruthy()
+    // The list is read again, so the card shows it.
+    await waitFor(() => { expect(installedApps).toHaveBeenLastCalledWith(true) })
+    rerender({ rows: [{ ...EXCEL, blocked: true }] })
+    const excel = screen.getAllByText(EXCEL.title)[0]!.closest('li') as HTMLElement
+    expect(within(excel).getByText(en.appBlocked)).toBeTruthy()
+    expect(within(excel).getByRole('switch').getAttribute('aria-checked')).toBe('false')
+    expect(within(excel).getByRole<HTMLButtonElement>('button', { name: en.appRefresh }).disabled).toBe(true)
+    fireEvent.click(within(excel).getByRole('button', { name: en.appAllow }))
+    await waitFor(() => { expect(setAppBlocked).toHaveBeenLastCalledWith(EXCEL.key, false) })
+  })
+
+  it('offers a blocked app in the list to be allowed again, not to be connected', async () => {
+    const { setAppBlocked } = mount({ rows: [], installedApps: async () => [{ ...INSTALLED[0]!, name: 'Bank', key: 'bank', blocked: true }] })
+    const card = (await screen.findByText('Bank')).closest('li') as HTMLElement
+    expect(within(card).queryByRole('button', { name: en.appConnect })).toBeNull()
+    fireEvent.click(within(card).getByRole('button', { name: en.appAllow }))
+    await waitFor(() => { expect(setAppBlocked).toHaveBeenCalledWith('bank', false) })
+  })
+
+  it('adds a program by its path', async () => {
+    const { connectApp } = mount({ rows: [] })
+    await screen.findByText('Calculator')
+    fireEvent.click(screen.getByRole('button', { name: en.appAdd }))
+    fireEvent.change(screen.getByLabelText(en.appAddPath), { target: { value: ' C:/Tools/box.exe ' } })
+    fireEvent.change(screen.getByLabelText(en.appAddName), { target: { value: 'Box' } })
+    fireEvent.keyDown(screen.getByLabelText(en.appAddName), { key: 'Enter' })
+    await waitFor(() => { expect(connectApp).toHaveBeenCalledWith({ key: 'C:/Tools/box.exe', map: false, path: 'C:/Tools/box.exe', title: 'Box' }) })
+    await waitFor(() => { expect(screen.queryByLabelText(en.appAddPath)).toBeNull() })
+  })
+
+  it('says when a connected app is gone and who connected it, and finds an app by its other words', async () => {
+    const { rerender } = mount({
+      rows: [{ ...EXCEL, missing: true, addedBy: 'agent' }],
+      installedApps: async () => [{ ...INSTALLED[0]!, name: 'Calc', key: 'calc', searchTerms: ['Tabellenkalkulation'] }],
+    })
+    await screen.findByText('Calc')
+    expect(screen.getByText(en.appMissing)).toBeTruthy()
+    expect(screen.getByText(en.appMissingHint)).toBeTruthy()
+    expect(screen.getByText(en.appByAgent)).toBeTruthy()
+    rerender({ rows: [], needle: 'tabellen' })
+    await waitFor(() => { expect(screen.getByText('Calc')).toBeTruthy() })
+    rerender({ rows: [], needle: 'nothing-like-it' })
+    await waitFor(() => { expect(screen.getByText(en.appNoMatchHint)).toBeTruthy() })
   })
 
   it('derives accurate health badges, singular/plural summaries, details toggle, accessibility warnings, and server copy', async () => {
@@ -295,7 +349,7 @@ describe('AppsPage', () => {
     await waitFor(() => { expect(refreshApp).toHaveBeenCalledWith('bare', false) })
 
     // Toggle switch directly updates enabled state.
-    fireEvent.click(screen.getByRole('switch', { name: 'Offer Excel to agents' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Offer the tools of Excel to agents' }))
     await waitFor(() => { expect(setApp).toHaveBeenCalledWith('excel', false) })
 
     // Disconnect Excel (has playbook -> warns about permanent playbook deletion).
@@ -372,7 +426,7 @@ describe('AppsPage', () => {
       publisher: index === 0 ? 'Acme Corp' : 'Other',
       executable: `/usr/bin/tool-${index}`,
       description: index === 1 ? 'Packet analyzer' : '',
-      connected: '',
+      connected: '', searchTerms: [], blocked: false,
     }))
 
     const view = mount({ rows: [EXCEL], installedApps: async () => many })

@@ -178,6 +178,7 @@ export class Customize extends TypertRemoteService {
    * Turn a website session on or off, rename it, or record whether the person is signed in.
    * @param id - the session id.
    * @param change - what changes.
+   * @throws {RemoteError} `customize/unavailable` or `customize/failed`.
    */
   @Remote('setSite')
   async setSite(id: string, change: CustomizeSiteChange): Promise<void> {
@@ -257,6 +258,17 @@ export class Customize extends TypertRemoteService {
   @Remote('removeApp')
   async removeApp(id: string): Promise<void> {
     await this.run(directory => directory.removeApp(id))
+  }
+
+  /**
+   * Never let agents use an app, or let them again.
+   * @param key - the app's key in the installed-app list.
+   * @param blocked - whether agents must not use it.
+   * @throws {RemoteError} `customize/unavailable` or `customize/failed`.
+   */
+  @Remote('setAppBlocked')
+  async setAppBlocked(key: string, blocked: boolean): Promise<void> {
+    await this.run(directory => directory.setAppBlocked(key, blocked))
   }
 
   /**

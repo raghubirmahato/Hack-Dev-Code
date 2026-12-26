@@ -29,6 +29,8 @@ export interface InstalledApp {
   location?: string | undefined
   /** Short description from the desktop entry. */
   description?: string | undefined
+  /** Other words people look for it by: what kind of app it is, its keywords, and its names in their language (Linux). */
+  searchTerms?: string[] | undefined
   /** Desktop categories (Linux). */
   categories?: string[] | undefined
   /** MIME types the app opens (Linux). */
@@ -534,6 +536,38 @@ export function parseDesktopEntry(text: string): Record<string, string> {
 }
 
 /**
+ * The words a desktop entry can be found by besides its name: its generic name and keywords, untranslated and in the
+ * person's language, and its translated name.
+ * @param text - the file's text.
+ * @param locale - the locale, such as `de_AT.UTF-8`; from the environment when unset.
+ * @returns the words, each once.
+ */
+export function desktopSearchTerms(
+  text: string, locale: string = process.env['LC_ALL'] || process.env['LC_MESSAGES'] || process.env['LANG'] || '',
+): string[] {
+  const [, language = '', country, modifier] = /^([a-z]{2,3})(?:_([A-Z]{2}))?(?:\.[^@]*)?(?:@(.+))?$/u.exec(locale) ?? []
+  // Most specific first, as the desktop entry specification orders them.
+  const tags = language === '' ? [] : [
+    ...country !== undefined && modifier !== undefined ? [`${language}_${country}@${modifier}`] : [],
+    ...country !== undefined ? [`${language}_${country}`] : [],
+    ...modifier !== undefined ? [`${language}@${modifier}`] : [],
+    language,
+  ]
+  const section = (text.split(/^\[Desktop Entry\][ \t]*$/mu)[1] ?? '').split(/^\[/mu)[0] ?? ''
+  const values = new Map<string, string>()
+  for (const [, key = '', value = ''] of section.matchAll(/^((?:Name|GenericName|Keywords)(?:\[[^\]]+\])?)[ \t]*=[ \t]*(.*)$/gmu)) {
+    if (!values.has(key)) values.set(key, value.trim())
+  }
+  const translated = (key: string): string => {
+    const tag = tags.find(candidate => values.has(`${key}[${candidate}]`))
+    return tag === undefined ? '' : values.get(`${key}[${tag}]`) ?? ''
+  }
+  const words = [translated('Name'), translated('GenericName'), values.get('GenericName') ?? '',
+    ...`${translated('Keywords')};${values.get('Keywords') ?? ''}`.split(';')]
+  return [...new Set(words.map(word => word.trim()).filter(word => word !== ''))]
+}
+
+/**
  * Split an `Exec` value into arguments as the desktop entry specification describes: double-quoted and single-quoted
  * arguments, backslash escapes, field codes such as `%f` and `%U` removed, and `%%` read as a percent sign.
  * @param exec - the Exec value.
@@ -826,6 +860,7 @@ export function desktopApp(
   if (entry['TryExec'] !== undefined && entry['TryExec'] !== '' && resolveLinuxCommand(entry['TryExec'], path, exists) === undefined) {
     return undefined
   }
+  const searchTerms = desktopSearchTerms(text)
   const argv = parseExec(exec)
   let program = argv[0] ?? ''
   let rest = argv.slice(1)
@@ -852,6 +887,7 @@ export function desktopApp(
       executable: undefined,
       launch,
       description: entry['Comment'] || entry['GenericName'] || undefined,
+      ...searchTerms.length === 0 ? {} : { searchTerms },
       categories: list(entry['Categories']), mimeTypes: list(entry['MimeType']),
       packageId: flatpak, source: file,
     }
@@ -895,6 +931,7 @@ export function desktopApp(
     executable: resolved,
     launch: [...envLaunchPrefix, launcher, ...rest],
     description: entry['Comment'] || entry['GenericName'] || undefined,
+    ...searchTerms.length === 0 ? {} : { searchTerms },
     categories: list(entry['Categories']), mimeTypes: list(entry['MimeType']),
     packageId: id, source: file,
     ...terminal ? { terminal: true } : {},

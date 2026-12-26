@@ -18,6 +18,9 @@ import type { CuaDriver as NativeDriver } from '@trycua/cua-driver'
 import { DISPLAY_GUIDANCE, displayBackend, registerDisplayTools, runCommand } from './displays.ts'
 import { SnapshotWindows, withSnapshotDefaults, withSnapshotIdentity } from './snapshot.ts'
 import type {} from '@hackdevcode/dsh-computer-use'
+// Type-only: App control's service, resolved through `ctx.get` because not every product has it.
+import type {} from '@hackdevcode/dsh-mcp-directory'
+import type { BlockedApp } from './blocked-apps.ts'
 import type {} from '@hackdevcode/dsh-system-prompt'
 import type {} from '@hackdevcode/dsh-tools'
 import { CuaDriverError } from './error.ts'
@@ -248,6 +251,7 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
     const catalog = ToolCatalog.parse(JSON.parse(await activeDriver.listToolsJson({ signal: lifetime.signal })))
     lifetime.signal.throwIfAborted()
     const wayland = process.platform === 'linux' && process.env['XDG_SESSION_TYPE'] === 'wayland'
+    const blockedApps = (): readonly BlockedApp[] => ctx.get('mcpDirectory')?.blockedApps() ?? []
     const names = new Set<string>()
     const snapshots = new SnapshotWindows()
     for (const tool of catalog.tools) {
@@ -272,6 +276,13 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
         async call(args, execution) {
           const combined = AbortSignal.any([execution.signal, lifetime.signal])
           combined.throwIfAborted()
+          // These tools reach a window by its number alone, so they cannot tell whose it is.
+          if (!CLIPBOARD_TOOLS.has(tool.name) && blockedApps().length > 0) {
+            throw new CuaDriverError(
+              'The person keeps some apps from agents, so only the desktop_* tools may be used: they check every window. Load the desktop group.',
+              'CUA_DRIVER_REJECTED',
+            )
+          }
           const sent = withSnapshotDefaults(tool.name, snapshots.complete(args))
           const payload = JSON.stringify(sent)
           const invoke = async (name: string, body: string): Promise<unknown> => {
@@ -342,7 +353,7 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
     const displays = displayBackend(process.platform, { elevation: config.elevation ?? 'ask' })
     if (displays !== undefined) {
       inner.effect(() => () => { displays.close() }, 'computer-use-cua-driver-native.desktop-helper')
-      registerDisplayTools(inner, displays, onDemand ? DESKTOP_GROUP : undefined)
+      registerDisplayTools(inner, displays, onDemand ? DESKTOP_GROUP : undefined, { blockedApps })
       // Loading the group is a model step of its own; a request that plainly is for the screen starts with it loaded.
       if (onDemand) {
         // The message is claimed right before the step's tools are gathered; at agent/pre-step they already are.

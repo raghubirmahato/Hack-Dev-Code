@@ -45,7 +45,7 @@ async function bench() {
     setSiteProfile: vi.fn(async () => ok(undefined)),
     removeSite: vi.fn(async () => ok(undefined)),
     installedApps: vi.fn(async () => ok([{
-      key: 'calc', name: 'Calculator', kind: 'store', version: '', publisher: '', executable: '', description: '', connected: '',
+      key: 'calc', name: 'Calculator', kind: 'store', version: '', publisher: '', executable: '', description: '', connected: '', searchTerms: [], blocked: false,
     }])),
     connectApp: vi.fn(async () => ok({ id: 'calculator' })),
     refreshApp: vi.fn(async () => ok(undefined)),

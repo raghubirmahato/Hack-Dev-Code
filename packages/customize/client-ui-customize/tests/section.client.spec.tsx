@@ -76,7 +76,7 @@ const SNAPSHOT: CustomizeSnapshot = {
 
 const CALC_INSTALLED: CustomizeInstalledApp = {
   key: 'calc', name: 'Calculator', kind: 'store', version: '11.0', publisher: 'Microsoft',
-  executable: 'C:/Calc.exe', description: '', connected: '',
+  executable: 'C:/Calc.exe', description: '', connected: '', searchTerms: [], blocked: false,
 }
 
 const SEARCH_SNAPSHOT: CustomizeSnapshot = {
@@ -138,6 +138,7 @@ function mount(over: MountOverrides = {}) {
     removeSite: vi.fn(async (_id: string) => {}),
     installedApps,
     connectApp: vi.fn(async () => 'calculator'),
+    setAppBlocked: vi.fn(async () => {}),
     refreshApp: vi.fn(async () => {}),
     improveApp: vi.fn(async () => 'session-builder'),
     openSession: vi.fn((_sessionId: string) => {}),

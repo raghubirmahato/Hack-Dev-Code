@@ -133,6 +133,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'customize/removeSkill': 'owner-only', // owner Customize settings: servers, keys, connectors and skills
   'customize/saveCustom': 'owner-only', // owner Customize settings: servers, keys, connectors and skills
   'customize/setApp': 'owner-only', // owner App Control: offers a connected app to agents or stops offering it
+  'customize/setAppBlocked': 'owner-only', // owner Customize settings: keeps agents from an installed app, or lets them use it again
   'customize/setSite': 'owner-only', // owner Customize settings: turns a website session on or off, renames it, records its sign-in
   'customize/setSiteProfile': 'owner-only', // owner Customize settings: binds a website session to a Chrome profile
   'customize/setServer': 'owner-only', // owner Customize settings: servers, keys, connectors and skills

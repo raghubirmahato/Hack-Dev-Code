@@ -82,6 +82,7 @@ export function apply(ctx: ClientContext): void {
     removeSite: async (id) => { unwrap(await remote.removeSite(id)) },
     installedApps,
     connectApp: async app => unwrap(await remote.connectApp(app)).id,
+    setAppBlocked: async (key, blocked) => { unwrap(await remote.setAppBlocked(key, blocked)) },
     refreshApp: async (id, map) => { unwrap(await remote.refreshApp(id, map)) },
     improveApp: async id => unwrap(await remote.improveApp(id)).sessionId,
     openSession: (sessionId) => { openSessionIn?.(sessionId) },

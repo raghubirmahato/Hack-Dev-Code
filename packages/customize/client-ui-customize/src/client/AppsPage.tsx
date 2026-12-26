@@ -4,8 +4,8 @@
  */
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
-import type { ReactNode } from 'react'
-import { Button, Modal, StateDot, Switch, Tag, Toast, useClipboardCopy } from '@hackdevcode/dsh-client-ui-primitives/client'
+import type { ChangeEvent, KeyboardEvent, ReactNode } from 'react'
+import { Button, Input, Modal, StateDot, Switch, Tag, Toast, useClipboardCopy } from '@hackdevcode/dsh-client-ui-primitives/client'
 import { TextSearchIndex } from '@hackdevcode/dsh-util-text-search'
 import { normalizeAppKey } from './apps-store.ts'
 import type { AppPendingEntry, AppPendingKind, AppRow, AppsStoreState } from './apps-store.ts'
@@ -40,6 +40,8 @@ export interface AppsPageProps {
   /** Retry the latest failed App Control mutation. */
   retryOutcome: CustomizeSectionInjected['retryAppOutcome']
   connectApp: CustomizeSectionInjected['connectApp']
+  /** Never let agents use an app, or let them again. */
+  setAppBlocked: CustomizeSectionInjected['setAppBlocked']
   refreshApp: CustomizeSectionInjected['refreshApp']
   improveApp: CustomizeSectionInjected['improveApp']
   /** Open a builder session in the main window (closing Settings). */
@@ -145,6 +147,8 @@ function summary(t: AppsPageProps['t'], app: AppRow): string {
 function connectedStatusBadge(
   t: AppsPageProps['t'],
   options: {
+    readonly blocked: boolean
+    readonly missing: boolean
     readonly checking: boolean
     readonly enabled: boolean
     readonly startFailed: boolean
@@ -153,7 +157,9 @@ function connectedStatusBadge(
     readonly hasA11yIssue: boolean
   },
 ): { readonly tone: 'neutral' | 'danger' | 'warning' | 'success'; readonly label: string } {
+  if (options.blocked) return { tone: 'danger', label: t('appBlocked') }
   if (options.checking) return { tone: 'neutral', label: t('appStatusChecking') }
+  if (options.missing) return { tone: 'warning', label: t('appMissing') }
   if (!options.enabled) return { tone: 'neutral', label: t('appOff') }
   if (options.startFailed || options.errorNote !== '') return { tone: 'danger', label: t('appStatusUnavailable') }
   if (options.anyCheckFailed || options.hasA11yIssue) return { tone: 'warning', label: t('appStatusLimited') }
@@ -164,7 +170,7 @@ function installedStatusBadge(
   t: AppsPageProps['t'],
   connected: AppRow,
   missingProfile: boolean,
-): { readonly tone: 'warning' | 'neutral' | 'success'; readonly label: string } {
+): { readonly tone: 'warning' | 'neutral' | 'success' | 'danger'; readonly label: string } {
   if (missingProfile) return { tone: 'warning', label: t('appNeedsReconnect') }
   if (!connected.enabled) return { tone: 'neutral', label: t('appOff') }
   return { tone: 'success', label: t('appConnected') }
@@ -204,7 +210,7 @@ function InstalledSkeleton({ label }: { readonly label: string }) {
 
 /** One connected app card with accurate health status, inline pending feedback and diagnostics. */
 function ConnectedAppCard({
-  t, app, pending, onToggle, onRecheck, onDisconnect, onImprove, onOpenSession,
+  t, app, pending, onToggle, onRecheck, onDisconnect, onImprove, onOpenSession, onBlock,
 }: {
   readonly t: AppsPageProps['t']
   readonly app: AppRow
@@ -214,6 +220,7 @@ function ConnectedAppCard({
   readonly onDisconnect: (app: AppRow) => void
   readonly onImprove: (app: AppRow) => void
   readonly onOpenSession: (sessionId: string) => void
+  readonly onBlock: (key: string, name: string, blocked: boolean) => void
 }) {
   const [detailsOpen, setDetailsOpen] = useState(false)
   const build = app.build
@@ -223,7 +230,7 @@ function ConnectedAppCard({
   const issues = app.issues ?? 0
   const recentIssues = app.recentIssues ?? []
   // An agent should look at the app's tools: reported problems, a newer app version, a builder that stopped, or none built yet.
-  const needsUpdate = !building && !queued && (issues > 0 || app.updatedTo !== undefined || build?.state === 'failed'
+  const needsUpdate = app.blocked !== true && app.missing !== true && !building && !queued && (issues > 0 || app.updatedTo !== undefined || build?.state === 'failed'
     || (app.recipes === undefined && build === undefined && app.note === ''))
   const checking = isCheckingApp(app, pending)
   const errorNote = app.note !== '' && app.note !== 'being checked' ? app.note : ''
@@ -236,7 +243,11 @@ function ConnectedAppCard({
   const probeNotes = app.probeNotes ?? []
   const hasDetails = passingDetails.length > 0 || probeNotes.length > 0 || recentIssues.length > 0
   const busy = pending !== undefined
+  const blocked = app.blocked === true
+  const missing = app.missing === true
   const status = connectedStatusBadge(t, {
+    blocked,
+    missing,
     checking,
     enabled: app.enabled,
     startFailed,
@@ -249,6 +260,7 @@ function ConnectedAppCard({
   const handleRecheck = useCallback(() => { onRecheck(app, missingProfile) }, [app, missingProfile, onRecheck])
   const handleDisconnect = useCallback(() => { onDisconnect(app) }, [app, onDisconnect])
   const handleImprove = useCallback(() => { onImprove(app) }, [app, onImprove])
+  const handleBlock = useCallback(() => { onBlock(app.key, app.title, !blocked) }, [app, blocked, onBlock])
   const handleOpenSession = useCallback(() => {
     if (build !== undefined) onOpenSession(build.sessionId)
   }, [build, onOpenSession])
@@ -283,6 +295,7 @@ function ConnectedAppCard({
         <Tag tone={status.tone}>{status.label}</Tag>
         {modeKey !== undefined && <Tag tone="neutral">{t(modeKey)}</Tag>}
         {app.playbook && <Tag tone="neutral">{t('appPlaybook')}</Tag>}
+        {app.addedBy === 'agent' && <Tag tone="neutral">{t('appByAgent')}</Tag>}
         {issues > 0 && <Tag tone="warning">{t(issues === 1 ? 'appIssuesOne' : 'appIssues', { count: issues })}</Tag>}
         {app.updatedTo !== undefined && <Tag tone="warning">{t('appUpdatedTo', { version: app.updatedTo })}</Tag>}
         <span className={css.actions}>
@@ -298,24 +311,28 @@ function ConnectedAppCard({
             </Button>
           )}
           <Switch
-            checked={app.enabled}
-            disabled={busy}
+            checked={app.enabled && !blocked}
+            disabled={busy || blocked}
             label={t('appSwitch', { name: app.title })}
             onChange={handleToggle}
           />
           <Button
             variant={missingProfile ? 'primary' : 'outline'}
             size="sm"
-            disabled={busy}
+            disabled={busy || blocked}
             onClick={handleRecheck}
           >
             {t(missingProfile ? 'appReconnect' : 'appRefresh')}
+          </Button>
+          <Button variant="ghost" size="sm" disabled={busy} onClick={handleBlock}>
+            {t(blocked ? 'appAllow' : 'appBlock')}
           </Button>
           <Button variant="ghost" size="sm" disabled={busy} onClick={handleDisconnect}>
             {t('appRemove')}
           </Button>
         </span>
       </div>
+      {missing && !blocked && <p className={css.warning}>{t('appMissingHint')}</p>}
       <p className={css.text}>{summary(t, app)}</p>
       {build !== undefined && (
         <div className={css.head}>
@@ -369,7 +386,7 @@ function ConnectedAppCard({
 }
 
 function InstalledAppCard({
-  t, app, connected, pending, onConnect, onReconnect,
+  t, app, connected, pending, onConnect, onReconnect, onBlock,
 }: {
   readonly t: AppsPageProps['t']
   readonly app: InstalledAppRow
@@ -377,10 +394,13 @@ function InstalledAppCard({
   readonly pending: AppPendingEntry | undefined
   readonly onConnect: (app: InstalledAppRow) => void
   readonly onReconnect: (app: AppRow, missingProfile: boolean) => void
+  readonly onBlock: (key: string, name: string, blocked: boolean) => void
 }) {
   const missingProfile = connected !== undefined && isMissingProfileNote(connected.note)
-  const badge = connected === undefined ? undefined : installedStatusBadge(t, connected, missingProfile)
+  let badge = connected === undefined ? undefined : installedStatusBadge(t, connected, missingProfile)
+  if (app.blocked) badge = { tone: 'danger', label: t('appBlocked') }
   const handleConnect = useCallback(() => { onConnect(app) }, [app, onConnect])
+  const handleBlock = useCallback(() => { onBlock(app.key, app.name, !app.blocked) }, [app, onBlock])
   const handleReconnect = useCallback(() => {
     if (connected !== undefined) onReconnect(connected, true)
   }, [connected, onReconnect])
@@ -393,6 +413,12 @@ function InstalledAppCard({
         {t(PENDING_LABELS[pending.kind])}
       </span>
     )
+  } else if (app.blocked) {
+    actionNode = (
+      <Button variant="outline" size="sm" onClick={handleBlock}>
+        {t('appAllow')}
+      </Button>
+    )
   } else if (missingProfile) {
     actionNode = (
       <Button variant="primary" size="sm" onClick={handleReconnect}>
@@ -401,9 +427,14 @@ function InstalledAppCard({
     )
   } else if (connected === undefined) {
     actionNode = (
-      <Button variant="primary" size="sm" onClick={handleConnect}>
-        {t('appConnect')}
-      </Button>
+      <>
+        <Button variant="ghost" size="sm" onClick={handleBlock}>
+          {t('appBlock')}
+        </Button>
+        <Button variant="primary" size="sm" onClick={handleConnect}>
+          {t('appConnect')}
+        </Button>
+      </>
     )
   }
 
@@ -423,6 +454,36 @@ function InstalledAppCard({
   )
 }
 
+/** The form for a program the list of installed apps does not have. */
+function AddAppForm({
+  t, busy, onAdd,
+}: {
+  readonly t: AppsPageProps['t']
+  readonly busy: boolean
+  readonly onAdd: (path: string, name: string) => void
+}) {
+  const [path, setPath] = useState('')
+  const [name, setName] = useState('')
+  const ready = !busy && path.trim() !== ''
+  const add = useCallback(() => { if (ready) onAdd(path.trim(), name.trim()) }, [name, onAdd, path, ready])
+  const handlePath = useCallback((event: ChangeEvent<HTMLInputElement>) => { setPath(event.target.value) }, [])
+  const handleName = useCallback((event: ChangeEvent<HTMLInputElement>) => { setName(event.target.value) }, [])
+  const handleKeyDown = useCallback((event: KeyboardEvent<HTMLInputElement>) => { if (event.key === 'Enter') add() }, [add])
+  return (
+    <>
+      <p className={css.text}>{t('appAddHint')}</p>
+      <div className={css.form}>
+        <Input
+          className={css.wide as string} aria-label={t('appAddPath')} placeholder={t('appAddPath')}
+          value={path} onChange={handlePath} onKeyDown={handleKeyDown}
+        />
+        <Input aria-label={t('appAddName')} placeholder={t('appAddName')} value={name} onChange={handleName} onKeyDown={handleKeyDown} />
+        <Button variant="primary" size="sm" disabled={!ready} onClick={add}>{t('appConnect')}</Button>
+      </div>
+    </>
+  )
+}
+
 /**
  * The App Control page.
  * @param props - translations, active visibility, connected rows, search text, plugin store state and stable actions.
@@ -430,10 +491,11 @@ function InstalledAppCard({
  */
 export function AppsPage({
   t, active, rows, needle, appsState, loadInstalled, runAction, dismissOutcome, retryOutcome,
-  connectApp, refreshApp, improveApp, openSession, setApp, removeApp, refreshSnapshot,
+  connectApp, setAppBlocked, refreshApp, improveApp, openSession, setApp, removeApp, refreshSnapshot,
 }: AppsPageProps) {
   const [modal, setModal] = useState<ModalState>()
   const [mapChoice, setMapChoice] = useState(false)
+  const [adding, setAdding] = useState(false)
   const [pagination, setPagination] = useState<{ readonly query: string; readonly limit: number }>({
     query: '',
     limit: INSTALLED_PAGE_SIZE,
@@ -441,10 +503,10 @@ export function AppsPage({
   const deferredNeedle = useDeferredValue(needle)
   const fallbackError = t('errorFallback')
 
-  // Load once into the plugin-scoped cache using the destructured stable loader (never depends on `face`).
+  // Each time the page is shown: the loader reads only when the list it holds is not new any more.
   useEffect(() => {
-    loadInstalled(false, fallbackError)
-  }, [loadInstalled, fallbackError])
+    if (active) loadInstalled(false, fallbackError)
+  }, [active, loadInstalled, fallbackError])
 
   const connectedBy = useMemo(
     () => new Map(rows.map(row => [normalizeAppKey(row.key), row])),
@@ -467,7 +529,7 @@ export function AppsPage({
   const installedIndex = useMemo(
     () => new TextSearchIndex(installedList ?? [], app => ({
       fuzzy: [app.name],
-      substring: [app.publisher, app.description, app.executable, app.kind, kindLabel(t, app.kind)],
+      substring: [app.publisher, app.description, app.executable, app.kind, kindLabel(t, app.kind), ...app.searchTerms],
     })),
     [installedList, t],
   )
@@ -503,6 +565,37 @@ export function AppsPage({
       fallbackError,
     )
   }, [connectApp, fallbackError, refreshSnapshot, runAction, t])
+
+  const add = useCallback((path: string, name: string): void => {
+    runAction(
+      path,
+      'connect',
+      name === '' ? path : name,
+      async () => {
+        const id = await connectApp({ key: path, map: false, path, ...name === '' ? {} : { title: name } })
+        await refreshSnapshot()
+        setAdding(false)
+        loadInstalled(true, fallbackError)
+        return t('appConnectedNote', { name: name === '' ? id : name, id })
+      },
+      fallbackError,
+    )
+  }, [connectApp, fallbackError, loadInstalled, refreshSnapshot, runAction, t])
+
+  const block = useCallback((key: string, name: string, blocked: boolean): void => {
+    runAction(
+      key,
+      'toggle',
+      name,
+      async () => {
+        await setAppBlocked(key, blocked)
+        await refreshSnapshot()
+        loadInstalled(true, fallbackError)
+        return t(blocked ? 'appBlockedNote' : 'appAllowedNote', { name })
+      },
+      fallbackError,
+    )
+  }, [fallbackError, loadInstalled, refreshSnapshot, runAction, setAppBlocked, t])
 
   const confirmRecheck = useCallback((app: AppRow): void => {
     const map = mapChoice
@@ -568,6 +661,8 @@ export function AppsPage({
     loadInstalled(true, fallbackError)
   }, [fallbackError, loadInstalled])
 
+  const toggleAdding = useCallback(() => { setAdding(open => !open) }, [])
+
   const handleShowMore = useCallback(() => {
     setPagination({ query: deferredNeedle, limit: visibleLimit + INSTALLED_PAGE_SIZE })
   }, [deferredNeedle, visibleLimit])
@@ -600,6 +695,7 @@ export function AppsPage({
   return (
     <>
       <p className={css.intro}>{t('appsIntro')}</p>
+      <p className={css.intro}>{t('appsReach')}</p>
       {active && outcome?.tone === 'success' && (
         <Toast
           key={outcome.id}
@@ -617,6 +713,7 @@ export function AppsPage({
         </div>
       )}
       {nothingMatched && <p className={css.intro}>{t('noMatch', { query: deferredNeedle })}</p>}
+      {nothingMatched && <p className={css.intro}>{t('appNoMatchHint')}</p>}
       {shownConnected.length > 0 && (
         <>
           <h3 className={css.subheading}>{t('appsConnectedTitle')}</h3>
@@ -626,7 +723,8 @@ export function AppsPage({
                 key={app.id}
                 t={t}
                 app={app}
-                pending={appsState.pending[normalizeAppKey(app.id)]}
+                pending={appsState.pending[normalizeAppKey(app.id)] ?? appsState.pending[normalizeAppKey(app.key)]}
+                onBlock={block}
                 onToggle={toggleApp}
                 onRecheck={openRecheck}
                 onDisconnect={openDisconnect}
@@ -647,6 +745,9 @@ export function AppsPage({
               {t('appRefreshing')}
             </span>
           )}
+          <Button variant="ghost" size="sm" aria-expanded={adding} onClick={toggleAdding}>
+            {t('appAdd')}
+          </Button>
           <Button
             variant="ghost"
             size="sm"
@@ -657,6 +758,7 @@ export function AppsPage({
           </Button>
         </span>
       </div>
+      {adding && <AddAppForm t={t} busy={appsState.loading} onAdd={add} />}
       {appsState.loadError !== '' && (
         <div role="alert" className={css.error}>
           <span>{appsState.loadError}</span>
@@ -688,6 +790,7 @@ export function AppsPage({
                 pending={pending}
                 onConnect={connect}
                 onReconnect={openRecheck}
+                onBlock={block}
               />
             )
           })}

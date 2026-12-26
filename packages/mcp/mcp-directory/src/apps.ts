@@ -22,6 +22,10 @@ export interface AppEntry {
   title?: string | undefined
   /** The app's identity in the installed-app list. */
   key: string
+  /** The path the person added it by, for a program the installed-app list does not have. */
+  path?: string | undefined
+  /** Set when an agent connected it, so the page can say so. */
+  addedBy?: 'agent' | undefined
 }
 
 /** An installed app as a settings page lists it. */
@@ -33,8 +37,12 @@ export interface InstalledAppRow {
   publisher: string
   executable: string
   description: string
+  /** Other words it can be found by. */
+  searchTerms: string[]
   /** The id it is connected under, or empty. */
   connected: string
+  /** True when the person never lets agents use it. */
+  blocked: boolean
 }
 
 /** One connected app as a settings page shows it. */
@@ -87,6 +95,12 @@ export interface AppStatus {
   build?: AppBuildStatus
   /** The version now installed, when it differs from the version its tools were made for. */
   updatedTo?: string
+  /** True when the app is no longer in the list of installed apps: it was uninstalled, or it moved. */
+  missing?: boolean
+  /** True when the person never lets agents use it. */
+  blocked?: boolean
+  /** `agent` when an agent connected it rather than the person. */
+  addedBy?: 'agent'
 }
 
 /** An App Control builder session as a settings page shows it. */
@@ -101,10 +115,22 @@ export interface AppBuildStatus {
   note: string
 }
 
+/** An app agents must not use, with what tells its windows apart. */
+export interface BlockedAppEntry {
+  /** The name the desktop shows. */
+  name: string
+  /** Path of its program, when known. */
+  executable?: string | undefined
+  /** Store, Flatpak or desktop entry id, when it has one. */
+  packageId?: string | undefined
+}
+
 /** What a settings page or agent asks to connect. */
 export interface AppChoice {
-  /** The installed app's key. */
+  /** The installed app's key; ignored when `path` is given. */
   key: string
+  /** The full path of a program the list of installed apps does not have. */
+  path?: string | undefined
   /** Open the app once to map its main window. */
   map?: boolean | undefined
   /** A name to show instead of the app's own. */
@@ -165,6 +191,8 @@ export function appStatus(
     issues?: readonly { at: string; tool: string; error: string }[]
     build?: AppBuildStatus | undefined
     updatedTo?: string | undefined
+    missing?: boolean
+    blocked?: boolean
   } = {},
 ): AppStatus {
   return {
@@ -179,6 +207,9 @@ export function appStatus(
     },
     ...built.build === undefined ? {} : { build: built.build },
     ...built.updatedTo === undefined ? {} : { updatedTo: built.updatedTo },
+    ...built.missing === true ? { missing: true } : {},
+    ...built.blocked === true ? { blocked: true } : {},
+    ...entry.addedBy === undefined ? {} : { addedBy: entry.addedBy },
     id, title: entry.title ?? profile?.name ?? id, key: entry.key, enabled: entry.enabled,
     note: profile === undefined ? 'its profile is missing; connect it again' : '',
     kind: profile?.app.kind ?? '', version: profile?.app.version ?? '', publisher: profile?.app.publisher ?? '',

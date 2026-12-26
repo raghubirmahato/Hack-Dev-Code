@@ -667,6 +667,7 @@ describe('App Control lifecycle, races, and typed tool errors', () => {
         return Directory.apply(inner, {
           servers: none, custom: none, connectors: none, sites: none,
           apps: { get: () => state.apps },
+          blockedApps: { get: () => ({}) },
           appLister: () => Promise.resolve(options.installed),
           probeRunner: options.probeRunner ?? fastProbe,
           home,

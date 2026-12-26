@@ -95,7 +95,7 @@ export const INITIAL_APPS_STATE: AppsStoreState = {
 export interface AppsController {
   /** Observable snapshot of the App Control cache and active operations. */
   readonly state: HostObservable<AppsStoreState>
-  /** Load installed apps once (cached) or force a fresh Host read without clearing visible rows. */
+  /** Load the installed apps unless the list on show is new, or force a fresh Host read; visible rows stay meanwhile. */
   loadInstalled: (refresh: boolean, fallbackError: string) => void
   /** Run one per-item mutation guarded against concurrent re-entry on the same key. */
   runAction: (
@@ -112,6 +112,9 @@ export interface AppsController {
   /** Invalidate in-flight updates when the plugin disposes. */
   dispose: () => void
 }
+
+/** How long the list of installed apps counts as new. */
+const LIST_FRESH_MS = 120_000
 
 function withoutKey(
   record: Readonly<Record<string, AppPendingEntry>>,
@@ -135,11 +138,15 @@ export function createAppsController(
   let inFlight = false
   let refreshing = false
   let disposed = false
+  /** When the list on show was read. */
+  let readAt = 0
   let lastRetry: (() => void) | undefined
 
   const loadInstalled = (refresh: boolean, fallbackError: string): void => {
     const current = store.getSnapshot()
-    if (!refresh && (current.installed !== undefined || current.loadError !== '' || inFlight)) return
+    // An app installed or removed meanwhile shows when the page is opened again.
+    const fresh = current.installed !== undefined && current.loadError === '' && Date.now() - readAt < LIST_FRESH_MS
+    if (!refresh && (fresh || inFlight)) return
     if (refresh && refreshing) return
     loadSeq += 1
     const seq = loadSeq
@@ -152,6 +159,7 @@ export function createAppsController(
         inFlight = false
         refreshing = false
         const latest = store.getSnapshot()
+        readAt = Date.now()
         store.set({ ...latest, installed: rows, loading: false, loadError: '', loadErrorCode: '' })
       },
       (reason: unknown) => {

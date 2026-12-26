@@ -21,7 +21,7 @@ import * as McpClient from '@hackdevcode/dsh-mcp-client'
 import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@hackdevcode/dsh-tools'
 import type {} from '@hackdevcode/dsh-settings'
 import type {} from '@hackdevcode/cordis-plugin-loader'
-import { appendFile, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
@@ -51,12 +51,13 @@ import type { AuthRunner, ConnectorGrant, GrantStore } from './oauth.ts'
 import type { ConnectorStatus, CustomServer, McpDirectoryControl, ServerStatus, SiteStatus } from './types.ts'
 import { appId, listLinuxApps, mergeWindowsDiscovery, WINDOWS_DISCOVERY } from './app-discovery.ts'
 import type { InstalledApp, WindowsDiscovery } from './app-discovery.ts'
+import { appAtPath } from './app-path.ts'
 import { controlMode, probeApp, runProbe } from './app-probe.ts'
 import type { AppMode, AppProfile, ProbeRunner } from './app-probe.ts'
 import { APP_FILES, APP_SERVER_VERSION, writeAppServer } from './app-server.ts'
 import { verifyApp } from './app-verify.ts'
 import { appClientConfig, appSkillBody, appStatus } from './apps.ts'
-import type { AppBuildStatus, AppChoice, AppEntry, AppStatus, InstalledAppRow } from './apps.ts'
+import type { AppBuildStatus, AppChoice, AppEntry, AppStatus, BlockedAppEntry, InstalledAppRow } from './apps.ts'
 import { MAX_GUIDE_CHARS, validateRecipes } from './app-recipes.ts'
 import type { AppRecipes } from './app-recipes.ts'
 import { builderPrompt, builderReminder } from './app-builder.ts'
@@ -113,7 +114,8 @@ export { PersistentJsonLinesHelper, type PersistentHelperOptions } from './app-u
 export { scrubbedVerifyEnv, StdioMcp, verifyApp } from './app-verify.ts'
 export type { VerifyOptions } from './app-verify.ts'
 export { appClientConfig, appSkillBody, appStatus } from './apps.ts'
-export type { AppBuildStatus, AppChoice, AppEntry, AppStatus, InstalledAppRow } from './apps.ts'
+export type { AppBuildStatus, AppChoice, AppEntry, AppStatus, BlockedAppEntry, InstalledAppRow } from './apps.ts'
+export { appAtPath } from './app-path.ts'
 export { MCP_DIRECTORY_ERROR_CODES, McpDirectoryError } from './errors.ts'
 export type { McpDirectoryErrorCode } from './errors.ts'
 
@@ -186,6 +188,8 @@ export interface Config {
   sites: Volatile<Record<string, SiteEntry>>
   /** Installed apps the person connected (App Control), by id. */
   apps: Volatile<Record<string, AppEntry>>
+  /** Apps agents must never use, by their key in the installed-app list. */
+  blockedApps: Volatile<Record<string, BlockedAppEntry>>
   /** Test seam: the OAuth flow; the MCP SDK's when unset. */
   authRunner?: AuthRunner | undefined
   /** Test seam: the Hack Dev Code home that holds skills and website profiles; resolved from the environment when unset. */
@@ -225,6 +229,13 @@ export interface Config {
 
 /** Rank of a skill that ships with the app (mirrors `BUNDLED_SKILL_RANK` of the skill registry): the person's own skills win. */
 const BUILTIN_SKILL_RANK = 600
+
+/** What an agent or a page is told about an app agents must not use. */
+const blockedMessage = (name: string): string =>
+  `Agents may not use ${name}: it is blocked in App control. Only the person can allow it again, in Settings, Customize, App control.`
+
+/** How long what was learned about a disconnected app is kept. */
+const REMOVED_APP_DAYS = 30
 
 /** Marks the folder of a website session that was removed and is still to be deleted. */
 const REMOVED_FILE = 'removed'
@@ -266,7 +277,14 @@ export const Config: z<Config> = z.object({
     enabled: z.boolean().default(true),
     title: z.string(),
     key: z.string().required(),
+    path: z.string(),
+    addedBy: z.const('agent'),
   })).default({}).volatile(),
+  blockedApps: z.dict(z.object({
+    name: z.string().required(),
+    executable: z.string(),
+    packageId: z.string(),
+  })).default({}).volatile().description('Apps agents must never use, by their key in the installed-app list.'),
   appAutoUpdate: z.boolean().default(true).description('Re-check an app\'s agent-built operations with an agent when the app is updated.'),
   appMaxBuilders: z.number().step(1).min(1).max(8).default(2).description('Most App Control builder sessions that run at once; more wait in a queue.'),
 }) as z<Config>
@@ -543,6 +561,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
    * follow and steer it; it ends by saving with `app_control`.
    */
   const startBuilder = async (id: string, requested?: BuildKind): Promise<AppBuildStatus> => {
+    refuseBlocked(appOf(id).key)
     const current = builds.get(id)
     if (current?.status.state === 'building' || current?.status.state === 'queued') return current.status
     appOf(id)
@@ -694,7 +713,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   }
   /** The installed apps, read once and kept for two minutes: the Windows listing takes several seconds. */
   let installed: { at: number; apps: Promise<InstalledApp[]> } | undefined
-  const listInstalled = (refresh = false): Promise<InstalledApp[]> => {
+  const discoverInstalled = (refresh: boolean): Promise<InstalledApp[]> => {
     if (!refresh && installed !== undefined && Date.now() - installed.at < 120_000) return installed.apps
     const apps = (async (): Promise<InstalledApp[]> => {
       if (config.appLister !== undefined) return config.appLister()
@@ -724,6 +743,31 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     installed = { at: Date.now(), apps }
     // A failed listing is not kept, so the next look tries again.
     apps.catch(() => { if (installed?.apps === apps) installed = undefined })
+    return apps
+  }
+  /** Connected apps the last successful listing did not have. */
+  let missingApps: ReadonlySet<string> = new Set()
+  /** The installed apps, with those the person added by path as long as their program is there. */
+  const listInstalled = async (refresh = false): Promise<InstalledApp[]> => {
+    const discovered = await discoverInstalled(refresh)
+    const entries = Object.entries(config.apps.get())
+    const added = await Promise.all(entries.map(async ([, entry]) => {
+      if (entry.path === undefined || discovered.some(app => app.key === entry.key)) return undefined
+      return appAtPath(entry.path, entry.title).catch((error: unknown) => {
+        // Moved or deleted: the card of the app says so.
+        void error
+        return undefined
+      })
+    }))
+    const apps = [...discovered, ...added.filter(app => app !== undefined)]
+    // A list without a single app is a list that could not be read, not a computer without apps.
+    if (discovered.length > 0) {
+      const keys = new Set(apps.map(app => app.key))
+      const missing = new Set(entries.filter(([, entry]) => !keys.has(entry.key)).map(([id]) => id))
+      const changed = missing.size !== missingApps.size || [...missing].some(id => !missingApps.has(id))
+      missingApps = missing
+      if (changed) ctx.emit('mcp-directory/changed')
+    }
     return apps
   }
   /** Running clients by server id, with the config each was started with. */
@@ -799,7 +843,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         : { config: siteClientConfig(id, site, endpoint, outputOf(id)) })
     }
     for (const [id, app] of Object.entries(config.apps.get())) {
-      if (!app.enabled || result.has(id)) continue
+      if (!app.enabled || isBlocked(app.key) || result.has(id)) continue
       const profile = await upgradeServer(id).catch(async (error: unknown) => {
         ctx.logger.warn('mcp-directory: could not update the App Control server of %s: %s', id, error)
         const exists = await stat(join(appDirOf(id), APP_FILES.server)).then(() => true, () => false)
@@ -1004,10 +1048,16 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   }
   const without = <T>(record: Readonly<Record<string, T>>, id: string): Record<string, T> =>
     Object.fromEntries(Object.entries(record).filter(([key]) => key !== id))
-  const patch = async (change: Partial<Record<'servers' | 'custom' | 'connectors' | 'sites' | 'apps', object>>): Promise<void> => {
+  const patch = async (change: Partial<Record<'servers' | 'custom' | 'connectors' | 'sites' | 'apps' | 'blockedApps', object>>): Promise<void> => {
     const settings = ctx.get('settings')
     if (settings === undefined || entryId === undefined) throw new ToolContextUnavailableError('settings are not available in this profile')
     await settings.update(entryId, change)
+  }
+  /** Whether the person never lets agents use the app of this key. */
+  const isBlocked = (key: string): boolean => Object.hasOwn(config.blockedApps.get(), key)
+  const refuseBlocked = (key: string): void => {
+    const app = config.blockedApps.get()[key]
+    if (app !== undefined) throw new McpDirectoryError(blockedMessage(app.name), 'MCP_DIRECTORY_CONFLICT')
   }
   /** Serialized read-modify-write on `config.apps` so concurrent connects, toggles and removals never drop edits. */
   let appsPatchQueue: Promise<void> = Promise.resolve()
@@ -1112,8 +1162,44 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       'MCP_DIRECTORY_CONFLICT',
     )
   }
-  const connectApp = async (choice: AppChoice, preserveEnabled = false): Promise<{ id: string; profile: AppProfile }> => {
-    const app = await findInstalled(choice.key)
+  /** Where the tools and notes of disconnected apps wait, so that disconnecting one by mistake loses nothing. */
+  const removedAppsDir = join(home, 'app-control-removed')
+  const purgeRemovedApps = async (): Promise<void> => {
+    for (const name of await readdir(removedAppsDir).catch((): string[] => [])) {
+      const at = Number(/\.(\d+)$/u.exec(name)?.[1])
+      if (Number.isSafeInteger(at) && Date.now() - at > REMOVED_APP_DAYS * 86_400_000) {
+        await rm(join(removedAppsDir, name), { recursive: true, force: true }).catch(() => undefined)
+      }
+    }
+  }
+  /** Give an app that is connected again the operations, guide and playbook it had, while they are still kept. */
+  const bringBackApp = async (id: string, key: string): Promise<void> => {
+    const names = (await readdir(removedAppsDir).catch((): string[] => [])).toSorted((a, b) => Number(b.split('.').pop()) - Number(a.split('.').pop()))
+    for (const name of names) {
+      const from = join(removedAppsDir, name)
+      const kept = await readFile(join(from, APP_FILES.profile), 'utf8').then(text => (JSON.parse(text) as AppProfile).app.key).catch(() => undefined)
+      if (kept !== key) continue
+      await rename(from, appDirOf(id)).catch((error: unknown) => {
+        ctx.logger.warn('mcp-directory: could not bring back what was kept of %s: %s', id, error)
+      })
+      return
+    }
+  }
+  const connectApp = async (
+    choice: AppChoice, preserveEnabled = false, addedBy?: 'agent',
+  ): Promise<{ id: string; profile: AppProfile }> => {
+    let app: InstalledApp
+    let path: string | undefined
+    if (choice.path === undefined || choice.path.trim() === '') app = await findInstalled(choice.key)
+    else {
+      const given = await appAtPath(choice.path, choice.title)
+      // A program the list has after all keeps the identity it has there, with its version and publisher.
+      const listed = (await listInstalled().catch((): InstalledApp[] => [])).find(candidate => candidate.key === given.key
+        || candidate.executable?.toLowerCase() === given.key)
+      app = listed ?? given
+      path = listed === undefined ? given.source : undefined
+    }
+    refuseBlocked(app.key)
     const map = choice.map === true
     // Deduplicate concurrent connects of the same app key; if a new caller needs mapping while an unmapped probe runs,
     // wait for the first pass and then run the mapped probe instead of returning an unmapped profile.
@@ -1132,7 +1218,10 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     }
     const isNew = existing === undefined
     const startGen = removedGen.get(id) ?? 0
-    if (isNew) reservedIds.add(id)
+    if (isNew) {
+      reservedIds.add(id)
+      await bringBackApp(id, app.key)
+    }
     const work = (async (): Promise<{ id: string; profile: AppProfile }> => {
       const built = await buildApp(id, app, map)
       if ((removedGen.get(id) ?? 0) !== startGen) {
@@ -1159,7 +1248,12 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           const prev = latest[id]
           const title = choice.title?.trim() || prev?.title
           const enabled = preserveEnabled || prev !== undefined ? (prev?.enabled ?? true) : true
-          const entry: AppEntry = { enabled, ...title === undefined ? {} : { title }, key: app.key }
+          const kept = path ?? prev?.path
+          const by = prev === undefined ? addedBy : prev.addedBy
+          const entry: AppEntry = {
+            enabled, ...title === undefined ? {} : { title }, key: app.key,
+            ...kept === undefined ? {} : { path: kept }, ...by === undefined ? {} : { addedBy: by },
+          }
           return { ...latest, [id]: entry }
         })
       } catch (error) {
@@ -1434,7 +1528,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       }
       return listed.map((app): InstalledAppRow => ({
         key: app.key, name: app.name, kind: app.kind, version: app.version ?? '', publisher: app.publisher ?? '',
-        executable: app.executable ?? app.launch.join(' '), description: app.description ?? '', connected: connected.get(app.key) ?? '',
+        executable: app.executable ?? app.launch.join(' '), description: app.description ?? '', searchTerms: app.searchTerms ?? [],
+        connected: connected.get(app.key) ?? '', blocked: isBlocked(app.key),
       }))
     },
     async apps() {
@@ -1444,6 +1539,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         ])
         const status = appStatus(id, entry, profile, appDirOf(id), playbook.trim() !== '', {
           recipes, guide: guide.trim() !== '', issues, build: builds.get(id)?.status, updatedTo: updatedTo.get(id),
+          missing: missingApps.has(id), blocked: isBlocked(entry.key),
         })
         if (status.note === '' && entry.enabled && notes.has(id)) status.note = notes.get(id) ?? ''
         if (connecting.has(id)) status.checking = true
@@ -1466,6 +1562,16 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     },
     async refreshApp(id, map) {
       const entry = appOf(id)
+      const name = entry.title ?? (await readProfile(id))?.name ?? id
+      if (entry.path !== undefined) {
+        await connectApp({ key: entry.key, path: entry.path, map: map === true, title: entry.title }, true)
+        return
+      }
+      if (!(await listInstalled()).some(app => app.key === entry.key) && !(await listInstalled(true)).some(app => app.key === entry.key)) {
+        throw new McpDirectoryError(
+          `${name} is no longer installed, or it moved. Disconnect it, then connect it again from the list.`, 'MCP_DIRECTORY_NOT_FOUND',
+        )
+      }
       await connectApp({ key: entry.key, map: map === true, title: entry.title }, true)
     },
     async setApp(id, enabled) {
@@ -1488,11 +1594,43 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       builds.delete(id)
       // Wait for the running MCP server to stop before deleting its folder (required on Windows to avoid EBUSY).
       await sync()
-      await rm(appDirOf(id), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch((error: unknown) => {
-        ctx.logger.warn('mcp-directory: could not delete the folder of connected app %s: %s', id, error)
-      })
+      await mkdir(removedAppsDir, { recursive: true })
+        .then(() => rename(appDirOf(id), join(removedAppsDir, `${id}.${String(Date.now())}`)))
+        .catch(async (error: unknown) => {
+          // A program still holds a file of it; without the folder gone, the id could not be used again.
+          ctx.logger.warn('mcp-directory: could not keep the folder of disconnected app %s, so it is deleted: %s', id, error)
+          await rm(appDirOf(id), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch((reason: unknown) => {
+            ctx.logger.warn('mcp-directory: could not delete the folder of connected app %s: %s', id, reason)
+          })
+        })
+      await purgeRemovedApps()
       invalidateSkills()
     },
+    async setAppBlocked(key, blocked) {
+      const current = config.blockedApps.get()
+      if (!blocked) await patch({ blockedApps: without(current, key) })
+      else {
+        const id = Object.entries(config.apps.get()).find(([, entry]) => entry.key === key)?.[0]
+        // Its profile still names the program of an app that is gone from the list.
+        const app = (await listInstalled().catch((): InstalledApp[] => [])).find(candidate => candidate.key === key)
+          ?? (id === undefined ? undefined : (await readProfile(id))?.app)
+        if (app === undefined) throw new McpDirectoryError('This app is no longer in the list; read the list again.', 'MCP_DIRECTORY_NOT_FOUND')
+        await patch({
+          blockedApps: {
+            ...current,
+            [key]: {
+              name: app.name,
+              ...app.executable === undefined ? {} : { executable: app.executable },
+              ...app.packageId === undefined ? {} : { packageId: app.packageId },
+            },
+          },
+        })
+      }
+      invalidateSkills()
+      await sync()
+      ctx.emit('mcp-directory/changed')
+    },
+    blockedApps: () => Object.values(config.blockedApps.get()),
     async skills() {
       const builtin = BUILTIN_SKILLS.map(skill => ({ id: skill.name, title: skill.title, description: skill.description, license: 'MIT', state: 'builtin' as const }))
       const listed = await Promise.all(SKILLS.map(async skill => ({
@@ -1643,7 +1781,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
    * passes stop showing as failed.
    */
   const checkApps = async (listed?: InstalledApp[]): Promise<void> => {
-    const connected = Object.entries(config.apps.get()).filter(([, entry]) => entry.enabled)
+    await purgeRemovedApps()
+    const connected = Object.entries(config.apps.get()).filter(([, entry]) => entry.enabled && !isBlocked(entry.key))
     if (connected.length === 0) return
     let current: InstalledApp[] = listed ?? []
     if (listed === undefined) {
@@ -1657,6 +1796,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       if (connecting.has(id) || builds.get(id)?.status.state === 'building') continue
       const profile = await readProfile(id)
       if (profile === undefined) continue
+      // Gone or moved: its card says so, and there is nothing to probe.
+      if (missingApps.has(id)) continue
       const now = current.find(app => app.key === entry.key)?.version
       const changed = now !== undefined && profile.app.version !== undefined && now !== profile.app.version
       if (!changed && profile.serverVersion === APP_SERVER_VERSION) continue
@@ -1707,7 +1848,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       + 'with the group mcp-<id> and its instructions are the skill app-<id>. When your task needs an installed app that is not connected, '
       + 'connect it yourself and carry on with its tools. list shows the connected apps; refresh probes one again; build starts an agent that '
       + 'builds, fixes or re-checks an app\'s tools (it reads the problems agents reported); issues shows those problems; save stores the tested '
-      + 'operations and guide an App Control builder made (normally called by that builder); remove disconnects an app.',
+      + 'operations and guide an App Control builder made (normally called by that builder); remove disconnects an app, only when the person asks for it.',
     parameters: {
       action: { type: 'string', required: true, description: 'installed, connect, list, refresh, build, issues, save or remove.' },
       query: { type: 'string', description: 'For installed: part of the app\'s name, publisher or program.' },
@@ -1732,9 +1873,9 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     async execute(args, exec) {
       if (args.action === 'installed') {
         const needle = (args.query ?? '').trim().toLowerCase()
-        const rows = (await control.installedApps()).filter(row => needle === '' || `${row.name} ${row.publisher} ${row.executable}`.toLowerCase().includes(needle))
+        const rows = (await control.installedApps()).filter(row => needle === '' || `${row.name} ${row.publisher} ${row.executable} ${row.description} ${row.searchTerms.join(' ')}`.toLowerCase().includes(needle))
         if (rows.length === 0) return needle === '' ? 'No installed apps were found on this machine.' : `No installed app matches "${args.query ?? ''}".`
-        return rows.slice(0, 200).map(row => `${row.name}${row.version === '' ? '' : ` ${row.version}`}${row.publisher === '' ? '' : ` (${row.publisher})`} [key: ${row.key}]${row.connected === '' ? '' : ` connected as ${row.connected}`}`).join('\n')
+        return rows.slice(0, 200).map(row => `${row.name}${row.version === '' ? '' : ` ${row.version}`}${row.publisher === '' ? '' : ` (${row.publisher})`} [key: ${row.key}]${row.connected === '' ? '' : ` connected as ${row.connected}`}${row.blocked ? ' (the person does not let agents use it)' : ''}`).join('\n')
           + (rows.length > 200 ? `\n… ${String(rows.length - 200)} more; narrow with query` : '')
       }
       if (args.action === 'list') {
@@ -1744,6 +1885,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           const failed = row.checks.filter(check => !check.ok).map(check => check.name)
           let state: string
           if (row.checking === true) state = 'checking'
+          else if (row.blocked === true) state = 'the person does not let agents use it'
+          else if (row.missing === true) state = 'not found on this computer: uninstalled or moved'
           else if (row.note !== '') state = row.note
           else state = row.enabled ? 'ready' : 'off'
           return `${row.id} (${row.title}${row.version === '' ? '' : ` ${row.version}`}) [${state}]: `
@@ -1761,7 +1904,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           `connect ${found.name} (${target}): run its command line for help, generate an MCP server for it${args.map === true ? ' and open it once to map its window' : ''}`,
           'It probes and operates an installed app on this machine outside the workspace sandbox.',
         )
-        const { id, profile } = await connectApp({ key: found.key, map: args.map === true })
+        const { id, profile } = await connectApp({ key: found.key, map: args.map === true }, false, 'agent')
         const failed = profile.checks.filter(check => !check.ok)
         let modeSummary = 'command line and windows'
         if (profile.mode === 'cli') modeSummary = 'command line only'
@@ -1833,7 +1976,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         throw new ToolArgsError(['action must be installed, connect, list, refresh, build, issues, save or remove'])
       }
       const id = (args.app ?? '').trim()
-      appOf(id)
+      const entry = appOf(id)
+      if (args.action === 'build' || args.action === 'refresh') refuseBlocked(entry.key)
       if (args.action === 'issues') {
         const issues = await readIssues(id)
         if (issues.length === 0) return `No problems are recorded for ${id}.`
@@ -1847,11 +1991,11 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       if (args.action === 'remove') {
         await approve(
           exec,
-          `disconnect the app ${id} and delete its server and playbook`,
-          'It updates Hack Dev Code settings and deletes this app\'s generated server and playbook outside the workspace sandbox.',
+          `disconnect the app ${id}`,
+          'It updates Hack Dev Code settings and removes this app\'s generated server and playbook outside the workspace sandbox.',
         )
         await control.removeApp(id)
-        return `Disconnected ${id}; its tools, profile and playbook are gone.`
+        return `Disconnected ${id}. Its operations, guide and playbook are kept for ${String(REMOVED_APP_DAYS)} days: connecting the app again brings them back.`
       }
       await approve(
         exec,
@@ -1882,7 +2026,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
             ? []
             : [summary(`site-${id}`, `Use the person's signed-in ${url.hostname} account (${site.title ?? url.hostname}) through its browser session: read pages and act as them.`, { site: id })]
         }),
-        ...Object.entries(config.apps.get()).flatMap(([id, app]) => app.enabled
+        ...Object.entries(config.apps.get()).flatMap(([id, app]) => app.enabled && !isBlocked(app.key)
           ? [summary(`app-${id}`, `Operate the installed app ${app.title ?? id} fully: its tested operations, its command line, its automation interface and its windows.`, { app: id })]
           : []),
       ]),
@@ -1895,7 +2039,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         }
         if (where.app !== undefined) {
           const entry = config.apps.get()[where.app]
-          const profile = entry?.enabled === true ? await readProfile(where.app) : undefined
+          const profile = entry?.enabled === true && !isBlocked(entry.key) ? await readProfile(where.app) : undefined
           if (profile === undefined) return undefined
           const [playbook, recipes, guide] = await Promise.all([readAppPlaybook(where.app), readRecipes(where.app), readGuide(where.app)])
           return { ...rest, content: appSkillBody(where.app, profile, playbook, { recipes, guide }) }

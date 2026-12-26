@@ -43,7 +43,9 @@ export interface CustomizeSectionInjected {
   /** List the apps installed on the Host's machine; refresh reads them again. */
   installedApps: (refresh: boolean) => Promise<CustomizeInstalledApp[]>
   /** Connect an installed app; resolves to the id it is connected under. */
-  connectApp: (app: { key: string; map: boolean }) => Promise<string>
+  connectApp: (app: { key: string; map: boolean; path?: string; title?: string }) => Promise<string>
+  /** Never let agents use an app, or let them again. */
+  setAppBlocked: (key: string, blocked: boolean) => Promise<void>
   /** Probe a connected app again. */
   refreshApp: (id: string, map: boolean) => Promise<void>
   /** Start an agent session that fixes, re-checks or builds a connected app's tools; resolves to that session's id. */
@@ -516,7 +518,7 @@ interface ActionError {
 export function CustomizeSection(props: CustomizeSectionProps) {
   const {
     t, read, connect, openLink, useRevision, useAppsState,
-    connectApp, refreshApp, improveApp, openSession, close, setApp, removeApp,
+    connectApp, setAppBlocked, refreshApp, improveApp, openSession, close, setApp, removeApp,
     loadInstalledApps, runAppAction, dismissAppOutcome, retryAppOutcome,
   } = props
   const baseId = useId()
@@ -743,6 +745,7 @@ export function CustomizeSection(props: CustomizeSectionProps) {
             dismissOutcome={dismissAppOutcome}
             retryOutcome={retryAppOutcome}
             connectApp={connectApp}
+            setAppBlocked={setAppBlocked}
             refreshApp={refreshApp}
             improveApp={improveApp}
             openSession={handleOpenSession}

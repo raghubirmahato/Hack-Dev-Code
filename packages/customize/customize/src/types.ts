@@ -216,8 +216,12 @@ export interface CustomizeInstalledApp {
   /** Its program, or the command that starts it. */
   executable: string
   description: string
+  /** Other words it can be found by. */
+  searchTerms: string[]
   /** The id it is connected under, or empty. */
   connected: string
+  /** True when the person never lets agents use it. */
+  blocked: boolean
 }
 
 /** What one check of a connected app's server found. */
@@ -276,6 +280,12 @@ export interface CustomizeApp {
   build?: CustomizeAppBuild
   /** The version now installed, when it differs from the one its tools were made for. */
   updatedTo?: string
+  /** True when it is no longer in the list of installed apps: it was uninstalled, or it moved. */
+  missing?: boolean
+  /** True when the person never lets agents use it. */
+  blocked?: boolean
+  /** `agent` when an agent connected it rather than the person. */
+  addedBy?: 'agent'
 }
 
 /** An App Control builder session working on one app. */
@@ -292,8 +302,12 @@ export interface CustomizeAppBuild {
 
 /** An installed app to connect. */
 export interface CustomizeAppChoice {
-  /** The installed app's key. */
+  /** The installed app's key; ignored when `path` is given. */
   key: string
+  /** The full path of a program the list does not have. */
+  path?: string
+  /** A name to show for it. */
+  title?: string
   /** Open it once to map its main window, then close it. */
   map?: boolean
   /** Start an agent session that builds and tests the app's tools and skill (default true). */

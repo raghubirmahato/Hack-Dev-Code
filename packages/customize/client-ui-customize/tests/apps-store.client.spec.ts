@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi, onTestFinished } from 'vitest'
 import type { CustomizeInstalledApp } from '@hackdevcode/dsh-api-remotes/client'
 import {
   CustomizeRemoteError,
@@ -20,7 +20,7 @@ const CALC: CustomizeInstalledApp = {
   publisher: 'Microsoft',
   executable: 'C:/Calc.exe',
   description: '',
-  connected: '',
+  connected: '', searchTerms: [], blocked: false,
 }
 
 const CODE: CustomizeInstalledApp = {
@@ -31,7 +31,7 @@ const CODE: CustomizeInstalledApp = {
   publisher: 'Microsoft',
   executable: 'C:/Code.exe',
   description: 'Code editor',
-  connected: '',
+  connected: '', searchTerms: [], blocked: false,
 }
 
 describe('apps-store', () => {
@@ -61,6 +61,25 @@ describe('apps-store', () => {
       message: 'Fallback',
       code: '',
     })
+  })
+
+  it('reads the list again when the page is opened later or after a failure, and keeps the rows on show meanwhile', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const fetch = vi.fn<(refresh: boolean) => Promise<CustomizeInstalledApp[]>>(async () => [])
+    const ctrl = createAppsController(fetch)
+    ctrl.loadInstalled(false, 'Fallback')
+    await vi.advanceTimersByTimeAsync(0)
+    ctrl.loadInstalled(false, 'Fallback')
+    expect(fetch).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(121_000)
+    fetch.mockRejectedValueOnce(new Error('gone'))
+    ctrl.loadInstalled(false, 'Fallback')
+    expect(ctrl.state.getSnapshot().installed).toEqual([])
+    await vi.advanceTimersByTimeAsync(0)
+    expect(ctrl.state.getSnapshot().loadError).toBe('gone')
+    ctrl.loadInstalled(false, 'Fallback')
+    expect(fetch).toHaveBeenCalledTimes(3)
   })
 
   it('caches installed apps, deduplicates refreshes, retains rows on refresh failure, and drops stale responses', async () => {
@@ -113,7 +132,7 @@ describe('apps-store', () => {
     expect(ctrl.state.getSnapshot().loadErrorCode).toBe('customize/failed')
   })
 
-  it('ignores stale rejected loads and post-dispose settlements, and does not auto-loop after initial failure', async () => {
+  it('ignores stale rejected loads and post-dispose settlements, and tries again after an initial failure only when asked', async () => {
     const slowFail = deferred<CustomizeInstalledApp[]>()
     const fastOk = deferred<CustomizeInstalledApp[]>()
     const initialFail = deferred<CustomizeInstalledApp[]>()
@@ -142,14 +161,15 @@ describe('apps-store', () => {
     await Promise.resolve()
     expect(ctrl.state.getSnapshot().installed).toEqual([CALC])
 
-    // Initial load failure does not re-fire on non-refresh remount until explicit refresh.
-    const fetch2 = vi.fn<(refresh: boolean) => Promise<CustomizeInstalledApp[]>>().mockReturnValueOnce(initialFail.promise)
+    // A failed load is not repeated by itself; opening the page again tries once more.
+    const fetch2 = vi.fn<(refresh: boolean) => Promise<CustomizeInstalledApp[]>>(async () => []).mockReturnValueOnce(initialFail.promise)
     const ctrl2 = createAppsController(fetch2)
     ctrl2.loadInstalled(false, 'fallback')
     initialFail.reject(new Error('failed'))
     await vi.waitFor(() => { expect(ctrl2.state.getSnapshot().loadError).toBe('failed') })
-    ctrl2.loadInstalled(false, 'fallback')
     expect(fetch2).toHaveBeenCalledTimes(1)
+    ctrl2.loadInstalled(false, 'fallback')
+    expect(fetch2).toHaveBeenCalledTimes(2)
   })
 
   it('guards per-item concurrency, runs independent items concurrently, supports retry/dismiss, and respects dispose', async () => {

@@ -9581,6 +9581,9 @@ importers:
       '@hackdevcode/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
+      '@hackdevcode/dsh-mcp-directory':
+        specifier: workspace:*
+        version: link:../../mcp/mcp-directory
       '@hackdevcode/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
