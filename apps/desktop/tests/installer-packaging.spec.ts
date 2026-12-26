@@ -35,9 +35,13 @@ describe('video library beside the archive', () => {
       expect(videoLibraryResources({}, library)).toEqual([resource])
       expect(videoLibraryResources({ HACKDEV_VIDEO_LIBRARY: 'none' }, library)).toEqual([])
       const environment = { DSH_DESKTOP_APP_ID: 'dev.hackdevcode.app', DSH_DESKTOP_UNSIGNED: '1' }
-      expect(createElectronBuilderConfig({ ...environment, HACKDEV_VIDEO_LIBRARY: library }, 'linux', 'x64').extraResources)
+      expect(createElectronBuilderConfig({ ...environment, HACKDEV_VIDEO_LIBRARY: library }, 'win32', 'x64').extraResources)
         .toContainEqual(resource)
-      expect(createElectronBuilderConfig({ ...environment, HACKDEV_VIDEO_LIBRARY: 'none' }, 'linux', 'x64').extraResources)
+      // Linux packages carry neither the library nor the kit of the video studio.
+      const linux = createElectronBuilderConfig({ ...environment, HACKDEV_VIDEO_LIBRARY: library }, 'linux', 'x64')
+      expect(linux.extraResources).not.toContainEqual(expect.objectContaining({ to: 'video-library' }))
+      expect(JSON.stringify(linux.files)).toContain('dsh-skill-cinematic/{assets,tools}')
+      expect(createElectronBuilderConfig({ ...environment, HACKDEV_VIDEO_LIBRARY: 'none' }, 'win32', 'x64').extraResources)
         .not.toContainEqual(expect.objectContaining({ to: 'video-library' }))
     } finally {
       rmSync(root, { recursive: true, force: true })

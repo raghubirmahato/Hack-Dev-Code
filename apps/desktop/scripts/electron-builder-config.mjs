@@ -79,7 +79,8 @@ export function createElectronBuilderConfig(
   let dshDestination
   let windowsCode = []
   const receiverBase = `lib/native/${resolvedPlatform}-${resolvedArch}/frame-forwarding`
-  const videoLibrary = videoLibraryResources(env)
+  const videoStudio = resolvedPlatform !== 'linux'
+  const videoLibrary = videoStudio ? videoLibraryResources(env) : []
   const unpack = [`${receiverBase}.json`, '**/*.{node,dylib,dll,so,exe}', '**/*.so.*', '**/spawn-helper', '**/@hackdevcode/node-addon-system-linux-x64/bin/landlock-run', '**/@vscode/ripgrep-*/bin/rg',
     `**/node_modules/@deepseek-ai/libreoffice-kit-${resolvedPlatform}-${resolvedArch}/**/*`,
     // LaunchServices opens the Computer Use helper as an application, so every file of its bundles stays on disk.
@@ -195,7 +196,10 @@ export function createElectronBuilderConfig(
       '!node_modules/**/*.tsbuildinfo',
       { from: buildPaths.dsh, to: 'dsh', filter: ['**/*'] },
       // electron-builder excludes a source directory's root node_modules.
-      { from: join(buildPaths.dsh, 'node_modules'), to: 'dsh/node_modules', filter: ['**/*'] },
+      { from: join(buildPaths.dsh, 'node_modules'),
+        to: 'dsh/node_modules',
+        // The Linux packages come without the video studio; the row that would mount it is off there too.
+        filter: videoStudio ? ['**/*'] : ['**/*', '!@hackdevcode/dsh-skill-cinematic/{assets,tools}{,/**/*}'] },
     ],
     asarUnpack: unpack,
     extraResources: [

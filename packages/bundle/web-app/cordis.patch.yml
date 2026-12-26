@@ -405,6 +405,8 @@
 
     - id: skill-cinematic
       name: '@hackdevcode/dsh-skill-cinematic'
+      # The video studio needs Blender, an NVIDIA card and over 1 GB of models; the Linux packages leave it out.
+      disabled: !!js process.platform === 'linux'
 
     - id: skill-office
       name: '@hackdevcode/dsh-skill-office'
