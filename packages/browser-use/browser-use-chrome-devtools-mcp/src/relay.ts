@@ -224,6 +224,12 @@ class ChromeDeclinedError extends BrowserSessionError {}
 /** How long a connection may wait for the person before a call reports it, below the time a tool call may take. */
 const ANSWER_MS = 40_000
 
+/** How long a browser that asks nobody has to accept a connection. */
+const HANDSHAKE_MS = 10_000
+
+/** What to do when a browser that is not the person's cannot be used now. */
+const TRY_AGAIN = 'Make this call again; do not turn to the person\'s own Chrome or desktop instead'
+
 /** What a refused connection tells the model. */
 function declined(): BrowserSessionError {
   return new ChromeDeclinedError(
@@ -329,6 +335,9 @@ export class CdpRelay {
       clearTimeout(timer)
       if (abort !== undefined) signal?.removeEventListener('abort', abort)
     }
+    if (this.dialled === undefined || this.options.asksPerson?.() === false) {
+      throw new BrowserSessionError(`the browser of these tools is still starting. Nothing was done. ${TRY_AGAIN}`, 'BROWSER_UNAVAILABLE')
+    }
     throw new BrowserSessionError(
       'Chrome is asking the person whether Hack Dev Code may connect, and they have not answered yet. Nothing was done. Ask them to click Allow in Chrome, then make this call again',
       'BROWSER_UNAVAILABLE',
@@ -338,6 +347,11 @@ export class CdpRelay {
   /** Let go of the browser that is connected now, so that the next call chooses again. */
   disconnect(): void {
     this.upstream?.close()
+  }
+
+  /** Give up a browser that hangs: it would not take part in closing the connection. */
+  drop(): void {
+    this.upstream?.terminate()
   }
 
   /**
@@ -472,8 +486,11 @@ export class CdpRelay {
     if (url === this.refusal.by) throw declined()
     const socket = this.connect(url)
     this.dialled = socket
+    // The person's own Chrome opens the connection only when they answer, so there is no limit for it.
+    const limit = this.options.asksPerson?.() === false ? setTimeout(() => { socket.terminate() }, HANDSHAKE_MS) : undefined
     await new Promise<void>((resolve, reject) => {
       const cleanup = (): void => {
+        clearTimeout(limit)
         socket.off('open', onOpen)
         socket.off('error', onError)
         socket.off('close', onClose)
@@ -487,7 +504,10 @@ export class CdpRelay {
           return
         }
         reject(new BrowserSessionError(
-          'Chrome is not running or remote debugging is off; open Chrome and allow it at chrome://inspect/#remote-debugging',
+          this.options.asksPerson?.() === false
+            // This browser is not the person's, so nothing about their Chrome helps.
+            ? `the separate browser of these tools did not answer. ${TRY_AGAIN}`
+            : 'Chrome is not running or remote debugging is off; open Chrome and allow it at chrome://inspect/#remote-debugging',
           'BROWSER_UNAVAILABLE',
           { cause: error },
         ))
@@ -499,8 +519,7 @@ export class CdpRelay {
       socket.once('open', onOpen)
       socket.once('error', onError)
       socket.once('close', onClose)
-    })
-    this.dialled = undefined
+    }).finally(() => { this.dialled = undefined })
     if (this.isClosed()) {
       socket.close()
       throw new BrowserSessionError('Chrome relay closed', 'BROWSER_CLOSED')

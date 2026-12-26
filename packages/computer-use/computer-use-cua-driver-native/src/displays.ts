@@ -4899,8 +4899,9 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         + 'or pass the image point as image_x and image_y to desktop_pointer, or image: true to desktop_drag, desktop_scroll and sequence steps, '
         + 'and it is converted for you.'
       if (webPage) {
-        text = `${label}, image ${String(size.width)}x${String(size.height)}. This is a Chrome window. For the page in it use the chrome group `
-          + '(load_tools chrome): take_snapshot and take_screenshot show the page, and click, fill and use_saved_sign_in act on it. '
+        text = `${label}, image ${String(size.width)}x${String(size.height)}. This is a Chrome window. For work on a web page use the chrome group `
+          + '(load_tools chrome): take_snapshot, take_screenshot, click, fill and use_saved_sign_in. Those tools say which browser they '
+          + 'work in; when it is a separate one they do not show this window, so open the page there with new_page. '
           + `Only for what lies outside the page: ${mapping}.`
       }
       const extraParts: string[] = []

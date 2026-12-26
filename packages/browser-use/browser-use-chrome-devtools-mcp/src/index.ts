@@ -351,7 +351,11 @@ function sharedBrowser(ctx: Context, config: ChromeSiteConfig, userDataDir: stri
   const settings: BrowserChoiceOptions = {
     userDataDir,
     ...config.channel === undefined ? {} : { channel: config.channel },
-    site: () => siteWebSocketUrl(ctx, config),
+    // Only a website browser that was asked for by name is worth failing for.
+    site: () => config.site !== undefined ? siteWebSocketUrl(ctx, config) : siteWebSocketUrl(ctx, config).catch((error: unknown) => {
+      ctx.logger.warn(`browser-use: the website browser cannot be used, so a separate one is: ${error instanceof Error ? error.message : String(error)}`)
+      return undefined
+    }),
     unattended: unattendedHost(),
     fallback: {
       headless: config.headless,
@@ -387,6 +391,10 @@ function sharedBrowser(ctx: Context, config: ChromeSiteConfig, userDataDir: stri
       const free = busy.connection !== relay.connections || [...busy.agents].every(other => other === agent && tool === 'new_page')
       if (BEGINNING.has(tool) && relay.connected && choice.browser !== 'own' && free && await choice.ownReady(refusal)) {
         relay.disconnect()
+        await new Promise(resolve => setTimeout(resolve, SETTLE_MS))
+      }
+      if (relay.connected && !await choice.stillAnswers()) {
+        relay.drop()
         await new Promise(resolve => setTimeout(resolve, SETTLE_MS))
       }
       await relay.ready(undefined, signal)

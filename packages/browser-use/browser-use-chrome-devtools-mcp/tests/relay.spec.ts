@@ -217,6 +217,42 @@ describe('Chrome relay', () => {
 })
 
 describe('Chrome relay when Chrome is gone', () => {
+  it('says that a browser is starting, and only a dialled Chrome is said to ask the person', async () => {
+    const never = new Promise<string>(() => {})
+    const starting = new CdpRelay(() => never, undefined, { asksPerson: () => false })
+    await expect(starting.ready(20)).rejects.toThrow('still starting')
+    await starting.close()
+    const choosing = new CdpRelay(() => never)
+    await expect(choosing.ready(20)).rejects.toThrow('still starting')
+    await choosing.close()
+  })
+
+  it('lets go of a hanging browser at once, so that the next call connects anew', async () => {
+    const server = new WebSocketServer({ host: '127.0.0.1', port: 0 })
+    await new Promise<void>((resolve) => { server.once('listening', resolve) })
+    const { port } = server.address() as { port: number }
+    // A paused socket takes no part in closing, like a browser that hangs.
+    server.on('connection', (socket) => { socket.pause() })
+    const relay = new CdpRelay(async () => `ws://127.0.0.1:${String(port)}`, undefined, { asksPerson: () => false })
+    try {
+      await relay.ready()
+      relay.drop()
+      await expect.poll(() => relay.connected).toBe(false)
+      await relay.ready()
+      expect(relay.connections).toBe(2)
+    } finally {
+      for (const socket of server.clients) socket.terminate()
+      await relay.close()
+      server.close()
+    }
+  })
+
+  it('does not send anybody to the person\'s Chrome when a browser of its own is gone', async () => {
+    const relay = new CdpRelay(async () => 'ws://127.0.0.1:1/devtools/browser/stale', undefined, { asksPerson: () => false })
+    await expect(relay.ready()).rejects.toThrow('the separate browser of these tools did not answer')
+    await relay.close()
+  })
+
   it('reports a port file left by a Chrome that has quit', async () => {
     const relay = new CdpRelay(async () => 'ws://127.0.0.1:1/devtools/browser/stale')
     const url = await relay.start()

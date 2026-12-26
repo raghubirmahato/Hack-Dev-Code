@@ -9,7 +9,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { connect } from 'node:net'
 import { homedir, hostname } from 'node:os'
 import { dirname, join } from 'node:path'
-import type { ChromeChannel } from './relay.ts'
+import { readChromeEndpoint, type ChromeChannel } from './relay.ts'
 
 /** The page where the person allows remote debugging for their running Chrome (version 144 or newer). */
 export const REMOTE_DEBUGGING_PAGE = 'chrome://inspect/#remote-debugging'
@@ -78,6 +78,26 @@ export async function remoteDebuggingAllowed(userDataDir: string, timeoutMs = 80
   const port = Number(text.split('\n')[0]?.trim())
   if (!Number.isInteger(port) || port <= 0 || port > 65_535) return false
   return portOpen(port, timeoutMs)
+}
+
+/**
+ * Whether a browser started with a debugging port still works. An open port is not enough: the browser may hang or be
+ * ending, or another program may have got its port. Not for the person's own Chrome, which does not answer this.
+ * @param userDataDir - the folder the browser was started on.
+ * @param timeoutMs - how long it has to answer.
+ * @returns true when the browser named in the folder answered.
+ */
+export async function startedBrowserAnswers(userDataDir: string, timeoutMs = 3_000): Promise<boolean> {
+  if (!await remoteDebuggingAllowed(userDataDir)) return false
+  try {
+    const endpoint = new URL(await readChromeEndpoint(userDataDir))
+    const response = await fetch(`http://${endpoint.host}/json/version`, { signal: AbortSignal.timeout(timeoutMs) })
+    const { webSocketDebuggerUrl } = await response.json() as { webSocketDebuggerUrl?: unknown }
+    return typeof webSocketDebuggerUrl === 'string' && new URL(webSocketDebuggerUrl).pathname === endpoint.pathname
+  } catch (_noAnswer) {
+    // It hangs, is gone, or is not a browser: it cannot be used either way.
+    return false
+  }
 }
 
 /** How long after opening the remote debugging page it is not opened again. */

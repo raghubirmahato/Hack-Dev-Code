@@ -9,7 +9,7 @@ import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { BrowserSessionError } from '@hackdevcode/dsh-browser-use-runtime'
-import { chromeExecutable, chromeRunning, remoteDebuggingAllowed } from './chrome-access.ts'
+import { chromeExecutable, chromeRunning, remoteDebuggingAllowed, startedBrowserAnswers } from './chrome-access.ts'
 import { readChromeEndpoint, type ChromeChannel, type ChromeRefusal } from './relay.ts'
 
 /** The browser that was chosen: the person's own, a signed-in website browser, or one started here. */
@@ -17,6 +17,9 @@ export type ChosenBrowser = 'own' | 'site' | 'started'
 
 /** How long a browser started here has to open its debugging port. */
 const START_MS = 15_000
+
+/** How long a browser with work in it may take to answer before it counts as hanging. */
+const STUCK_MS = 6_000
 
 /** Settings of {@link BrowserChoice}. */
 export interface BrowserChoiceOptions {
@@ -86,6 +89,8 @@ export class BrowserChoice {
   browser: ChosenBrowser | undefined
   private child: ChildProcess | undefined
   private temporary: string | undefined
+  /** The folder of the browser that {@link startFallback} named last. */
+  private folder: string | undefined
   private closed = false
   private readonly closeOnExit = (): void => { this.close() }
 
@@ -150,6 +155,16 @@ export class BrowserChoice {
     return `These tools work in a separate browser without the person's sign-ins, because ${why}. Never read passwords, cookies or sign-ins from the browser's files.`
   }
 
+  /**
+   * Whether the browser that is connected still works. Only a browser started here can be asked.
+   * @returns false when it failed to answer twice, so that one that is merely busy is kept.
+   */
+  async stillAnswers(): Promise<boolean> {
+    const { browser, folder } = this
+    if (browser !== 'started' || folder === undefined) return true
+    return await startedBrowserAnswers(folder) || await startedBrowserAnswers(folder, STUCK_MS)
+  }
+
   /** Close the browser that was started here, also one that is still starting. */
   close(): void {
     this.closed = true
@@ -161,7 +176,8 @@ export class BrowserChoice {
     const { child, temporary } = this
     this.child = undefined
     this.temporary = undefined
-    child?.kill()
+    // Not a polite request: this browser may be hanging, and nothing in it is the person's.
+    child?.kill('SIGKILL')
     if (temporary !== undefined) {
       const remove = (): void => { void rm(temporary, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {}) }
       if (child === undefined || child.exitCode !== null) remove()
@@ -198,22 +214,36 @@ export class BrowserChoice {
       : undefined
     if (persistent !== undefined) {
       // Another Hack Dev Code may have it open already; both then share it.
-      if (await remoteDebuggingAllowed(persistent)) return readChromeEndpoint(persistent)
-      await mkdir(persistent, { recursive: true })
-      if (await this.launch(executable, persistent)) return readChromeEndpoint(persistent)
+      if (this.temporary === undefined && await startedBrowserAnswers(persistent)) return this.use(persistent)
     }
     // One browser is enough: the one that is open serves the next connection too.
-    if (this.temporary !== undefined && await remoteDebuggingAllowed(this.temporary)) return readChromeEndpoint(this.temporary)
+    if (this.temporary !== undefined && await startedBrowserAnswers(this.temporary)) return this.use(this.temporary)
+    // The one started before does not work any more. Ended first, it frees its folder and is not left behind.
     this.endStarted()
+    if (persistent !== undefined) {
+      await mkdir(persistent, { recursive: true })
+      if (await this.launch(executable, persistent)) return this.use(persistent)
+    }
+    if (this.isClosed()) throw new BrowserSessionError('Chrome relay closed', 'BROWSER_CLOSED')
     const temporary = await mkdtemp(join(tmpdir(), 'hackdev-chrome-'))
     this.temporary = temporary
-    if (await this.launch(executable, temporary)) return readChromeEndpoint(temporary)
+    if (await this.launch(executable, temporary)) return this.use(temporary)
     throw new BrowserSessionError(`the browser did not start: ${executable}`, 'BROWSER_UNAVAILABLE')
   }
 
+  /** Name the browser on a folder as the one in use. */
+  private use(folder: string): Promise<string> {
+    this.folder = folder
+    return readChromeEndpoint(folder)
+  }
+
+  /** Start a browser on a folder. A port file from before stays: it may belong to a browser that is only slow. */
   private async launch(executable: string, folder: string): Promise<boolean> {
+    if (this.isClosed()) {
+      this.endStarted()
+      return false
+    }
     const { headless, viewport } = this.options.fallback
-    await rm(join(folder, 'DevToolsActivePort'), { force: true })
     const child = this.run(executable, [
       '--remote-debugging-port=0', `--user-data-dir=${folder}`, '--no-first-run', '--no-default-browser-check', '--hide-crash-restore-bubble',
       ...headless || !hasScreen() ? ['--headless=new'] : [],
@@ -221,10 +251,9 @@ export class BrowserChoice {
       'about:blank',
     ])
     this.child = child
-    const answers = await this.waitFor(() => remoteDebuggingAllowed(folder), () => child.exitCode !== null || this.isClosed())
+    const answers = await this.waitFor(() => startedBrowserAnswers(folder), () => child.exitCode !== null || this.isClosed())
     if (answers && !this.isClosed()) return true
-    child.kill()
-    this.child = undefined
+    this.endStarted()
     return false
   }
 

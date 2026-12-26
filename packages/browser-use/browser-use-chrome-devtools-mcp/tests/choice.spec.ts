@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer, type Server } from 'node:net'
+import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -14,11 +14,15 @@ async function chromeFolder() {
   const root = mkdtempSync(join(tmpdir(), 'hackdev-choice-'))
   const own = join(root, 'own')
   mkdirSync(own)
-  const server: Server = createServer(() => {})
+  let answers = ''
+  const server: Server = createServer((_request, response) => {
+    response.end(JSON.stringify({ webSocketDebuggerUrl: `ws://127.0.0.1/devtools/browser/${answers}` }))
+  })
   await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve) })
   cleanups.push(() => { server.close(); rmSync(root, { recursive: true, force: true }) })
   const { port } = server.address() as { port: number }
   const allow = (folder: string, id: string): string => {
+    answers = id
     writeFileSync(join(folder, 'DevToolsActivePort'), `${String(port)}\n/devtools/browser/${id}\n`)
     return `ws://127.0.0.1:${String(port)}/devtools/browser/${id}`
   }
@@ -90,6 +94,50 @@ describe('browser choice', () => {
     choice.browser = 'started'
     expect(choice.describe({ by: undefined })).toContain('nobody is there')
     choice.close()
+  })
+
+  it('starts a browser when the one left behind hangs or its port belongs to another program', async () => {
+    const { root, own, allow } = await chromeFolder()
+    const silent: Server = createServer(() => {})
+    const other: Server = createServer((_request, response) => { response.end('another program') })
+    for (const [name, server] of [['silent', silent], ['other', other]] as const) {
+      await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve) })
+      cleanups.push(() => { server.closeAllConnections(); server.close() })
+      const profile = join(root, name)
+      mkdirSync(profile)
+      writeFileSync(join(profile, 'DevToolsActivePort'), `${String((server.address() as { port: number }).port)}\n/devtools/browser/old\n`)
+      const program = starter((folder) => { allow(folder, 'new') })
+      const choice = new BrowserChoice({
+        userDataDir: own, unattended: false, site: async () => undefined, start: program.start,
+        fallback: { headless: true, executablePath: 'chrome', isolated: false, userDataDir: profile },
+      })
+      expect(await choice.endpoint({ by: undefined })).toMatch(/\/new$/u)
+      expect(program.calls).toHaveLength(1)
+      choice.close()
+    }
+  })
+
+  it('ends a browser of its own that stopped working before it starts the next one', async () => {
+    const { root, own, allow } = await chromeFolder()
+    const program = starter((folder) => { allow(folder, `run${String(program.calls.length)}`) })
+    const choice = new BrowserChoice({
+      userDataDir: own, unattended: false, site: async () => undefined, start: program.start,
+      fallback: { headless: true, executablePath: 'chrome', isolated: false, userDataDir: join(root, 'profile') },
+    })
+    expect(await choice.stillAnswers()).toBe(true)
+    const first = await choice.endpoint({ by: undefined })
+    expect(await choice.stillAnswers()).toBe(true)
+    // Its port now answers for another browser, as after a crash.
+    allow(root, 'somebody-else')
+    expect(await choice.stillAnswers()).toBe(false)
+    expect(program.kill).not.toHaveBeenCalled()
+    expect(await choice.endpoint({ by: undefined })).not.toBe(first)
+    expect(program.kill).toHaveBeenCalledOnce()
+    choice.close()
+    expect(program.kill).toHaveBeenCalledTimes(2)
+    allow(root, 'nothing-left')
+    await expect(choice.endpoint({ by: undefined })).rejects.toThrow('Chrome relay closed')
+    expect(program.calls).toHaveLength(2)
   })
 
   it('reports a browser that does not start', async () => {
