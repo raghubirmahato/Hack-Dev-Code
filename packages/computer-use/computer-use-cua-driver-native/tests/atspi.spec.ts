@@ -114,6 +114,23 @@ describe.skipIf(PYTHON === undefined)('AT-SPI controls script', () => {
     expect(found[1]).toBe('~[72] MenuItem "Filetype 70"')
   })
 
+  it.each([false, true])('gives no point for a panel whose size is whatever was in memory (direct %s)', async (direct) => {
+    // Like GNOME's Papers: its closed side panel reports other numbers at every read, so the window never seemed still.
+    const shown = ['sensitive', 'showing']
+    const read = async (box: readonly number[]) => {
+      writeFileSync(treeFile, JSON.stringify([{ pid: 50, children: [{ name: 'report.pdf', role: 'frame', states: shown, box: [0, 0, 700, 480], children: [
+        { name: 'Next', role: 'push button', states: shown, box: [0, 0, 100, 20] },
+        { name: 'Annotations', role: 'panel', states: shown, box },
+      ] }] }]))
+      return (await python(atspiArgs('read', 50, 'report.pdf'), direct)).trimEnd()
+    }
+    const first = await read([10, 40, 579_063_586, 22_144])
+    expect(first).toContain('Button "Next" @(50,10)')
+    expect(first).toContain('"Annotations"')
+    expect(first).not.toMatch(/"Annotations" @/u)
+    expect(await read([10, 40, 67_163_058, 32_616])).toBe(first)
+  })
+
   it.each([false, true])('shows the line breaks of a text and finds it without them (direct %s)', async (direct) => {
     const shown = ['sensitive', 'showing']
     writeFileSync(treeFile, JSON.stringify([{ pid: 50, children: [{ name: 'notes', role: 'frame', states: shown, box: [0, 0, 700, 480], children: [

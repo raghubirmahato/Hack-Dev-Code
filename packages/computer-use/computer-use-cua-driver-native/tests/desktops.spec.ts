@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { accessibleLaunch, ACCESSIBLE_APP_ENV, applyX11Geometry, LAUNCH_SCRIPT, launchWords, linuxBackend, parsePsNames, X11_APP_ENV, X11_GEOMETRY } from '../src/displays.ts'
+import { accessibleLaunch, ACCESSIBLE_APP_ENV, applyX11Geometry, LAUNCH_SCRIPT, launchWords, linuxBackend, parsePsNames, QT_X11_ENV, X11_APP_ENV, X11_GEOMETRY } from '../src/displays.ts'
 import { parseKeys } from '../src/keys.ts'
 import type { CommandRunner } from '../src/displays.ts'
 import { gvariantString, parseKdotoolGeometry, parseWindowCalls } from '../src/wayland.ts'
@@ -245,6 +245,14 @@ describe('GNOME on Wayland without the extension or ydotoold', () => {
     const backend = linuxBackend(async (file, args) => { x11.push(`${file} ${args.slice(3).join(' ')}`); return '' }, { XDG_SESSION_TYPE: 'x11', DISPLAY: ':0' })
     expect(await backend.launch('gedit')).toBe('Started gedit')
     expect(x11).toEqual([`sh gedit ${ACCESSIBLE_APP_ENV.join(' ')}`])
+    // Such a compositor lists Wayland windows too, but Qt hides its controls there, so Qt starts under X11.
+    const wayland: string[] = []
+    const listed = linuxBackend(async (file, args) => {
+      if (file === 'sh' && args[1] === LAUNCH_SCRIPT) wayland.push(args.slice(3).join(' '))
+      return args[1]?.startsWith('command -v') === true ? 'yes' : ''
+    }, { XDG_SESSION_TYPE: 'wayland', WAYLAND_DISPLAY: 'wayland-0', DISPLAY: ':0', SWAYSOCK: '/run/sway' })
+    expect(await listed.launch('sqlitebrowser')).toBe('Started sqlitebrowser')
+    expect(wayland).toEqual([`sqlitebrowser ${[QT_X11_ENV, ...ACCESSIBLE_APP_ENV].join(' ')}`])
     expect(LAUNCH_SCRIPT).toContain('set -f')
   })
 })

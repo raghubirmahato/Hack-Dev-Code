@@ -526,13 +526,17 @@ def settle(node, parent):
     except Exception:
         pass
 
-# No screen is that far away.
+# No screen is that far away, and no control that large.
 FAR = 1000000
+
+def absurd(*box):
+    # GTK 4 gives a panel it has not laid out random numbers at every read.
+    return max(map(abs, box)) > FAR
 
 def far(node):
     try:
         box = extents(node, Atspi.CoordType.WINDOW)
-        return abs(box.x) > FAR or abs(box.y) > FAR
+        return absurd(box.x, box.y)
     except Exception:
         return False
 
@@ -543,14 +547,14 @@ def centre(node):
             return None
         if ORIGIN is not None:
             x, y, width, height = inside(node)
-            if width <= 0 or height <= 0 or abs(x) > FAR or abs(y) > FAR:
+            if width <= 0 or height <= 0 or absurd(x, y, width, height):
                 return None
             return (int(round(ORIGIN[0] + x + width / 2.0)), int(round(ORIGIN[1] + y + height / 2.0)))
         box = extents(node, Atspi.CoordType.SCREEN)
         if box.width <= 0 or box.height <= 0:
             return None
-        if abs(box.x) > FAR or abs(box.y) > FAR:
-            # GTK 3 calls the rows of a list that are scrolled out of view showing, at the lowest number there is.
+        if absurd(box.x, box.y, box.width, box.height):
+            # GTK 3 calls rows scrolled out of view showing, at the lowest number there is.
             return None
         if box.x == 0 and box.y == 0:
             # GTK 4 knows positions inside its window only and reports (0, 0) on screen for every control.

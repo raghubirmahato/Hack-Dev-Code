@@ -2065,7 +2065,10 @@ export const X11_APP_ENV: readonly string[] = [
 ]
 
 /** Settings that make Chromium-based and Qt apps expose their controls through AT-SPI, which they skip unless asked. */
-export const ACCESSIBLE_APP_ENV: readonly string[] = ['ACCESSIBILITY_ENABLED=1', 'QT_ACCESSIBILITY=1']
+export const ACCESSIBLE_APP_ENV: readonly string[] = ['ACCESSIBILITY_ENABLED=1', 'QT_ACCESSIBILITY=1', 'QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1']
+
+/** Qt exposes the controls of its apps under X11 only, so in a Wayland session they start there when they can. */
+export const QT_X11_ENV = 'QT_QPA_PLATFORM=xcb;wayland'
 
 /** Chromium-based browsers, which expose web page contents to AT-SPI only with --force-renderer-accessibility. */
 const CHROMIUM_BROWSERS = new RegExp(`^(?:${[
@@ -3153,8 +3156,9 @@ export function linuxBackend(
       const name = app.trim()
       // In a Wayland session that keeps its windows private, apps start as X11 apps under XWayland, so these tools can
       // list, read and operate them.
-      const asX11 = wayland && (env['DISPLAY'] ?? '').length > 0 && await whichCompositor() === 'xwayland'
-      const settings = [...asX11 ? X11_APP_ENV : [], ...ACCESSIBLE_APP_ENV]
+      const xwayland = wayland && (env['DISPLAY'] ?? '').length > 0
+      const asX11 = xwayland && await whichCompositor() === 'xwayland'
+      const settings = [...asX11 ? X11_APP_ENV : xwayland ? [QT_X11_ENV] : [], ...ACCESSIBLE_APP_ENV]
       const start = (command: string, more: readonly string[] = []): Promise<string> => file === undefined
         ? run('sh', ['-c', LAUNCH_SCRIPT, 'sh', accessibleLaunch(command), ...settings, ...more])
         : run('sh', ['-c', OPEN_WITH_SCRIPT, 'sh', command, file, ...settings, ...more])
@@ -6257,6 +6261,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     name: 'desktop_sequence',
     description: 'Run several whole-desktop actions in order in one call, stopping at the first failure: launch, open, keys, type, wait, read, ocr, element, fill, focus, minimize, maximize, restore, close, move, click, drag, scroll, sleep, reserve, release. '
       + 'Use it for steps whose outcome you can predict, such as launch an app, wait for its window, press a control by name, type, and end with read to check the result in the same call. '
+      + 'To go through a document or a long list, repeat keys pagedown and read several times in one call instead of one page per call. '
       + 'Example: [{"action":"launch","app":"Notepad"},{"action":"wait","title":"Notepad"},{"action":"type","text":"hello"},{"action":"element","element_action":"click","name":"File"},{"action":"read","title":"Notepad"}].',
     parameters: {
       steps: {
