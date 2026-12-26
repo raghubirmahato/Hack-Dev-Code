@@ -668,6 +668,14 @@ describe('DeepSeekSearchProvider error handling', () => {
     expect(error.message).toContain('DeepSeek API error (HTTP 500)')
   })
 
+  it('says plainly that the account has no credit, without endpoint advice', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ error: { message: 'Insufficient Balance' } }, { status: 402 })))
+    const error = await rejectedWebError(searchProvider(options).search({ query: 'q' }))
+    expect(error.message).toContain('Insufficient Balance')
+    expect(error.message).toContain('Do not repeat it')
+    expect(error.message).not.toContain('Base URL')
+  })
+
   it('maps an abort to WEB_ABORTED', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new DOMException('aborted', 'AbortError'))))
     await expect(searchProvider(options).search({ query: 'q' }))

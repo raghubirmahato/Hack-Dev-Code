@@ -306,6 +306,7 @@ export class DeepSeekSearchProvider implements WebSearchProvider {
         throw aborted ?? accountRejectedError(message)
       }
       if (aborted !== undefined) throw aborted
+      if (status === 402) throw noCreditError(message)
       throw searchEndpointError(endpoint, message)
     }
 
@@ -405,6 +406,16 @@ function accountRejectedError(message: string): WebError {
   return new WebError(
     `${message}\n\nDeepSeek rejected the account sign-in used for this web search. `
     + 'Guide the user to sign in to DeepSeek again; the search endpoint does not need changing.',
+    'WEB_PROVIDER_ERROR',
+  )
+}
+
+/** An empty balance: the endpoint is right, and asking again changes nothing. */
+function noCreditError(message: string): WebError {
+  return new WebError(
+    `${message}\n\nThe DeepSeek account that pays for web search has no credit left, so it will keep failing until it is topped up. `
+    + 'Do not repeat it now. Use another search or fetch tool, the browser or a known address if you have one, '
+    + 'and tell the user once that web search needs credit.',
     'WEB_PROVIDER_ERROR',
   )
 }

@@ -115,7 +115,7 @@ const postSchema = {
   type: 'object',
   properties: {
     to: { type: 'string' },
-    kind: { type: 'string', enum: POST_KINDS },
+    kind: { type: 'string', description: POST_KINDS.join(', ') + '; anything else counts as finding' },
     ref: { type: 'integer' },
     text: { type: 'string' },
   },

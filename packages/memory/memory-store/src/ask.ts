@@ -47,7 +47,7 @@ export async function askModel(ctx: Context, session: Conversation, question: Mo
   })) assembler.push(chunk)
   const { finish } = assembler
   // A failed call ends its stream with the failure: it is no empty answer, and the caller may try again later.
-  if (finish.kind === 'error' || finish.kind === 'aborted') throw new LlmError(finish.failure.message, finish.failure.code)
+  if (finish.kind === 'error' || finish.kind === 'aborted') throw LlmError.fromFailure(finish.failure)
   return finish.kind === 'stop' ? extractTextContent(assembler.blocks(), { separator: ' ' }) : undefined
 }
 
