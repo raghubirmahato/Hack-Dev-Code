@@ -22,7 +22,8 @@ export const DESCRIPTION_PROMPT = [
   '   and their contents, checkboxes, tabs, selected items, dialogs and menus that are open.',
   '5. For a photo, render or artwork: each subject with its shape, size in the frame, colours, materials and textures;',
   '   the lighting (direction, softness, colour); the camera (angle, height, distance, lens, depth of field); the background.',
-  '6. Anything notable: errors, warnings, highlights, progress, charts and their values.',
+  '6. Anything notable: errors, warnings, highlights, progress, charts and their values. For a clock with hands, compare',
+  '   their lengths first: the shorter one shows the hours, the longer one the minutes.',
   'Be factual, specific and complete, small things included. Say "unreadable" rather than guessing. No preamble.',
 ].join('\n')
 
