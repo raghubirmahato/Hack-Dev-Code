@@ -771,7 +771,6 @@ describe('desktop_fill', () => {
   it('goes by the name when a number that came with it is another control', async () => {
     const { backend, actions } = fakeDesktop({ find: '=[31] Button "Replace All" @(700,560)' })
     backend.readText = async () => '[1] Button "Close" @(790,10)\n[31] Button "Replace All" @(700,560)'
-    backend.elementLine = undefined
     backend.elementPoint = async (_handle, index) => index === 31 ? { x: 700, y: 560 } : { x: 790, y: 10 }
     await mount(backend)
     const wrong = await call('desktop_element', { action: 'click', name: 'Replace All', index: 1 })
