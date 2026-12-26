@@ -21,9 +21,11 @@ export interface KeptLook {
 }
 
 /** Tries of one look back before it is given up. */
-const MOST_TRIES = 4
+const MOST_TRIES = 8
 /** A look back this old has nothing to do with a running conversation, in this program or another one. */
 const LEFT_BEHIND_MS = 10 * 60_000
+/** Waits after the first, second and every later failed try, so a day without a connection does not use them up. */
+const WAITS_MS = [60 * 60_000, 6 * 3_600_000, 24 * 3_600_000] as const
 /** Age after which it is no longer worth a call. */
 const TOO_OLD_MS = 7 * 86_400_000
 
@@ -58,9 +60,12 @@ export function lookStore(
     },
     claim: limit => run('claimLooks', (db) => {
       const time = now()
-      db.prepare('DELETE FROM pending_looks WHERE tries >= ? OR updated_at < ?').run(MOST_TRIES, time - TOO_OLD_MS)
-      const rows = db.prepare('SELECT id, look_json, updated_at FROM pending_looks WHERE updated_at < ? ORDER BY updated_at LIMIT ?')
-        .all(time - LEFT_BEHIND_MS, limit)
+      // Its age counts from when it was said; the time of the last change moves with every try.
+      db.prepare("DELETE FROM pending_looks WHERE tries >= ? OR json_extract(look_json, '$.at') < ?").run(MOST_TRIES, time - TOO_OLD_MS)
+      const rows = db.prepare(
+        `SELECT id, look_json, updated_at FROM pending_looks
+         WHERE updated_at < ? - CASE tries WHEN 0 THEN ? WHEN 1 THEN ? WHEN 2 THEN ? ELSE ? END ORDER BY updated_at LIMIT ?`,
+      ).all(time, LEFT_BEHIND_MS, ...WAITS_MS, limit)
       const take = db.prepare('UPDATE pending_looks SET tries = tries + 1, updated_at = ? WHERE id = ? AND updated_at = ?')
       return rows.flatMap((row) => {
         const id = String(row['id'])

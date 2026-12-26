@@ -16,7 +16,7 @@ import { MEMORY_SCHEMA_SQL } from '../src/schema.ts'
 
 const MINUTE = 60_000
 const look = (said: string): KeptLook => ({
-  sessionId: 's1', folder: '/work', provider: 'fixture', model: 'small', at: Date.UTC(2026, 11, 20, 12), tasks: [], said: [said], lasting: true,
+  sessionId: 's1', folder: '/work', provider: 'fixture', model: 'small', at: Date.UTC(2026, 11, 25, 12), tasks: [], said: [said], lasting: true,
 })
 
 describe('look backs that wait', () => {
@@ -41,18 +41,22 @@ describe('look backs that wait', () => {
     expect(await looks.claim(3)).toEqual([])
   })
 
-  it('are given up after a few tries or a week', async () => {
+  it('outlast two days without a connection, and are given up after a week', async () => {
     const { db, clock, looks } = database()
-    await looks.keep('failing', look('one'))
-    let tries = 0
-    for (let turn = 0; turn < 10; turn++) {
-      clock.now += 11 * MINUTE
-      tries += (await looks.claim(3)).length
+    const said = clock.now
+    await looks.keep('offline', { ...look('one'), at: said })
+    const tries: number[] = []
+    const until = async (end: number): Promise<void> => {
+      for (; clock.now < end; clock.now += 10 * MINUTE) {
+        if ((await looks.claim(3)).length > 0) tries.push((clock.now - said) / (60 * MINUTE))
+      }
     }
-    expect(tries).toBe(4)
-    await looks.keep('old', look('two'))
-    clock.now += 8 * 24 * 60 * MINUTE
-    expect(await looks.claim(3)).toEqual([])
+    await until(said + 48 * 60 * MINUTE)
+    // Soon, then after an hour, six hours and every day.
+    expect(tries.map(Math.floor)).toEqual([0, 1, 7, 31])
+    expect(db.prepare('SELECT count(*) AS n FROM pending_looks').get()?.['n']).toBe(1)
+    await until(said + 8 * 24 * 60 * MINUTE)
+    expect(tries.length).toBeLessThanOrEqual(8)
     expect(db.prepare('SELECT count(*) AS n FROM pending_looks').get()?.['n']).toBe(0)
   })
 })
