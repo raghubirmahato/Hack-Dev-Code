@@ -188,6 +188,29 @@ Host service backing the `ctx.remote.learning` namespace.
 @Remote('list') async list(): Promise<LearningOverview>
 
 /**
+ * Forget one thing remembered about the person, for good and in every backup copy.
+ * @param request - the fact's id.
+ * @returns whether it was still there.
+ * @throws {RemoteError} `learning/unavailable` without a memory store; `learning/action-failed` otherwise.
+ */
+@Remote('forgetFact') async forgetFact(request: LearningForgetFactRequest): Promise<LearningForgetFactValue>
+
+/**
+ * Save everything learned (facts, lessons and studied sources) to one file in the person's Downloads folder.
+ * @returns the file and how much it holds.
+ * @throws {RemoteError} `learning/unavailable` without a memory store; `learning/action-failed` otherwise.
+ */
+@Remote('saveAll') async saveAll(): Promise<LearningSaveValue>
+
+/**
+ * Add what a saved file holds and is not known here; nothing known here is lost.
+ * @param request - the file's path.
+ * @returns how much was new.
+ * @throws {RemoteError} `learning/unavailable` without a memory store; `learning/action-failed` for a file that cannot be used.
+ */
+@Remote('bringIn') async bringIn(request: LearningBringInRequest): Promise<LearningBringInValue>
+
+/**
  * Mark an open known pitfall proposal as resolved (approved), removing it from open pitfalls.
  * @param request - proposal id and optional resolution note.
  * @returns the updated proposal status.
@@ -337,6 +360,19 @@ async backUp(again: boolean = false): Promise<string | undefined>
  * @returns which were removed and which were not stored.
  */
 async forget(ids: readonly string[]): Promise<{ removed: string[]; missing: string[] }>
+
+/**
+ * Everything the memory holds, as plain data to keep or to take to another computer.
+ * @returns facts, set-aside ones too, and lessons.
+ */
+async exportLearned(): Promise<LearnedMemory>
+
+/**
+ * Add what another memory held and this one does not know yet; nothing here is lost or replaced by something older.
+ * @param raw - an exported memory, as read from a file.
+ * @returns how much was new or newer.
+ */
+async importLearned(raw: unknown): Promise<BroughtIn>
 
 /**
  * Tidy episodic memory: merge exact duplicates (same scope and the same text once case and spacing are ignored) into

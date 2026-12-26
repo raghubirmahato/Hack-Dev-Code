@@ -4192,6 +4192,8 @@ export interface BlockedAppEntry {
   executable?: string | undefined
   /** Store, Flatpak or desktop entry id, when it has one. */
   packageId?: string | undefined
+  /** Names its windows are reported with: its programs and window class. */
+  programs?: readonly string[] | undefined
 }
 
 /** Runs one step of the authorization flow; the MCP SDK's `auth` in production. */
@@ -4245,6 +4247,8 @@ export interface InstalledApp {
   location?: string | undefined
   /** Short description from the desktop entry. */
   description?: string | undefined
+  /** The window class its menu entry names (Linux). */
+  windowClass?: string | undefined
   /** Other words people look for it by: what kind of app it is, its keywords, and its names in their language (Linux). */
   searchTerms?: string[] | undefined
   /** Desktop categories (Linux). */

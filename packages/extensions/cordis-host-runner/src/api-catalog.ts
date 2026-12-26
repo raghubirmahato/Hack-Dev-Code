@@ -3368,6 +3368,27 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'current pitfalls, playbooks, metrics, proposals, and availability flags for each backing store.',
       },
       {
+        signature: '@Remote(\'forgetFact\') async forgetFact(request: LearningForgetFactRequest): Promise<LearningForgetFactValue>',
+        description: 'Forget one thing remembered about the person, for good and in every backup copy.',
+        parameters: [{ name: 'request', description: 'the fact\'s id.' }],
+        returns: 'whether it was still there.',
+        throws: ['{RemoteError} `learning/unavailable` without a memory store; `learning/action-failed` otherwise.'],
+      },
+      {
+        signature: '@Remote(\'saveAll\') async saveAll(): Promise<LearningSaveValue>',
+        description: 'Save everything learned (facts, lessons and studied sources) to one file in the person\'s Downloads folder.',
+        parameters: [],
+        returns: 'the file and how much it holds.',
+        throws: ['{RemoteError} `learning/unavailable` without a memory store; `learning/action-failed` otherwise.'],
+      },
+      {
+        signature: '@Remote(\'bringIn\') async bringIn(request: LearningBringInRequest): Promise<LearningBringInValue>',
+        description: 'Add what a saved file holds and is not known here; nothing known here is lost.',
+        parameters: [{ name: 'request', description: 'the file\'s path.' }],
+        returns: 'how much was new.',
+        throws: ['{RemoteError} `learning/unavailable` without a memory store; `learning/action-failed` for a file that cannot be used.'],
+      },
+      {
         signature: '@Remote(\'resolveProposal\') async resolveProposal(request: LearningProposalDecisionRequest): Promise<LearningProposalDecisionValue>',
         description: 'Mark an open known pitfall proposal as resolved (approved), removing it from open pitfalls.',
         parameters: [{ name: 'request', description: 'proposal id and optional resolution note.' }],
@@ -4208,6 +4229,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Remove facts and playbooks for good: their text is overwritten in the database file, not only unlisted.',
         parameters: [{ name: 'ids', description: 'ids of facts, or names or ids of playbooks.' }],
         returns: 'which were removed and which were not stored.',
+      },
+      {
+        signature: 'async exportLearned(): Promise<LearnedMemory>',
+        description: 'Everything the memory holds, as plain data to keep or to take to another computer.',
+        parameters: [],
+        returns: 'facts, set-aside ones too, and lessons.',
+      },
+      {
+        signature: 'async importLearned(raw: unknown): Promise<BroughtIn>',
+        description: 'Add what another memory held and this one does not know yet; nothing here is lost or replaced by something older.',
+        parameters: [{ name: 'raw', description: 'an exported memory, as read from a file.' }],
+        returns: 'how much was new or newer.',
       },
       {
         signature: 'async tidyMemory(): Promise<TidyMemoryResult>',
@@ -9341,7 +9374,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'BlockedAppEntry',
-    declaration: 'export interface BlockedAppEntry {\n    name: string;\n    executable?: string | undefined;\n    packageId?: string | undefined;\n}',
+    declaration: 'export interface BlockedAppEntry {\n    name: string;\n    executable?: string | undefined;\n    packageId?: string | undefined;\n    programs?: readonly string[] | undefined;\n}',
   },
   {
     name: 'Box',
@@ -9366,6 +9399,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'BrandedNumber',
     declaration: 'export type BrandedNumber<B extends string> = number & {\n    readonly [BRAND]: B;\n};',
+  },
+  {
+    name: 'BroughtIn',
+    declaration: 'export interface BroughtIn {\n    readonly facts: number;\n    readonly lessons: number;\n}',
   },
   {
     name: 'BrowserDetailsReport',
@@ -11953,7 +11990,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'KnowledgeStore',
-    declaration: 'export class KnowledgeStore {\n    constructor(readonly path: string, private readonly warn: (message: string) => void = () => { });\n    close(): void;\n    async add(source: Pick<StudiedSource, \'id\' | \'kind\' | \'title\' | \'location\'>, passages: readonly Passage[]): Promise<StudiedSource>;\n    async sources(): Promise<StudiedSource[]>;\n    async overview(most: number, concepts: number): Promise<{\n        id: string;\n        title: string;\n        passages: number;\n        about: string[];\n    }[]>;\n    async forget(id: string): Promise<boolean>;\n    async backUp(): Promise<string | undefined>;\n    async find(name: string): Promise<StudiedSource | undefined>;\n    async absent(questions: readonly string[], sourceId?: string): Promise<string[]>;\n    async contents(sourceId: string): Promise<{\n        passage: number;\n        heading: string;\n        locator: string;\n    }[]>;\n    async read(passageId: number, around: number): Promise<Page>;\n    async recall(question: string, limit: number, sourceId?: string, associate: boolean = true): Promise<Recalled[]>;\n    async remind(request: string, limit: number): Promise<Recalled[]>;\n    async connect(from: string, to: string): Promise<{\n        hit: Recalled;\n        via: string;\n    }[]>;\n    async reinforce(passageIds: readonly number[]): Promise<void>;\n    async sleep(): Promise<number>;\n    async addHints(hints: ReadonlyMap<number, string>): Promise<void>;\n    async learnCue(passageIds: readonly number[], request: string): Promise<void /* …truncated — full shape in source */',
+    declaration: 'export class KnowledgeStore {\n    constructor(readonly path: string, private readonly warn: (message: string) => void = () => { });\n    close(): void;\n    async add(source: Pick<StudiedSource, \'id\' | \'kind\' | \'title\' | \'location\'>, passages: readonly Passage[]): Promise<StudiedSource>;\n    async sources(): Promise<StudiedSource[]>;\n    async overview(most: number, concepts: number): Promise<{\n        id: string;\n        title: string;\n        passages: number;\n        about: string[];\n    }[]>;\n    async exportSources(): Promise<StudiedText[]>;\n    async importSources(raw: unknown): Promise<number>;\n    async forget(id: string): Promise<boolean>;\n    async backUp(): Promise<string | undefined>;\n    async find(name: string): Promise<StudiedSource | undefined>;\n    async absent(questions: readonly string[], sourceId?: string): Promise<string[]>;\n    async contents(sourceId: string): Promise<{\n        passage: number;\n        heading: string;\n        locator: string;\n    }[]>;\n    async read(passageId: number, around: number): Promise<Page>;\n    async recall(question: string, limit: number, sourceId?: string, associate: boolean = true): Promise<Recalled[]>;\n    async remind(request: string, limit: number): Promise<Recalled[]>;\n    async connect(from: string, to: string): Promise<{\n        hit: Recalled;\n        via: string;\n    }[]>;\n    async reinforce(passageIds: readonly number[]): Promise<void>;\n    async sleep(): Promise<number>;\n    async addHints(hints: ReadonlyMap<number /* …truncated — full shape in source */',
   },
   {
     name: 'KnownSubagentCatalogFields',
@@ -11976,12 +12013,32 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface KvUnitDescriptor {\n    readonly name: string;\n    readonly version: number;\n    readonly tables: readonly string[];\n    readonly hasGlobal: boolean;\n    readonly layout?: \'single\' | \'per-record\';\n    readonly compatibleVersions?: readonly number[];\n}',
   },
   {
+    name: 'LearnedFact',
+    declaration: 'export interface LearnedFact {\n    readonly content: string;\n    readonly tags: readonly string[];\n    readonly scope: string;\n    readonly importance: number;\n    readonly createdAt: number;\n    readonly updatedAt: number;\n    readonly archivedAt?: number;\n}',
+  },
+  {
+    name: 'LearnedLesson',
+    declaration: 'export interface LearnedLesson {\n    readonly name: string;\n    readonly domain: string;\n    readonly trigger: string;\n    readonly steps: readonly string[];\n    readonly successCount: number;\n    readonly failureCount: number;\n    readonly createdAt: number;\n    readonly updatedAt: number;\n}',
+  },
+  {
+    name: 'LearnedMemory',
+    declaration: 'export interface LearnedMemory {\n    readonly facts: readonly LearnedFact[];\n    readonly lessons: readonly LearnedLesson[];\n}',
+  },
+  {
     name: 'LearningApprovePlaybookProposalRequest',
     declaration: 'export interface LearningApprovePlaybookProposalRequest {\n    readonly id: string;\n}',
   },
   {
     name: 'LearningApprovePlaybookProposalValue',
     declaration: 'export interface LearningApprovePlaybookProposalValue {\n    readonly id: string;\n    readonly status: \'applied\' | \'rolled-back\';\n    readonly playbook?: LearningPlaybookView;\n    readonly reason?: string;\n}',
+  },
+  {
+    name: 'LearningBringInRequest',
+    declaration: 'export interface LearningBringInRequest {\n    readonly path: string;\n}',
+  },
+  {
+    name: 'LearningBringInValue',
+    declaration: 'export interface LearningBringInValue {\n    readonly facts: number;\n    readonly lessons: number;\n    readonly sources: number;\n}',
   },
   {
     name: 'LearningDeletePlaybookRequest',
@@ -11998,6 +12055,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'LearningDeleteVoicePreferenceValue',
     declaration: 'export interface LearningDeleteVoicePreferenceValue {\n    readonly key: LearningVoicePreferenceView[\'key\'];\n    readonly value: string;\n    readonly removed: boolean;\n}',
+  },
+  {
+    name: 'LearningFactView',
+    declaration: 'export interface LearningFactView {\n    readonly id: string;\n    readonly text: string;\n}',
+  },
+  {
+    name: 'LearningForgetFactRequest',
+    declaration: 'export interface LearningForgetFactRequest {\n    readonly id: string;\n}',
+  },
+  {
+    name: 'LearningForgetFactValue',
+    declaration: 'export interface LearningForgetFactValue {\n    readonly id: string;\n    readonly removed: boolean;\n}',
   },
   {
     name: 'LearningInspectPlaybookRequest',
@@ -12021,7 +12090,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LearningOverview',
-    declaration: 'export interface LearningOverview {\n    readonly proposals: readonly LearningProposalView[];\n    readonly playbooks: readonly LearningPlaybookView[];\n    readonly feedbackAvailable: boolean;\n    readonly memoryAvailable: boolean;\n    readonly metrics?: readonly LearningMetricCardView[];\n    readonly websiteProposals?: readonly LearningWebsiteProposalView[];\n    readonly websitePlaybooksAvailable?: boolean;\n    readonly voicePreferences?: readonly LearningVoicePreferenceView[];\n    readonly errors?: readonly LearningListErrorView[];\n}',
+    declaration: 'export interface LearningOverview {\n    readonly proposals: readonly LearningProposalView[];\n    readonly playbooks: readonly LearningPlaybookView[];\n    readonly feedbackAvailable: boolean;\n    readonly memoryAvailable: boolean;\n    readonly metrics?: readonly LearningMetricCardView[];\n    readonly websiteProposals?: readonly LearningWebsiteProposalView[];\n    readonly websitePlaybooksAvailable?: boolean;\n    readonly voicePreferences?: readonly LearningVoicePreferenceView[];\n    readonly errors?: readonly LearningListErrorView[];\n    readonly facts?: readonly LearningFactView[];\n}',
   },
   {
     name: 'LearningPlaybookAnchorView',
@@ -12066,6 +12135,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'LearningRollbackPlaybookValue',
     declaration: 'export interface LearningRollbackPlaybookValue {\n    readonly domain: string;\n    readonly status: \'applied\' | \'rolled-back\';\n    readonly playbook?: LearningPlaybookView;\n    readonly restoredFromVersion?: number;\n    readonly reason?: string;\n}',
+  },
+  {
+    name: 'LearningSaveValue',
+    declaration: 'export interface LearningSaveValue {\n    readonly path: string;\n    readonly facts: number;\n    readonly lessons: number;\n    readonly sources: number;\n}',
   },
   {
     name: 'LearningVoicePreferenceView',
@@ -13113,7 +13186,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PlaybookFilter',
-    declaration: 'export interface PlaybookFilter {\n    readonly domain?: string;\n    readonly query?: string;\n    readonly limit?: number;\n}',
+    declaration: 'export interface PlaybookFilter {\n    readonly domain?: string;\n    readonly query?: string;\n    readonly limit?: number;\n    readonly rivals?: boolean;\n}',
   },
   {
     name: 'PluginChange',
@@ -15274,6 +15347,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'StudiedSource',
     declaration: 'export interface StudiedSource {\n    readonly id: string;\n    readonly kind: string;\n    readonly title: string;\n    readonly location: string;\n    readonly passages: number;\n    readonly characters: number;\n    readonly studiedAt: number;\n}',
+  },
+  {
+    name: 'StudiedText',
+    declaration: 'export interface StudiedText {\n    readonly id: string;\n    readonly kind: string;\n    readonly title: string;\n    readonly location: string;\n    readonly passages: readonly {\n        readonly heading: string;\n        readonly locator: string;\n        readonly text: string;\n        readonly hints: string;\n    }[];\n}',
   },
   {
     name: 'StudyResult',
