@@ -252,7 +252,9 @@ it('keeps how things are connected when a damaged file is mended', async () => {
   expect(about[0]!.about.length).toBeGreaterThan(0)
   first.close()
   // The search index is spoiled; the passages, concepts and their links are whole.
-  const db = new DatabaseSync(path, { defensive: false })
+  // SQLite keeps its index tables from being spoiled on purpose unless this is off; Node's types do not know it yet.
+  const spoil = { readOnly: false, defensive: false }
+  const db = new DatabaseSync(path, spoil)
   db.exec("UPDATE passages_fts_data SET block = x'00000000' WHERE id > 10; PRAGMA wal_checkpoint(TRUNCATE);")
   db.close()
   const second = new KnowledgeStore(path, (message) => { warnings.push(message) })

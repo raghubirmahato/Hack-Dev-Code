@@ -91,7 +91,7 @@ describe('a look back that failed', () => {
     const looks: LookStore = {
       keep: async (id, one) => { kept.set(id, one) },
       drop: async (id) => { kept.delete(id) },
-      claim: async () => [...kept].map(([id, one]) => ({ id, look: { ...one, at: Date.UTC(2026, 11, 20, 12) } })),
+      claim: async () => [...kept].map(([id, one]) => ({ id, look: { ...one, at: Date.UTC(2026, 11, 20, 12) }, tries: 0 })),
     }
     const reflector = new Reflector(ctx, ctx.memoryStore, { lessons: true, preferences: true, minCalls: 3, restMs: 0 }, looks)
     onTestFinished(() => { reflector.close() })

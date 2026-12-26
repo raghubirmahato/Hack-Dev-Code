@@ -100,10 +100,10 @@ function SiteCard({
 
 /** The dialog's heading and its button, by question. */
 const QUESTION_WORDS = {
-  remove: { heading: 'siteRemoveTitle', confirm: 'siteRemove' },
-  rename: { heading: 'siteRenameTitle', confirm: 'siteRename' },
-  account: { heading: 'siteAccountTitle', confirm: 'siteAdd' },
-} as const satisfies Record<Question['kind'], { heading: CustomizeLocaleKey; confirm: CustomizeLocaleKey }>
+  remove: { asks: 'siteRemoveTitle', confirm: 'siteRemove' },
+  rename: { asks: 'siteRenameTitle', confirm: 'siteRename' },
+  account: { asks: 'siteAccountTitle', confirm: 'siteAdd' },
+} as const satisfies Record<Question['kind'], { asks: CustomizeLocaleKey; confirm: CustomizeLocaleKey }>
 
 /** Asks before a website is removed, or for a name. */
 function SiteQuestion({
@@ -126,7 +126,7 @@ function SiteQuestion({
       open
       onClose={onClose}
       {...kind === 'remove' ? { tone: 'warning' as const } : {}}
-      title={t(words.heading, { name: site.title })}
+      title={t(words.asks, { name: site.title })}
       closeLabel={t('close')}
       footer={(
         <>

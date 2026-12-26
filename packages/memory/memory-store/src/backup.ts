@@ -91,7 +91,10 @@ export async function backUp(
     db.prepare('VACUUM INTO ?').run(draft)
     // A copy of a damaged database must not push out a good one.
     // SQLite copies some damage along without noticing: this is the same as the damage it reports itself.
-    if (!await isWhole(draft)) throw Object.assign(new Error('the copy is not a whole database'), { errcode: SQLITE_CORRUPT })
+    if (!await isWhole(draft)) {
+      const damage = /* plain-error: carries SQLite's own code, which callers test for. */ new Error('the copy is not a whole database')
+      throw Object.assign(damage, { errcode: SQLITE_CORRUPT })
+    }
     await rename(draft, target)
   } finally {
     await rm(draft, { force: true })
@@ -158,7 +161,8 @@ export async function renewBackups(
   try {
     const made = await backUp(db, dbPath, Date.now(), true, keep)
     const left = await dropBackups(dbPath, made, forgotten)
-    return left.length === 0 ? undefined : new Error(`${left.join(', ')} cannot be removed yet`)
+    if (left.length === 0) return undefined
+    return /* plain-error: returned as a reason for a log, never thrown. */ new Error(`${left.join(', ')} cannot be removed yet`)
   } catch (error) {
     // Damaged, the file needs its copies to be mended first. Otherwise there was no room for a copy, and none is needed.
     if (!isDamaged(error)) await dropBackups(dbPath, undefined, forgotten)

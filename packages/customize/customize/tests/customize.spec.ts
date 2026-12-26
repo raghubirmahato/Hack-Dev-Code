@@ -50,7 +50,7 @@ function fakeDirectory(calls: unknown[][]): McpDirectoryControl {
     blockedApps: () => [],
     installedApps: async (refresh) => {
       calls.push(['installedApps', refresh])
-      return [{ key: 'calc', name: 'Calculator', kind: 'store', version: '11', publisher: 'Microsoft', executable: 'calc.exe', description: '', connected: '' }]
+      return [{ key: 'calc', name: 'Calculator', kind: 'store', version: '11', publisher: 'Microsoft', executable: 'calc.exe', description: '', connected: '', searchTerms: [], blocked: false }]
     },
     apps: async () => [{
       id: 'excel', title: 'Excel', key: 'excel', enabled: true, note: '', kind: 'desktop', version: '16', publisher: 'Microsoft',

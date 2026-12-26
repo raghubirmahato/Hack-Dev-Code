@@ -13,7 +13,11 @@ const HOSTS = new RegExp(
   + String.raw`sh|bash|zsh|dash|env|flatpak|snap|gjs|soffice(?:\.bin)?|libreoffice|steam|(?:chrome|msedge|brave|vivaldi)_proxy|xterm|konsole)$`, 'iu',
 )
 
-/** The website an installed web app opens, from the arguments its shortcut gives the browser. */
+/**
+ * The website an installed web app opens, from the arguments its shortcut gives the browser.
+ * @param app - the installed app.
+ * @returns the website's address or id, or undefined for any other app.
+ */
 export function webAppOf(app: Pick<InstalledApp, 'launch'>): string | undefined {
   return app.launch.map(arg => /^--app(?:-id)?=(.+)$/u.exec(arg)?.[1]).find(site => site !== undefined)
 }

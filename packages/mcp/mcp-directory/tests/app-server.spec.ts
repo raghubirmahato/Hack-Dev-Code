@@ -848,7 +848,7 @@ describe('App Control lifecycle, races, and typed tool errors', () => {
       name: 'mcp-directory-win-fail-test',
       inject: Directory.inject,
       apply: (inner: Context) => Directory.apply(inner, {
-        servers: none, custom: none, connectors: none, sites: none, apps: none, home,
+        servers: none, custom: none, connectors: none, sites: none, apps: none, blockedApps: none, home,
         probeRunner: () => Promise.resolve({ stdout: '', stderr: 'Access denied', code: 1, timedOut: false }),
       }),
     })
