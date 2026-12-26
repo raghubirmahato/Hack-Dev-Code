@@ -20,6 +20,9 @@
         isolated: false
         vision: true
         screenshotMaxWidth: 1280
+        # Both belong to the chrome-devtools group, which costs nothing until an agent loads it.
+        performanceTools: true
+        emulationTools: true
     - id: ui-cua
       name: '@hackdevcode/dsh-cua'
       disabled: !!js "process.platform !== 'darwin' && process.platform !== 'win32'"

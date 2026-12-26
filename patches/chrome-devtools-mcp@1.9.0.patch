@@ -103,32 +103,62 @@ index 13eb306aea9d516c1e06f4d40a6a61f83bfada11..922553dfb1f1a1957d4173b1e98890bf
      }
      clearDialog() {
 diff --git a/build/src/McpResponse.js b/build/src/McpResponse.js
-index d7f419e89eb44e0095108da1ec848bb47586f4d8..ccd26c7c6eaba9583e99e254bbefe54048d35c64 100644
+index d7f419e89eb44e0095108da1ec848bb47586f4d8..abb756d591ef81cd5c7c0309d7c6524b09590737 100644
 --- a/build/src/McpResponse.js
 +++ b/build/src/McpResponse.js
-@@ -10,6 +10,7 @@ import { NetworkFormatter } from './formatters/NetworkFormatter.js';
+@@ -10,6 +10,9 @@ import { NetworkFormatter } from './formatters/NetworkFormatter.js';
  import { SnapshotFormatter } from './formatters/SnapshotFormatter.js';
  import { UncaughtError } from './collectors/PageCollector.js';
  import { TextSnapshot } from './TextSnapshot.js';
++import { humanCheck } from './utils/humanCheck.js';
++import { pageChanges } from './utils/pageChanges.js';
 +import { signInForms } from './utils/signInForms.js';
  import { DevTools, getToonEncode, getGcfEncode } from './third_party/index.js';
  import { handleDialog, listPages } from './tools/pages.js';
  import { getInsightOutput, getTraceSummary, } from './processors/PerformanceTrace.js';
-@@ -21,6 +22,7 @@ export class McpResponse {
+@@ -21,6 +24,10 @@ export class McpResponse {
      #includeExtensionServiceWorkers = false;
      #includeExtensionPages = false;
      #snapshotParams;
 +    #signIn;
++    #check;
++    #wantsChanges = false;
++    #changes;
      #attachedNetworkRequestId;
      #attachedNetworkRequestOptions;
      #attachedConsoleMessageId;
-@@ -282,13 +284,16 @@ export class McpResponse {
+@@ -75,6 +82,10 @@ export class McpResponse {
+             this.#includeExtensionPages = value;
+         }
+     }
++    /** Show what an action changed, compared with the last snapshot of the page. */
++    includeChanges() {
++        this.#wantsChanges = true;
++    }
+     includeSnapshot(params) {
+         this.#snapshotParams = params ?? {
+             verbose: false,
+@@ -276,19 +287,30 @@ export class McpResponse {
+         if (this.#includePages) {
+             await context.createPagesSnapshot();
+         }
++        const before = this.#page?.textSnapshot;
++        if (!this.#snapshotParams && this.#wantsChanges && before && !before.verbose && !this.error && !this.#page.getDialog()) {
++            const old = new SnapshotFormatter(before).toString();
++            [this.#signIn, this.#check] = await Promise.all([signInForms(this.#page.pptrPage), humanCheck(this.#page.pptrPage)]);
++            this.#page.textSnapshot = await TextSnapshot.create(this.#page, { verbose: false, devtoolsData: this.#devToolsData });
++            this.#changes = this.#signIn.hide(pageChanges(old, new SnapshotFormatter(this.#page.textSnapshot).toString()));
++            return undefined;
++        }
+         if (!this.#snapshotParams) {
+             return undefined;
+         }
          if (!this.#page) {
              throw new Error('Response must have a page');
          }
 +        // A page with an open dialog stands still and would never answer.
 +        if (this.#page.getDialog()) return undefined;
-+        this.#signIn = await signInForms(this.#page.pptrPage);
++        [this.#signIn, this.#check] = await Promise.all([signInForms(this.#page.pptrPage), humanCheck(this.#page.pptrPage)]);
          this.#page.textSnapshot = await TextSnapshot.create(this.#page, {
              verbose: this.#snapshotParams.verbose,
              devtoolsData: this.#devToolsData,
@@ -140,13 +170,34 @@ index d7f419e89eb44e0095108da1ec848bb47586f4d8..ccd26c7c6eaba9583e99e254bbefe540
              return result.filename;
          }
          else {
-@@ -700,7 +705,8 @@ Call ${handleDialog.name} to handle it before continuing.`);
+@@ -307,6 +329,7 @@ export class McpResponse {
+             requestId: this.#attachedNetworkRequestId,
+             requestIdResolver: req => this.getNetworkRequestStableId(req),
+             fetchData: true,
++            offset: this.#attachedNetworkRequestOptions?.offset,
+             requestFilePath: this.#attachedNetworkRequestOptions?.requestFilePath,
+             responseFilePath: this.#attachedNetworkRequestOptions?.responseFilePath,
+             saveFile: (data, filename, extension) => context.saveFile(data, filename, extension),
+@@ -690,6 +713,11 @@ Call ${handleDialog.name} to handle it before continuing.`);
+                 response.push(`- ${report}`);
+             }
+         }
++        if (this.#changes !== undefined) {
++            response.push(this.#changes);
++            if (this.#check !== undefined) response.push(this.#check);
++            else if (this.#signIn?.note !== undefined && /textbox/.test(this.#changes)) response.push(this.#signIn.note);
++        }
+         if (data.snapshot) {
+             if (typeof data.snapshot === 'string') {
+                 response.push(`Saved snapshot to ${data.snapshot}.`);
+@@ -700,7 +728,9 @@ Call ${handleDialog.name} to handle it before continuing.`);
                  response.push('## Latest page snapshot');
                  response.push(compactEncode
                      ? compactEncode(structuredContent.snapshot)
 -                    : data.snapshot.toString());
 +                    : (this.#signIn?.hide(data.snapshot.toString()) ?? data.snapshot.toString()));
-+                if (this.#signIn?.note !== undefined) response.push(this.#signIn.note);
++                if (this.#check !== undefined) response.push(this.#check);
++                else if (this.#signIn?.note !== undefined) response.push(this.#signIn.note);
              }
          }
          if (this.#heapSnapshotOptions?.include) {
@@ -163,19 +214,407 @@ index 889b9e6bacef50a802ffff8e6cc29b32a601689f..5001052879a63ed261fefb3de2320603
      logger?.('Connecting Puppeteer to ', JSON.stringify(connectOptions));
      try {
          // Assign mode before browser so a concurrent closeBrowser() never sees
+diff --git a/build/src/formatters/NetworkFormatter.js b/build/src/formatters/NetworkFormatter.js
+index 2aca35f78c9d3c801865d148b21968240ec471a9..5b904346b561b788d009f61c0d70cb3ca80590f0 100644
+--- a/build/src/formatters/NetworkFormatter.js
++++ b/build/src/formatters/NetworkFormatter.js
+@@ -4,6 +4,7 @@
+  * SPDX-License-Identifier: Apache-2.0
+  * */
+ import { isUtf8 } from 'node:buffer';
++import { hideSecretBody, hideSecretHeaders } from '../utils/secretHeaders.js';
+ import { DevTools, } from '../third_party/index.js';
+ const BODY_CONTEXT_SIZE_LIMIT = 10000;
+ const URL_CONTEXT_SIZE_LIMIT = 255;
+@@ -42,7 +43,7 @@ export class NetworkFormatter {
+                     throw new Error('Unable to save the request body to a file: no saveFile callback was configured.');
+                 }
+                 if (data) {
+-                    const result = await this.#options.saveFile(Buffer.from(data), this.#options.requestFilePath, '.network-request');
++                    const result = await this.#options.saveFile(Buffer.from(hideSecretBody(data)), this.#options.requestFilePath, '.network-request');
+                     this.#requestBodyFilePath = result.filename;
+                 }
+                 else {
+@@ -51,7 +52,7 @@ export class NetworkFormatter {
+             }
+             else {
+                 if (data) {
+-                    this.#requestBody = getSizeLimitedString(data, BODY_CONTEXT_SIZE_LIMIT);
++                    this.#requestBody = getSizeLimitedString(hideSecretBody(data), BODY_CONTEXT_SIZE_LIMIT);
+                 }
+                 else {
+                     this.#requestBody = requestBodyNotAvailableMessage;
+@@ -126,12 +127,12 @@ export class NetworkFormatter {
+             ...this.toJSON(),
+             requestHeaders: this.#options.redactNetworkHeaders
+                 ? this.#redactNetworkHeaders(this.#request.headers())
+-                : this.#request.headers(),
++                : hideSecretHeaders(this.#request.headers()),
+             requestBody: this.#requestBody,
+             requestBodyFilePath: this.#requestBodyFilePath,
+             responseHeaders: this.#options.redactNetworkHeaders && responseHeaders
+                 ? this.#redactNetworkHeaders(responseHeaders)
+-                : this.#request.response()?.headers(),
++                : hideSecretHeaders(this.#request.response()?.headers()),
+             responseBody: this.#responseBody,
+             responseBodyFilePath: this.#responseBodyFilePath,
+             failure: this.#request.failure()?.errorText,
+@@ -159,11 +160,14 @@ export class NetworkFormatter {
+         try {
+             const responseBuffer = await httpResponse.buffer();
+             if (isUtf8(responseBuffer)) {
+-                const responseAsTest = responseBuffer.toString('utf-8');
++                const responseAsTest = hideSecretBody(responseBuffer.toString('utf-8'));
+                 if (responseAsTest.length === 0) {
+                     return '<empty response>';
+                 }
+-                return getSizeLimitedString(responseAsTest, sizeLimit);
++                const offset = this.#options.offset ?? 0;
++                const part = responseAsTest.slice(offset, offset + sizeLimit);
++                const rest = responseAsTest.length - offset - part.length;
++                return rest > 0 ? `${part}... <${rest} more characters; pass offset ${offset + part.length} for the next part, or find text with search_requests>` : part;
+             }
+             return '<binary data>';
+         }
+diff --git a/build/src/tools/devkit.js b/build/src/tools/devkit.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..5561ff0b8ef2fbcbe1af04cc6b59c5f55044813c
+--- /dev/null
++++ b/build/src/tools/devkit.js
+@@ -0,0 +1,319 @@
++/** Hack Dev Code: search, change, repeat and wait for requests, tidy a page, and use any other part of DevTools. */
++import { zod } from '../third_party/index.js';
++import { expressionOf, matcher, RequestRules } from '../utils/requestRules.js';
++import { humanCheck, HUMAN_CHECK_REFUSAL } from '../utils/humanCheck.js';
++import { hideSecretBody, hideSecrets } from '../utils/secretHeaders.js';
++import { ToolCategory } from './categories.js';
++import { definePageTool } from './ToolDefinition.js';
++const BODY_LIMIT = 3_000_000;
++const rulesOf = page => (page.requestRules ??= new RequestRules(page.pptrPage));
++const TYPES = ['Document', 'Stylesheet', 'Image', 'Media', 'Font', 'Script', 'XHR', 'Fetch', 'EventSource', 'WebSocket', 'Ping', 'Other'];
++/** The text of a response; undefined while it is still coming in, which a stream does without end. */
++const textOf = async (request) => {
++    const response = request.response();
++    if (response === null || request.resourceType() === 'eventsource') return '';
++    let timer;
++    try {
++        const reading = response.buffer();
++        reading.catch(() => undefined);
++        const body = await Promise.race([reading, new Promise((resolve) => { timer = setTimeout(resolve, 1000); })]);
++        return body === undefined ? undefined : body.length > BODY_LIMIT || body.subarray(0, 512).includes(0) ? '' : body.toString('utf8');
++    }
++    catch {
++        // Chrome no longer keeps the body, or the request had none.
++        return '';
++    }
++    finally {
++        clearTimeout(timer);
++    }
++};
++/** A form sends its text encoded; what somebody looks for is the text. */
++const readable = (body) => {
++    if (!/^[^\s{[<]*=/.test(body)) return body;
++    try { return decodeURIComponent(body.replaceAll('+', ' ')); }
++    catch { return body; }
++};
++const around = (text, at, length) => {
++    const from = Math.max(0, at - 120);
++    return `${from > 0 ? '…' : ''}${text.slice(from, at + length + 200).replace(/\s+/g, ' ')}${at + length + 200 < text.length ? '…' : ''}`;
++};
++const locate = (text, wanted) => {
++    const expression = expressionOf(wanted);
++    if (expression === undefined) return { at: text.toLowerCase().indexOf(wanted.toLowerCase()), length: wanted.length };
++    const found = expression.exec(text);
++    return { at: found?.index ?? -1, length: found?.[0].length ?? 0 };
++};
++export const searchRequests = definePageTool({
++    name: 'search_requests',
++    description: 'Find the page\'s requests by address and by text in the address, the request body or the response body, with the matching part. Pass wait_ms to wait for one that is still to come, for example after a click. get_network_request then shows one in full.',
++    annotations: { category: ToolCategory.NETWORK, readOnlyHint: true },
++    schema: {
++        url: zod.string().optional().describe('Part of the address, a glob with *, or /a regular expression/'),
++        text: zod.string().optional().describe('Text or /regular expression/ to find in address or bodies'),
++        method: zod.string().optional().describe('HTTP method'),
++        status: zod.string().optional().describe('Status, such as 404, or 4xx'),
++        wait_ms: zod.number().int().min(0).max(45_000).optional().describe('Wait up to this long for a match that is answered'),
++        limit: zod.number().int().min(1).max(50).optional().describe('Most results; 10 when omitted'),
++    },
++    blockedByDialog: false,
++    verifyFilesSchema: {},
++    handler: async (request, response) => {
++        const { page, params } = request;
++        const fits = matcher(params.url);
++        const status = params.status?.toLowerCase();
++        const limit = params.limit ?? 10;
++        const end = Date.now() + (params.wait_ms ?? 0);
++        const checked = new Map();
++        const matches = async () => {
++            const found = [];
++            // The newest are the likeliest to be meant.
++            for (const one of page.networkCollector.getData(true).toReversed()) {
++                if (found.length >= limit) break;
++                if (!fits(one.url()) || (params.method !== undefined && one.method() !== params.method.toUpperCase())) continue;
++                const code = String(one.response()?.status() ?? (one.failure() ? 'failed' : 'pending'));
++                if (status !== undefined && !(status === code || (/^\dxx$/.test(status) && code.startsWith(status[0]) && code.length === 3))) continue;
++                if (params.wait_ms !== undefined && code === 'pending') continue;
++                let part = '';
++                if (params.text !== undefined) {
++                    const known = checked.get(one);
++                    let unfinished = false;
++                    if (known?.code === code) part = known.part;
++                    else {
++                        const answer = await textOf(one);
++                        unfinished = answer === undefined;
++                        for (const [where, text] of [['address', one.url()], ['request', hideSecretBody(readable(one.postData() ?? ''))], ['response', hideSecretBody(answer ?? '')]]) {
++                            const { at, length } = locate(text, params.text);
++                            if (at >= 0) { part = `\n    in the ${where}: ${around(text, at, length)}`; break; }
++                        }
++                        if (!unfinished) checked.set(one, { code, part });
++                    }
++                    if (part === '') continue;
++                }
++                found.push(`reqid=${page.networkCollector.getIdForResource(one)} ${one.method()} ${one.url().slice(0, 300)} [${code}] ${one.resourceType()}${part}`);
++            }
++            return found;
++        };
++        let found = await matches();
++        while (found.length === 0 && Date.now() < end) {
++            await new Promise(resolve => setTimeout(resolve, 250));
++            found = await matches();
++        }
++        response.appendResponseLine(found.length === 0
++            ? `No request matches${params.wait_ms === undefined ? '' : ` within ${params.wait_ms} ms`}. Requests are recorded from when a page is first used here; reload it to see earlier ones.`
++            : found.join('\n'));
++    },
++});
++export const interceptRequests = definePageTool({
++    name: 'intercept_requests',
++    description: 'Block, answer, or change requests and responses of one tab. add returns a rule id; the first matching rule applies until it is removed. effect: block; respond (status, headers, body) without asking the server; change_request (new_url, new_method, headers, body or replace); change_response (status, headers, body or replace). An empty header value removes that header.',
++    annotations: { category: ToolCategory.NETWORK, readOnlyHint: false },
++    schema: {
++        action: zod.enum(['add', 'list', 'remove']).describe('list also shows what the rules caught; remove without id removes all'),
++        id: zod.number().int().optional().describe('Rule to remove'),
++        url: zod.string().optional().describe('Part of the address, a glob with *, or /a regular expression/; every request when omitted'),
++        method: zod.string().optional().describe('Only this HTTP method'),
++        resource_types: zod.array(zod.enum(TYPES)).optional().describe('Only these kinds'),
++        effect: zod.enum(['block', 'respond', 'change_request', 'change_response']).optional(),
++        status: zod.number().int().min(200).max(599).optional(),
++        headers: zod.record(zod.string(), zod.string()).optional().describe('Headers to set'),
++        body: zod.string().optional().describe('The whole new body'),
++        replace: zod.array(zod.object({ find: zod.string(), with: zod.string() })).optional().describe('Text or /regular expression/ to replace in the body'),
++        new_url: zod.string().optional(),
++        new_method: zod.string().optional(),
++        times: zod.number().int().min(1).optional().describe('Stop applying after this many requests'),
++    },
++    blockedByDialog: false,
++    verifyFilesSchema: {},
++    handler: async (request, response) => {
++        const { params } = request;
++        const rules = rulesOf(request.page);
++        if (params.action === 'remove') {
++            response.appendResponseLine(`Removed ${await rules.remove(params.id)} rules.`);
++            return;
++        }
++        if (params.action === 'add') {
++            if (params.effect === undefined) throw new Error('A rule needs an effect: block, respond, change_request or change_response.');
++            const rule = await rules.add({
++                url: params.url, method: params.method, resourceTypes: params.resource_types, effect: params.effect, status: params.status,
++                headers: params.headers, body: params.body, replace: params.replace, newUrl: params.new_url, newMethod: params.new_method, times: params.times,
++            });
++            response.appendResponseLine(`Rule ${rule.id} applies to this tab from now on, and the site's service worker is left out meanwhile. Reload the page for requests it has made already.`);
++            return;
++        }
++        response.appendResponseLine(rules.rules.length === 0 ? 'No rules.' : rules.rules.map(rule =>
++            `Rule ${rule.id}: ${rule.effect} ${rule.method ?? 'any method'} ${rule.url ?? 'every address'}, applied ${rule.hits} times`).join('\n'));
++        for (const hit of rules.log.slice(-20)) response.appendResponseLine(`  rule ${hit.rule} ${hit.effect}: ${hit.method} ${hit.url.slice(0, 200)}${hit.problem === undefined ? '' : ` FAILED, the request was stopped: ${hit.problem}`}`);
++        if (rules.blocksAds) response.appendResponseLine(`Advertisements are blocked: ${rules.ads} requests so far.`);
++    },
++});
++export const resendRequest = definePageTool({
++    name: 'resend_request',
++    description: 'Send one of the page\'s requests again from the page, with its sign-in, optionally changed, and return the answer. It acts on the site like the page itself: a repeated POST can order, send or delete again.',
++    annotations: { category: ToolCategory.NETWORK, readOnlyHint: false },
++    schema: {
++        reqid: zod.number().int().describe('The reqid of the request'),
++        url: zod.string().optional().describe('Another address'),
++        method: zod.string().optional(),
++        headers: zod.record(zod.string(), zod.string()).optional().describe('Headers to add or change; an empty value removes one'),
++        body: zod.string().optional(),
++        max_length: zod.number().int().min(100).max(100_000).optional().describe('Most characters of the answer; 10000 when omitted'),
++    },
++    blockedByDialog: true,
++    verifyFilesSchema: {},
++    handler: async (request, response) => {
++        const { page, params } = request;
++        const one = page.networkCollector.getById(params.reqid);
++        const changes = Object.fromEntries(Object.entries(params.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value]));
++        // The browser sets these itself and refuses a script that tries.
++        const own = Object.fromEntries(Object.entries(one.headers()).filter(([name]) => !/^(:|cookie$|host$|origin$|referer$|content-length$|connection$|accept-encoding$|user-agent$|sec-|proxy-)/i.test(name)));
++        const headers = Object.fromEntries(Object.entries({ ...own, ...changes }).filter(([, value]) => value !== ''));
++        const method = (params.method ?? one.method()).toUpperCase();
++        const needsBody = method !== 'GET' && method !== 'HEAD';
++        let body = params.body;
++        if (body === undefined && needsBody && one.hasPostData()) {
++            body = one.postData() ?? await one.fetchPostData().catch(() => undefined);
++            if (body === undefined || body.includes('\uFFFD') || /filename="/.test(body)) {
++                throw new Error('The body of this request is too long, a file, or not text, so it cannot be repeated as it was. Nothing was sent. Pass the whole body, or repeat the action on the page.');
++            }
++        }
++        const target = params.url ?? one.url();
++        const shares = one.response()?.headers()['access-control-allow-credentials'] === 'true';
++        const answer = await page.pptrPage.evaluate(async (url, init, shares) => {
++            let got;
++            try {
++                const own = new URL(url, location.href).origin === location.origin;
++                got = await fetch(url, { ...init, credentials: own || shares ? 'include' : 'same-origin', signal: AbortSignal.timeout(40_000) });
++            }
++            catch (error) {
++                return { failure: String(error) };
++            }
++            const answer = { status: got.status, headers: [...got.headers] };
++            try { return { ...answer, text: await got.text() }; }
++            catch (error) { return { ...answer, text: '', cut: String(error) }; }
++        }, target, { method, headers, ...(body === undefined || !needsBody ? {} : { body }) }, shares);
++        if (answer.failure !== undefined) {
++            throw new Error(`No answer could be read (${answer.failure}). The outcome is unknown: the site may have received the request and acted on it. Check on the site before sending it again.`);
++        }
++        const most = params.max_length ?? 10_000;
++        const shown = hideSecretBody(answer.text);
++        response.appendResponseLine(`Status ${answer.status}\n${answer.headers.map(([name, value]) => `- ${name}: ${value}`).join('\n')}\n\n${shown.slice(0, most)}${shown.length > most ? `\n… ${shown.length - most} more characters` : ''}`);
++        if (answer.cut !== undefined) response.appendResponseLine(`The site answered, but its text did not arrive in full: ${answer.cut}`);
++    },
++});
++export const tidyPage = definePageTool({
++    name: 'tidy_page',
++    description: 'Clear the view of a page: hide what lies over it (cookie banners, newsletter and app pop-ups, sticky bars) without agreeing to anything, and block advertisements in this tab.',
++    annotations: { category: ToolCategory.INPUT, readOnlyHint: false },
++    schema: {
++        hide_overlays: zod.boolean().optional().describe('Hide what covers the page; true when omitted'),
++        block_ads: zod.boolean().optional().describe('true blocks requests to known advertising and tracking hosts from now on, false lets them through again'),
++    },
++    blockedByDialog: true,
++    verifyFilesSchema: {},
++    handler: async (request, response) => {
++        const { page, params } = request;
++        if (params.block_ads !== undefined) {
++            await rulesOf(page).setAds(params.block_ads);
++            response.appendResponseLine(params.block_ads ? 'Advertisements are blocked in this tab from now on; reload the page to remove those already there.' : 'Advertisements load again.');
++        }
++        if (params.hide_overlays === false) return;
++        const check = await humanCheck(page.pptrPage);
++        if (check !== undefined) {
++            response.appendResponseLine(`Nothing was hidden. ${check}`);
++            return;
++        }
++        const hidden = await page.pptrPage.evaluate(() => {
++            const names = [];
++            const kept = new Set();
++            const area = innerWidth * innerHeight;
++            for (let round = 0; round < 12; round += 1) {
++                let found;
++                for (const [x, y] of [[.5, .5], [.5, .95], [.5, .05], [.05, .5], [.95, .5], [.95, .95], [.05, .95], [.95, .05], [.25, .25], [.75, .75]]) {
++                    let el = document.elementFromPoint(innerWidth * x, innerHeight * y);
++                    let top;
++                    for (; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
++                        const position = getComputedStyle(el).position;
++                        if (position === 'fixed' || position === 'sticky' || (el.tagName === 'DIALOG' && el.open)) top = el;
++                    }
++                    if (!top) continue;
++                    const box = top.getBoundingClientRect();
++                    const covers = box.width * box.height / area;
++                    const words = top.innerText ?? '';
++                    // A form or the main content in a fixed box is the page itself, and a slim bar is its menu.
++                    if (kept.has(top) || top.querySelector('main, article, input[type=password]') || top.matches('main, article')) continue;
++                    const asks = /cookie|consent|privacy|subscribe|newsletter|sign up|get the app|notification|advert|sponsored/i.test(words);
++                    // Signing in and paying also happen in such boxes, often in a frame of another site.
++                    const needed = [...top.querySelectorAll('iframe')].some(frame => frame.src !== '' && new URL(frame.src, location.href).origin !== location.origin && frame.offsetHeight > 40)
++                        || [...top.querySelectorAll('input')].some(input => /^cc-|username|one-time-code/.test(input.autocomplete) || input.type === 'email');
++                    if (needed && !/cookie|consent|newsletter|subscribe/i.test(words)) continue;
++                    if (covers > .3 || (asks && covers > .02)) { found = { top, words }; break; }
++                }
++                if (!found) break;
++                const before = found.top.style.cssText;
++                found.top.style.setProperty('display', 'none', 'important');
++                // What holds nearly everything there is to read is the page and not something over it.
++                if (document.body.innerText.trim().length < 60) {
++                    found.top.style.cssText = before;
++                    kept.add(found.top);
++                    continue;
++                }
++                names.push(found.words.trim().replace(/\s+/g, ' ').slice(0, 80) || `<${found.top.tagName.toLowerCase()}>`);
++            }
++            if (names.length > 0) for (const el of [document.documentElement, document.body]) {
++                if (getComputedStyle(el).overflow.includes('hidden')) el.style.setProperty('overflow', 'auto', 'important');
++                if (el === document.body && getComputedStyle(el).position === 'fixed') el.style.setProperty('position', 'static', 'important');
++            }
++            return names;
++        });
++        response.appendResponseLine(hidden.length === 0 ? 'Nothing lies over the page.' : `Hidden: ${hidden.map(name => `"${name}"`).join(', ')}. Reload the page to bring it back.`);
++    },
++});
++/** Parts of DevTools that reach beyond the tab, end the browser, touch the person's sign-ins, or go around the rules for files. */
++const REFUSED = /^(Browser|Target|SystemInfo|Tethering|Extensions|Fetch|WebAuthn|PWA|IO|FileSystem|DeviceAccess|FedCm|Autofill)\.|^Page\.(close|crash|setDownloadBehavior|setInterceptFileChooserDialog|addCompilationCache|setBypassCSP)$|^Storage\.(getCookies|setCookies|clearCookies|clearDataFor\w+|setInterestGroup\w*|getTrustTokens)$|^Network\.(getCookies|getAllCookies|setCookies?|deleteCookies|clearBrowser\w+|setRequestInterception|setBypassServiceWorker|loadNetworkResource)$|^DOM\.setFileInputFiles$/;
++const refusal = name => `${name} is not available here: it reaches beyond this tab, into the person's sign-ins, or around the rules for files. Use close_page, upload_file, intercept_requests and the other chrome tools instead.`;
++export const devtools = definePageTool({
++    name: 'devtools_command',
++    description: 'Send any Chrome DevTools Protocol command to the tab, for what no other tool does: for example DOM.getDocument, CSS.getMatchedStylesForNode, Runtime.evaluate with replMode and includeCommandLineAPI (the console), Debugger, DOMDebugger, Overlay.highlightNode, Page.printToPDF, Page.getLayoutMetrics, Animation, Input, Emulation. Pass events to collect protocol events for a while.',
++    annotations: { category: ToolCategory.DEBUGGING, readOnlyHint: false },
++    schema: {
++        method: zod.string().regex(/^[A-Z]\w*\.[a-z]\w*$/).describe('Domain.command'),
++        params: zod.record(zod.string(), zod.unknown()).optional().describe('The command\'s parameters'),
++        events: zod.array(zod.string().regex(/^[A-Z]\w*\.[a-z]\w*$/)).optional().describe('Events to collect after the command, such as Network.webSocketFrameReceived'),
++        collect_ms: zod.number().int().min(0).max(40_000).optional().describe('How long to collect events; 2000 when omitted'),
++        filePath: zod.string().optional().describe('Save the result here instead: decoded when it is base64 data (a PDF, a picture), else as JSON'),
++    },
++    blockedByDialog: false,
++    verifyFilesSchema: { filePath: true },
++    handler: async (request, response, context) => {
++        const { page, params } = request;
++        for (const name of [params.method, ...(params.events ?? [])]) if (REFUSED.test(name)) throw new Error(refusal(name));
++        if (params.method.startsWith('Input.') && await humanCheck(page.pptrPage) !== undefined) throw new Error(HUMAN_CHECK_REFUSAL);
++        // One session for each page, so that a domain enabled by one command still is for the next.
++        const session = (page.devkitSession ??= await page.pptrPage.createCDPSession());
++        const events = [];
++        const listeners = (params.events ?? []).map((name) => {
++            const listener = (event) => { if (events.length < 200) events.push({ event: name, ...event }); };
++            session.on(name, listener);
++            return [name, listener];
++        });
++        let result;
++        try {
++            for (const domain of new Set((params.events ?? []).map(name => name.split('.')[0]))) await session.send(`${domain}.enable`).catch(() => undefined);
++            result = await session.send(params.method, params.params ?? {});
++            if (listeners.length > 0) await new Promise(resolve => setTimeout(resolve, params.collect_ms ?? 2_000));
++        }
++        finally {
++            for (const [name, listener] of listeners) session.off(name, listener);
++        }
++        if (params.filePath !== undefined) {
++            const data = typeof result?.data === 'string' && /^[A-Za-z0-9+/=]+$/.test(result.data.slice(0, 200)) ? Buffer.from(result.data, 'base64') : Buffer.from(JSON.stringify(hideSecrets(result), null, 2));
++            const { filename } = await context.saveFile(data, params.filePath, /\.\w+$/.exec(params.filePath)?.[0] ?? '.json');
++            response.appendResponseLine(`Saved ${data.length} bytes to ${filename}.`);
++        }
++        else {
++            const text = JSON.stringify(hideSecrets(result)) ?? '';
++            response.appendResponseLine(text.length > 20_000 ? `${text.slice(0, 20_000)}… ${text.length - 20_000} more characters; pass filePath to get all of it.` : text);
++        }
++        if (listeners.length > 0) response.appendResponseLine(`${events.length} events:\n${events.map(event => JSON.stringify(hideSecrets(event)).slice(0, 1_000)).join('\n').slice(0, 20_000)}`);
++    },
++});
 diff --git a/build/src/tools/input.js b/build/src/tools/input.js
-index 23ee82092c831bb7352778aaaed73f117dce6447..6925589df7e187c80e47ced18affa75d902ae799 100644
+index 23ee82092c831bb7352778aaaed73f117dce6447..1b28069f064399732ed992df33e8dcf5d1f5e620 100644
 --- a/build/src/tools/input.js
 +++ b/build/src/tools/input.js
-@@ -60,6 +60,7 @@ import { parseKey } from '../utils/keyboard.js';
+@@ -60,6 +60,8 @@ import { parseKey } from '../utils/keyboard.js';
  import { logger } from '../utils/logger.js';
  import { ToolCategory } from './categories.js';
  import { definePageTool } from './ToolDefinition.js';
++import { throwIfHumanCheck, throwIfHumanCheckAt, throwIfHumanCheckFocused } from '../utils/humanCheck.js';
 +import { signInState } from './savedSignIn.js';
  const dblClickSchema = zod
      .boolean()
      .optional()
-@@ -74,10 +75,85 @@ const submitKeySchema = zod
+@@ -74,10 +76,85 @@ const submitKeySchema = zod
      .describe('Optional key to press after typing. E.g., "Enter", "Tab", "Escape"');
  function handleActionError(error, uid) {
      logger?.('failed to act using a locator', error);
@@ -262,15 +701,24 @@ index 23ee82092c831bb7352778aaaed73f117dce6447..6925589df7e187c80e47ced18affa75d
  async function selectNativeSelectOption(handle) {
      const env_1 = { stack: [], error: void 0, hasError: false };
      try {
-@@ -140,6 +216,7 @@ export const click = definePageTool({
+@@ -140,6 +217,8 @@ export const click = definePageTool({
              const aXNode = request.page.getAXNodeByUid(uid);
              const shouldSelectNativeOption = !request.params.dblClick && aXNode?.role === 'option';
              try {
++                await throwIfHumanCheck(handle);
 +                if (!shouldSelectNativeOption) await throwIfCovered(handle, uid);
                  const result = await request.page.waitForEventsAfterAction(async () => {
                      if (shouldSelectNativeOption &&
                          (await selectNativeSelectOption(handle))) {
-@@ -179,8 +256,8 @@ export const clickAt = definePageTool({
+@@ -156,6 +235,7 @@ export const click = definePageTool({
+                 if (request.params.includeSnapshot) {
+                     response.includeSnapshot();
+                 }
++                else response.includeChanges?.();
+             }
+             catch (error) {
+                 handleActionError(error, uid);
+@@ -179,8 +259,8 @@ export const clickAt = definePageTool({
          conditions: ['experimentalVision'],
      },
      schema: {
@@ -281,18 +729,35 @@ index 23ee82092c831bb7352778aaaed73f117dce6447..6925589df7e187c80e47ced18affa75d
          dblClick: dblClickSchema,
          includeSnapshot: includeSnapshotSchema,
      },
-@@ -188,8 +265,9 @@ export const clickAt = definePageTool({
+@@ -188,8 +268,10 @@ export const clickAt = definePageTool({
      verifyFilesSchema: {},
      handler: async (request, response) => {
          const page = request.page;
 +        const { x, y } = await page.pagePoint(request.params.x, request.params.y);
++        await throwIfHumanCheckAt(page.pptrPage, x, y);
          const result = await page.waitForEventsAfterAction(async () => {
 -            await page.pptrPage.mouse.click(request.params.x, request.params.y, {
 +            await page.pptrPage.mouse.click(x, y, {
                  count: request.params.dblClick ? 2 : 1,
              });
          });
-@@ -286,7 +364,8 @@ async function selectOption(handle, aXNode, value) {
+@@ -200,6 +282,7 @@ export const clickAt = definePageTool({
+         if (request.params.includeSnapshot) {
+             response.includeSnapshot();
+         }
++        else response.includeChanges?.();
+     },
+ });
+ export const hover = definePageTool({
+@@ -231,6 +314,7 @@ export const hover = definePageTool({
+                 if (request.params.includeSnapshot) {
+                     response.includeSnapshot();
+                 }
++                else response.includeChanges?.();
+             }
+             catch (error) {
+                 handleActionError(error, uid);
+@@ -286,17 +370,44 @@ async function selectOption(handle, aXNode, value) {
          }
      }
      if (!optionFound) {
@@ -302,7 +767,43 @@ index 23ee82092c831bb7352778aaaed73f117dce6447..6925589df7e187c80e47ced18affa75d
      }
  }
  function hasOptionChildren(aXNode) {
-@@ -319,6 +398,9 @@ async function fillFormElement(uid, value, context, page) {
+     return aXNode.children.some(child => child.role === 'option');
+ }
++/** The Date field that a month, day or year box belongs to. */
++function dateFieldOf(page, uid) {
++    for (const node of page.textSnapshot?.idToNode.values() ?? []) {
++        if (/^date$/i.test(node.role) && node.children.some(child => child.id === uid)) return node;
++    }
++    return undefined;
++}
++/** A date given as month, day and year is one value of the field that holds the three boxes. */
++function joinDates(page, elements) {
++    const dates = new Map();
++    const rest = [];
++    for (const element of elements) {
++        const field = dateFieldOf(page, element.uid);
++        const part = field && /month|day|year/i.exec(page.getAXNodeByUid(element.uid)?.name ?? '')?.[0].toLowerCase();
++        if (!part) rest.push(element);
++        else dates.set(field.id, { ...dates.get(field.id), [part]: element.value.trim() });
++    }
++    for (const [uid, { year, month, day }] of dates) {
++        if (!/^\d{4}$/.test(year ?? '') || !/^\d{1,2}$/.test(month ?? '') || !/^\d{1,2}$/.test(day ?? '')) {
++            throw new Error(`Fill in a date as one value, YYYY-MM-DD, on the Date element ${uid}, and not in its month, day and year boxes. Nothing was filled in.`);
++        }
++        rest.push({ uid, value: `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}` });
++    }
++    return rest;
++}
+ async function fillFormElement(uid, value, context, page) {
+     const env_6 = { stack: [], error: void 0, hasError: false };
+     try {
+         const handle = __addDisposableResource(env_6, await page.getElementByUid(uid), false);
+         try {
++            await throwIfHumanCheck(handle);
+             const aXNode = page.getAXNodeByUid(uid);
+             // We assume that combobox needs to be handled as select if it has
+             // role='combobox' and option children.
+@@ -319,6 +430,9 @@ async function fillFormElement(uid, value, context, page) {
                          throw new Error(`Checkboxes, radio boxes and toggles require "true" or "false" value, but ${value} was used`);
                      }
                  }
@@ -312,7 +813,11 @@ index 23ee82092c831bb7352778aaaed73f117dce6447..6925589df7e187c80e47ced18affa75d
                  else {
                      // Increase timeout for longer input values.
                      const timeoutPerChar = 10; // ms
-@@ -363,6 +445,8 @@ export const fill = definePageTool({
+@@ -360,13 +474,17 @@ export const fill = definePageTool({
+     handler: async (request, response, context) => {
+         const page = request.page;
+         const result = await page.waitForEventsAfterAction(async () => {
++            joinDates(page, [request.params]);
              await fillFormElement(request.params.uid, request.params.value, context, page);
          });
          response.appendResponseLine(`Successfully filled out the element`);
@@ -321,21 +826,51 @@ index 23ee82092c831bb7352778aaaed73f117dce6447..6925589df7e187c80e47ced18affa75d
          response.attachWaitForResult(result);
          if (request.params.includeSnapshot) {
              response.includeSnapshot();
-@@ -390,7 +474,7 @@ export const typeText = definePageTool({
+         }
++        else response.includeChanges?.();
+     },
+ });
+ export const typeText = definePageTool({
+@@ -385,13 +503,15 @@ export const typeText = definePageTool({
+     handler: async (request, response) => {
+         const page = request.page;
+         const result = await page.waitForEventsAfterAction(async () => {
++            await throwIfHumanCheckFocused(page.pptrPage);
+             await page.pptrPage.keyboard.type(request.params.text);
+             if (request.params.submitKey) {
                  await page.pptrPage.keyboard.press(request.params.submitKey);
              }
          });
 -        response.appendResponseLine(`Typed text "${request.params.text}${request.params.submitKey ? ` + ${request.params.submitKey}` : ''}"`);
 +        response.appendResponseLine(`Typed ${request.params.text.length} characters${request.params.submitKey ? ` and pressed ${request.params.submitKey}` : ''}`);
          response.attachWaitForResult(result);
++        response.includeChanges?.();
      },
  });
-@@ -458,12 +542,20 @@ export const fillForm = definePageTool({
+ export const drag = definePageTool({
+@@ -414,6 +534,8 @@ export const drag = definePageTool({
+             const fromHandle = __addDisposableResource(env_7, await request.page.getElementByUid(request.params.from_uid), false);
+             const toHandle = __addDisposableResource(env_7, await request.page.getElementByUid(request.params.to_uid), false);
+             const result = await request.page.waitForEventsAfterAction(async () => {
++                await throwIfHumanCheck(fromHandle);
++                await throwIfHumanCheck(toHandle);
+                 await fromHandle.drag(toHandle);
+                 await new Promise(resolve => setTimeout(resolve, 50));
+                 await toHandle.drop(fromHandle);
+@@ -423,6 +545,7 @@ export const drag = definePageTool({
+             if (request.params.includeSnapshot) {
+                 response.includeSnapshot();
+             }
++            else response.includeChanges?.();
+         }
+         catch (e_7) {
+             env_7.error = e_7;
+@@ -458,16 +581,25 @@ export const fillForm = definePageTool({
      handler: async (request, response, context) => {
          const page = request.page;
          let lastResult = {};
 -        for (const element of request.params.elements) {
-+        const { elements } = request.params;
++        const elements = joinDates(page, request.params.elements);
 +        let filled = 0;
 +        for (const element of elements) {
              lastResult = await page.waitForEventsAfterAction(async () => {
@@ -353,8 +888,63 @@ index 23ee82092c831bb7352778aaaed73f117dce6447..6925589df7e187c80e47ced18affa75d
          response.attachWaitForResult(lastResult);
          if (request.params.includeSnapshot) {
              response.includeSnapshot();
+         }
++        else response.includeChanges?.();
+     },
+ });
+ export const uploadFile = definePageTool({
+@@ -522,6 +654,7 @@ export const uploadFile = definePageTool({
+             if (request.params.includeSnapshot) {
+                 response.includeSnapshot();
+             }
++            else response.includeChanges?.();
+             response.appendResponseLine(`File uploaded from ${filePaths.join(', ')}.`);
+         }
+         catch (e_8) {
+@@ -552,6 +685,7 @@ export const pressKey = definePageTool({
+         const page = request.page;
+         const tokens = parseKey(request.params.key);
+         const [key, ...modifiers] = tokens;
++        await throwIfHumanCheckFocused(page.pptrPage);
+         const result = await page.waitForEventsAfterAction(async () => {
+             const heldModifiers = [];
+             try {
+@@ -575,6 +709,7 @@ export const pressKey = definePageTool({
+         if (request.params.includeSnapshot) {
+             response.includeSnapshot();
+         }
++        else response.includeChanges?.();
+     },
+ });
+ //# sourceMappingURL=input.js.map
+\ No newline at end of file
+diff --git a/build/src/tools/network.js b/build/src/tools/network.js
+index c872330123003e38d3e253e4c3e9dcee4cdd34a1..ea84c4f61ce3a767a6b94b65416d03ec6358baf7 100644
+--- a/build/src/tools/network.js
++++ b/build/src/tools/network.js
+@@ -94,6 +94,12 @@ export const getNetworkRequest = definePageTool({
+             .string()
+             .optional()
+             .describe('The absolute or relative path to a .network-response file to save the response body to. If omitted, the body is returned inline.'),
++        offset: zod
++            .number()
++            .int()
++            .min(0)
++            .optional()
++            .describe('Start of the part of a long response body to return; 10000 characters are returned at a time.'),
+     },
+     blockedByDialog: true,
+     verifyFilesSchema: {
+@@ -103,6 +109,7 @@ export const getNetworkRequest = definePageTool({
+     handler: async (request, response) => {
+         if (request.params.reqid) {
+             response.attachNetworkRequest(request.params.reqid, {
++                offset: request.params.offset,
+                 requestFilePath: request.params.requestFilePath,
+                 responseFilePath: request.params.responseFilePath,
+             });
 diff --git a/build/src/tools/pages.js b/build/src/tools/pages.js
-index d0d5bfce06542905d1dd828f88c14c47595a2ca0..31279b8763707f76c43e19b8a33b5982522d1d7d 100644
+index d0d5bfce06542905d1dd828f88c14c47595a2ca0..b2fe483089afda4790d1d36c4198c9d561548f41 100644
 --- a/build/src/tools/pages.js
 +++ b/build/src/tools/pages.js
 @@ -46,6 +46,7 @@ export const selectPage = defineTool({
@@ -380,7 +970,21 @@ index d0d5bfce06542905d1dd828f88c14c47595a2ca0..31279b8763707f76c43e19b8a33b5982
  export const newPage = defineTool(args => {
      return {
          name: 'new_page',
-@@ -118,7 +127,7 @@ export const newPage = defineTool(args => {
+@@ -98,7 +107,7 @@ export const newPage = defineTool(args => {
+             background: zod
+                 .boolean()
+                 .optional()
+-                .describe('Whether to open the page in the background without bringing it to the front. Default is false (foreground).'),
++                .describe('Default true: the tab opens and works behind the one the person looks at. Pass false to show it to them.'),
+             isolatedContext: zod
+                 .string()
+                 .optional()
+@@ -114,11 +123,11 @@ export const newPage = defineTool(args => {
+                 javascriptEvaluation: args?.javascriptEvaluation,
+                 categoryExtensions: args?.categoryExtensions,
+             });
+-            const page = await context.newPage(request.params.background, request.params.isolatedContext);
++            const page = await context.newPage(request.params.background ?? true, request.params.isolatedContext);
              await page.waitForEventsAfterAction(async () => {
                  await page.pptrPage.goto(request.params.url, {
                      timeout: request.params.timeout,
@@ -411,10 +1015,10 @@ index d0d5bfce06542905d1dd828f88c14c47595a2ca0..31279b8763707f76c43e19b8a33b5982
                          case 'back':
 diff --git a/build/src/tools/savedSignIn.js b/build/src/tools/savedSignIn.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..95d84ec11bb5ce0a4d04c6abec8f5789c391d374
+index 0000000000000000000000000000000000000000..483cc871feac46ce00d04c35c80ccf3f7d51855a
 --- /dev/null
 +++ b/build/src/tools/savedSignIn.js
-@@ -0,0 +1,162 @@
+@@ -0,0 +1,163 @@
 +/**
 + * Hack Dev Code: signs in with an account saved in Chrome. Chrome shows the saved accounts in a list of its own, which
 + * is neither in the page nor in a screenshot, and hides a filled password from scripts until a user gesture. This tool
@@ -519,7 +1123,6 @@ index 0000000000000000000000000000000000000000..95d84ec11bb5ce0a4d04c6abec8f5789
 +            };
 +            const fits = state => (username === undefined || state.user === undefined || state.user === username)
 +                && (state.hasPass ? state.pass : Boolean(state.user));
-+            await page.bringToFront();
 +            let state = await signInState(handle, false, username);
 +            if (state.making) {
 +                throw new Error('This form sets a new password; it is not a sign-in form. Nothing was done.');
@@ -533,6 +1136,8 @@ index 0000000000000000000000000000000000000000..95d84ec11bb5ce0a4d04c6abec8f5789
 +                done(state);
 +                return;
 +            }
++            // Chrome shows its list only on the tab in front.
++            await page.bringToFront();
 +            const client = page._client();
 +            // Names that begin alike are listed together, so a wrong one is followed by the next.
 +            for (let entry = 1; entry <= MOST_ENTRIES; entry += 1) {
@@ -578,7 +1183,7 @@ index 0000000000000000000000000000000000000000..95d84ec11bb5ce0a4d04c6abec8f5789
 +    },
 +});
 diff --git a/build/src/tools/screenshot.js b/build/src/tools/screenshot.js
-index ad170fc27f686c712afc81c5c5645d5eb76290a1..7f170430e29ec6a2e155db514883593bae4937f2 100644
+index ad170fc27f686c712afc81c5c5645d5eb76290a1..767dff10563bbde828ed8ddeaad37bba3b0a4baf 100644
 --- a/build/src/tools/screenshot.js
 +++ b/build/src/tools/screenshot.js
 @@ -60,14 +60,9 @@ import { ToolCategory } from './categories.js';
@@ -599,7 +1204,7 @@ index ad170fc27f686c712afc81c5c5645d5eb76290a1..7f170430e29ec6a2e155db514883593b
      }
      if (fullPage) {
          const dims = await page.evaluate(() => ({
-@@ -86,34 +81,54 @@ async function getSourceBox(page, element, fullPage) {
+@@ -86,34 +81,58 @@ async function getSourceBox(page, element, fullPage) {
              devicePixelRatio: dims.devicePixelRatio,
          };
      }
@@ -644,7 +1249,10 @@ index ad170fc27f686c712afc81c5c5645d5eb76290a1..7f170430e29ec6a2e155db514883593b
 +/** How long a page may take to draw itself; one in the background or in a minimized window sometimes never does. */
 +const DRAW_MS = 12_000;
 +async function drawn(page, capture) {
++    const client = page._client();
 +    const attempt = async () => {
++        // Chrome draws no frame of a tab that was never shown, unless something watches the tab.
++        await client.send('Page.startScreencast', { format: 'jpeg', quality: 10, maxWidth: 64, maxHeight: 64 }).catch(() => undefined);
 +        const capturing = capture();
 +        capturing.catch(() => undefined);
 +        let timer;
@@ -653,6 +1261,7 @@ index ad170fc27f686c712afc81c5c5645d5eb76290a1..7f170430e29ec6a2e155db514883593b
 +        }
 +        finally {
 +            clearTimeout(timer);
++            await client.send('Page.stopScreencast').catch(() => undefined);
 +        }
      };
 +    const first = await attempt();
@@ -676,7 +1285,7 @@ index ad170fc27f686c712afc81c5c5645d5eb76290a1..7f170430e29ec6a2e155db514883593b
  }
  function computeDownscaleClip(box, maxWidth, maxHeight) {
      const widthScale = maxWidth !== undefined
-@@ -202,39 +217,37 @@ export const screenshot = definePageTool(args => {
+@@ -202,39 +221,37 @@ export const screenshot = definePageTool(args => {
                  // The smaller scale factor wins so both bounds are respected while
                  // preserving aspect ratio.
                  let clip;
@@ -727,30 +1336,50 @@ index ad170fc27f686c712afc81c5c5645d5eb76290a1..7f170430e29ec6a2e155db514883593b
                  if (request.params.uid) {
                      response.appendResponseLine(`Took a screenshot of node with uid "${request.params.uid}".`);
 diff --git a/build/src/tools/tools.js b/build/src/tools/tools.js
-index 6b58f1cbb21370585a5c1e8768da7d3f00fb3fdf..ffabcadcf006d8c464e4911e1dfbb0f6299a934b 100644
+index 6b58f1cbb21370585a5c1e8768da7d3f00fb3fdf..d45ae7c12f8636ab0d5d9ce705455b15d220ecb8 100644
 --- a/build/src/tools/tools.js
 +++ b/build/src/tools/tools.js
-@@ -7,6 +7,7 @@ import * as consoleTools from './console.js';
+@@ -7,6 +7,8 @@ import * as consoleTools from './console.js';
  import * as emulationTools from './emulation.js';
  import * as extensionTools from './extensions.js';
  import * as inputTools from './input.js';
++import * as devkitTools from './devkit.js';
 +import { useSavedSignIn } from './savedSignIn.js';
  import * as lighthouseTools from './lighthouse.js';
  import * as memoryTools from './memory.js';
  import * as networkTools from './network.js';
-@@ -28,6 +29,7 @@ export const createTools = (args) => {
+@@ -28,6 +30,8 @@ export const createTools = (args) => {
              ...Object.values(emulationTools),
              ...Object.values(extensionTools),
              ...Object.values(inputTools),
 +            useSavedSignIn,
++            ...Object.values(devkitTools),
              ...Object.values(lighthouseTools),
              ...Object.values(memoryTools),
              ...Object.values(networkTools),
 diff --git a/build/src/utils/WaitForHelper.js b/build/src/utils/WaitForHelper.js
-index fae3eeaecbeb3e8be1dc17e00cfc6b39271fa80f..9b8c2a51cf0ebc42674c817aaa1de3a52032ead6 100644
+index fae3eeaecbeb3e8be1dc17e00cfc6b39271fa80f..363feb2423914072800ddc96a1137ddf23bfadca 100644
 --- a/build/src/utils/WaitForHelper.js
 +++ b/build/src/utils/WaitForHelper.js
-@@ -156,8 +156,11 @@ export class WaitForHelper {
+@@ -152,12 +152,29 @@ export class WaitForHelper {
+             });
+         });
+     }
++    /**
++     * Chrome all but stops drawing a tab that is not in front, and what waits for a still element waits for its next
++     * frame. While something watches the tab it is drawn as usual, without coming to the front.
++     */
+     async waitForEventsAfterAction(action, options) {
++        const client = this.#page._client();
++        await client.send('Page.startScreencast', { format: 'jpeg', quality: 10, maxWidth: 64, maxHeight: 64 }).catch(() => undefined);
++        try {
++            return await this.#waitForEventsAfterAction(action, options);
++        }
++        finally {
++            void client.send('Page.stopScreencast').catch(() => undefined);
++        }
++    }
++    async #waitForEventsAfterAction(action, options) {
          if (this.#abortController.signal.aborted) {
              throw new Error("Can't re-use a WaitForHelper");
          }
@@ -762,7 +1391,7 @@ index fae3eeaecbeb3e8be1dc17e00cfc6b39271fa80f..9b8c2a51cf0ebc42674c817aaa1de3a5
              if (!options?.handleDialog) {
                  return;
              }
-@@ -244,7 +247,12 @@ export class WaitForHelper {
+@@ -244,7 +261,12 @@ export class WaitForHelper {
              logger?.(error);
          });
          try {
@@ -776,6 +1405,424 @@ index fae3eeaecbeb3e8be1dc17e00cfc6b39271fa80f..9b8c2a51cf0ebc42674c817aaa1de3a5
          }
          catch (error) {
              // Clear up pending promises
+diff --git a/build/src/utils/humanCheck.js b/build/src/utils/humanCheck.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..8a9ea88ee3c5d8930b6a7cc393b64c546dfaede0
+--- /dev/null
++++ b/build/src/utils/humanCheck.js
+@@ -0,0 +1,83 @@
++/**
++ * Hack Dev Code: recognizes a page or box that checks whether a human is there (Cloudflare, hCaptcha, reCAPTCHA and the
++ * like). Such a check is the site's decision about automated visitors, so it is reported, left to the person, and never
++ * acted on.
++ */
++const CHECK_FRAME = /^https:\/\/(challenges\.cloudflare\.com|([\w-]+\.)?hcaptcha\.com|(www\.)?(google\.com|recaptcha\.net)\/recaptcha|([\w-]+\.)?arkoselabs\.com|([\w-]+\.)?funcaptcha\.com|geo\.captcha-delivery\.com)/i;
++const CHECK_PARTS = '#challenge-form, #challenge-stage, #challenge-running, #cf-challenge-running, .cf-turnstile, .h-captcha, .g-recaptcha, #px-captcha';
++const LIMIT_MS = 1000;
++export const HUMAN_CHECK_REFUSAL = 'This belongs to a check that a human is present. Only the person may complete it: call select_page with bringToFront, ask them to do it in this tab, and go on afterwards.';
++const within = (work, otherwise) => {
++    let timer;
++    return Promise.race([work.catch(() => otherwise), new Promise((resolve) => { timer = setTimeout(() => { resolve(otherwise); }, LIMIT_MS); })])
++        .finally(() => { clearTimeout(timer); });
++};
++/** Where the frames of such checks are shown. Asked of Chrome, because sites put them where a script cannot see them. */
++async function checkBoxes(page) {
++    const boxes = await Promise.all(page.frames().filter(frame => CHECK_FRAME.test(frame.url())).map(frame => within((async () => {
++        const element = await frame.frameElement();
++        if (!element) return undefined;
++        try {
++            const box = await element.boundingBox();
++            // The badge in the corner checks silently and asks for nothing.
++            const silent = await element.evaluate(el => el.closest('.grecaptcha-badge') !== null || getComputedStyle(el).visibility === 'hidden');
++            const focused = await element.evaluate(el => el.getRootNode().activeElement === el);
++            return box === null || silent || box.width < 60 || box.height < 40 ? undefined : { ...box, focused };
++        }
++        finally {
++            await element.dispose().catch(() => undefined);
++        }
++    })(), undefined)));
++    return boxes.filter(box => box !== undefined);
++}
++/** What to tell about a check on the page, or undefined when there is none to complete. */
++export async function humanCheck(page) {
++    const [state, boxes] = await Promise.all([
++        within(page.evaluate(() => {
++            const answers = [...document.querySelectorAll('[name="g-recaptcha-response"], [name="h-captcha-response"], [name="cf-turnstile-response"]')];
++            const challenge = document.querySelector('#challenge-form, #challenge-running, #challenge-stage, #cf-challenge-running, #px-captcha') !== null;
++            const turnstile = document.querySelector('.cf-turnstile, [name="cf-turnstile-response"]');
++            const seen = turnstile?.closest('.cf-turnstile') ?? turnstile?.parentElement;
++            return {
++                whole: challenge || /^(just a moment|attention required|verify(ing)? (that )?you are (a )?human|one moment, please|checking your browser|are you a robot)/i.test(document.title.trim()),
++                box: seen ? seen.getBoundingClientRect().height >= 40 : false,
++                // The person has completed it already.
++                done: answers.length > 0 && answers.every(answer => answer.value !== ''),
++            };
++        }), { whole: false, box: false, done: false }),
++        checkBoxes(page),
++    ]);
++    if (state.done || (!state.whole && !state.box && boxes.length === 0)) return undefined;
++    return state.whole
++        ? 'This page checks that a human is visiting; the site itself has not opened yet. It often passes by itself: take one more snapshot after about 10 seconds (wait_for can wait). If it stays, call select_page with bringToFront, ask the person to complete the check in this tab, and go on from there afterwards. Do not click it, solve it or look for a way around it.'
++        : 'This page has a check that a human is present. Do everything else first; then call select_page with bringToFront and ask the person to complete the check, and go on afterwards. Do not click it, solve it or look for a way around it.';
++}
++/** Refuse to act on an element of such a check. */
++export async function throwIfHumanCheck(handle) {
++    const url = await handle.evaluate((el, parts) => {
++        const part = el.closest?.(parts);
++        // A form's own button may carry the class of a check that runs unseen; pressing it only sends the form.
++        const own = part === el && (el.matches('button, input') || el.dataset.size === 'invisible');
++        if (part && !own) return 'check';
++        return el.tagName === 'IFRAME' ? el.src : el.ownerDocument.location.href;
++    }, CHECK_PARTS).catch(() => '');
++    if (url === 'check' || CHECK_FRAME.test(url)) throw new Error(HUMAN_CHECK_REFUSAL);
++}
++/** Refuse a click at a point of the visible page where such a check is. */
++export async function throwIfHumanCheckAt(page, x, y) {
++    const boxes = await checkBoxes(page);
++    const part = await within(page.evaluate((x, y, parts) => {
++        const el = document.elementFromPoint(x, y);
++        return el !== null && (el.closest(parts) !== null || el.parentElement?.querySelector(':scope > [name="cf-turnstile-response"]') !== null && el.parentElement !== null
++            || el.querySelector(':scope > [name="cf-turnstile-response"]') !== null);
++    }, x, y, CHECK_PARTS), false);
++    if (part || boxes.some(box => x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height)) throw new Error(HUMAN_CHECK_REFUSAL);
++}
++/** Refuse keys that would go to such a check, where Space ticks the box. */
++export async function throwIfHumanCheckFocused(page) {
++    if ((await checkBoxes(page)).some(box => box.focused)) throw new Error(HUMAN_CHECK_REFUSAL);
++    const handle = await page.evaluateHandle(() => document.activeElement).catch(() => undefined);
++    const element = handle?.asElement();
++    if (element) await throwIfHumanCheck(element);
++    await handle?.dispose().catch(() => undefined);
++}
+diff --git a/build/src/utils/pageChanges.js b/build/src/utils/pageChanges.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..c933800d41ed12248f86b0fd3553b66db1261408
+--- /dev/null
++++ b/build/src/utils/pageChanges.js
+@@ -0,0 +1,36 @@
++/**
++ * Hack Dev Code: what an action changed on the page, as the lines of the page text that are new or gone. It saves the
++ * extra look at the whole page that would otherwise follow nearly every click.
++ */
++const MOST_LINES = 60;
++/** Focus moves with every click and says nothing about the outcome. */
++const bare = line => line.trim().replace(/ (focusable|focused)\b/g, '');
++export function pageChanges(before, after) {
++    const old = new Map();
++    for (const line of before.split('\n')) {
++        const key = bare(line);
++        if (key !== '') old.set(key, (old.get(key) ?? 0) + 1);
++    }
++    const fresh = [];
++    for (const line of after.split('\n')) {
++        const key = bare(line);
++        if (key === '') continue;
++        const left = old.get(key) ?? 0;
++        if (left > 0) old.set(key, left - 1);
++        else fresh.push(line);
++    }
++    // An element that only changed is shown once, as it is now.
++    const idOf = line => /uid=(\S+)/.exec(line)?.[1];
++    const shown = new Set(fresh.map(idOf));
++    const gone = [...old].filter(([key, left]) => left > 0 && key.startsWith('uid=') && !shown.has(idOf(key))).map(([key]) => key);
++    if (fresh.length === 0 && gone.length === 0) return 'Nothing on the page has changed yet.';
++    const parts = [];
++    if (fresh.length > 0) {
++        parts.push(`New or changed on the page:\n${fresh.slice(0, MOST_LINES).join('\n')}${fresh.length > MOST_LINES ? `\n… ${fresh.length - MOST_LINES} more lines; take_snapshot shows all` : ''}`);
++    }
++    // When another page opened, everything of the old one is gone, which needs no list.
++    if (gone.length > 0 && !gone.some(line => / RootWebArea/.test(line))) {
++        parts.push(`Gone: ${gone.slice(0, 12).map(line => line.replace(/^uid=\S+ /, '').slice(0, 80)).join('; ')}${gone.length > 12 ? ` and ${gone.length - 12} more` : ''}`);
++    }
++    return parts.join('\n');
++}
+diff --git a/build/src/utils/requestRules.js b/build/src/utils/requestRules.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..339c1b9ef90e48154f8b8dd6ccb24ae5918c4acb
+--- /dev/null
++++ b/build/src/utils/requestRules.js
+@@ -0,0 +1,235 @@
++/**
++ * Hack Dev Code: rules that block, answer or change the requests of one tab, through the Fetch domain of DevTools.
++ * They live as long as the tab is used here, and end with the connection.
++ */
++import { isUtf8 } from 'node:buffer';
++import { STATUS_CODES } from 'node:http';
++const MOST_LOGGED = 200;
++/** Hosts that only serve advertisements or follow people around. */
++const AD_HOSTS = ['doubleclick.net', 'googlesyndication.com', 'googleadservices.com', 'google-analytics.com', 'googletagservices.com',
++    'adservice.google.com', 'amazon-adsystem.com', 'adnxs.com', 'adsrvr.org', 'adform.net', 'advertising.com', 'criteo.com', 'criteo.net',
++    'taboola.com', 'outbrain.com', 'mgid.com', 'revcontent.com', 'pubmatic.com', 'rubiconproject.com', 'openx.net', 'casalemedia.com',
++    'indexww.com', 'smartadserver.com', 'teads.tv', 'sharethrough.com', 'triplelift.com', 'yieldmo.com', 'bidswitch.net', '3lift.com',
++    'media.net', 'contextweb.com', 'lijit.com', 'sovrn.com', 'gumgum.com', 'propellerads.com', 'popads.net', 'popcash.net', 'adsterra.com',
++    'exoclick.com', 'juicyads.com', 'zedo.com', 'undertone.com', 'adroll.com', 'quantserve.com', 'scorecardresearch.com', 'moatads.com',
++    'adsafeprotected.com', 'doubleverify.com', 'hotjar.com', 'mixpanel.com', 'ads-twitter.com', 'ads.linkedin.com', 'ads.yahoo.com'];
++const isAd = (url) => {
++    let host;
++    try { host = new URL(url).hostname; } catch { return false; }
++    return AD_HOSTS.some(ad => host === ad || host.endsWith(`.${ad}`));
++};
++/** Reads /a regular expression/flags; a path such as /api/order is plain text. */
++export function expressionOf(text, global = false) {
++    const parts = /^\/(.+)\/([dgimsuvy]*)$/s.exec(text);
++    if (parts === null || new Set(parts[2]).size !== parts[2].length) return undefined;
++    const flags = parts[2].replace(/[gy]/g, '');
++    try { return new RegExp(parts[1], global ? `${flags}g` : flags); }
++    catch (error) { throw new Error(`${text} is not a valid regular expression: ${error.message}`); }
++}
++/** A pattern is /a regular expression/, a glob with *, or plain text that the address contains. */
++export function matcher(pattern) {
++    if (pattern === undefined || pattern === '*') return () => true;
++    const expression = expressionOf(pattern);
++    if (expression !== undefined) return text => expression.test(text);
++    if (pattern.includes('*')) {
++        const regex = new RegExp(`^${pattern.split('*').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`, 's');
++        return text => regex.test(text);
++    }
++    return text => text.includes(pattern);
++}
++const encode = text => Buffer.from(text, 'utf8').toString('base64');
++const withHeaders = (entries, changes) => {
++    if (changes === undefined) return entries;
++    const changed = new Map(Object.entries(changes).map(([name, value]) => [name.toLowerCase(), { name, value }]));
++    return [...entries.filter(entry => !changed.has(entry.name.toLowerCase())), ...[...changed.values()].filter(entry => entry.value !== '')];
++};
++export class RequestRules {
++    rules = [];
++    log = [];
++    ads = 0;
++    blocksAds = false;
++    #page;
++    #next = 1;
++    #sessions = new Map();
++    #watching = false;
++    constructor(page) {
++        this.#page = page;
++    }
++    async add(rule) {
++        if (rule.newUrl !== undefined && !URL.canParse(rule.newUrl)) throw new Error('new_url must be a whole address, such as https://example.com/path.');
++        for (const name of Object.keys(rule.headers ?? {})) if (!/^[\w!#$%&'*+.^`|~-]+$/.test(name)) throw new Error(`"${name}" is not a header name.`);
++        const added = { ...rule, id: this.#next++, hits: 0, matches: matcher(rule.url) };
++        this.rules.push(added);
++        await this.#apply();
++        return added;
++    }
++    async remove(id) {
++        const before = this.rules.length;
++        this.rules = id === undefined ? [] : this.rules.filter(rule => rule.id !== id);
++        await this.#apply();
++        return before - this.rules.length;
++    }
++    async setAds(blocked) {
++        this.blocksAds = blocked;
++        await this.#apply();
++    }
++    async #apply() {
++        const active = this.rules.length > 0 || this.blocksAds;
++        if (active && !this.#watching) {
++            this.#watching = true;
++            // A frame of another site has a renderer, and so a session, of its own.
++            this.#page.on('frameattached', this.#onFrame);
++            this.#page.on('framenavigated', this.#onFrame);
++        }
++        else if (!active && this.#watching) {
++            this.#watching = false;
++            this.#page.off('frameattached', this.#onFrame);
++            this.#page.off('framenavigated', this.#onFrame);
++        }
++        for (const client of new Set(this.#page.frames().map(frame => frame.client ?? frame._client?.() ?? this.#page._client()))) await this.#serve(client, active);
++    }
++    #onFrame = (frame) => {
++        const client = frame.client ?? frame._client?.();
++        if (client !== undefined && !this.#sessions.has(client)) void this.#serve(client, true).catch(() => undefined);
++    };
++    async #serve(client, active) {
++        const listener = this.#sessions.get(client);
++        if (!active) {
++            if (listener === undefined) return;
++            this.#sessions.delete(client);
++            client.off('Fetch.requestPaused', listener);
++            await client.send('Fetch.disable').catch(() => undefined);
++            await client.send('Network.setBypassServiceWorker', { bypass: false }).catch(() => undefined);
++            return;
++        }
++        if (listener === undefined) {
++            const paused = (event) => {
++                const matched = {};
++                this.#answer(client, event, matched).catch(async (error) => {
++                    // The page must not wait for ever. A request that a rule was meant to stop or change must not go out as it was.
++                    if (matched.entry === undefined) {
++                        await client.send('Fetch.continueRequest', { requestId: event.requestId }).catch(() => undefined);
++                        return;
++                    }
++                    matched.entry.problem = error instanceof Error ? error.message : String(error);
++                    await client.send('Fetch.failRequest', { requestId: event.requestId, errorReason: 'Failed' }).catch(() => undefined);
++                });
++            };
++            this.#sessions.set(client, paused);
++            client.on('Fetch.requestPaused', paused);
++        }
++        const patterns = [{ urlPattern: '*', requestStage: 'Request' }];
++        if (this.rules.some(rule => rule.effect === 'change_response')) patterns.push({ urlPattern: '*', requestStage: 'Response' });
++        // A site's service worker would send the request itself, past every rule.
++        await client.send('Network.setBypassServiceWorker', { bypass: true }).catch(() => undefined);
++        await client.send('Fetch.enable', { patterns });
++    }
++    async #answer(client, event, matched) {
++        const { requestId, request } = event;
++        const answered = event.responseStatusCode !== undefined || event.responseErrorReason !== undefined;
++        const header = wanted => Object.entries(request.headers).find(([name]) => name.toLowerCase() === wanted)?.[1];
++        // Before some requests to another site Chrome asks whether they are allowed. That question is not the request.
++        const asksFor = request.method === 'OPTIONS' ? header('access-control-request-method') : undefined;
++        const method = asksFor ?? request.method;
++        const fits = rule => (rule.effect === 'change_response') === answered && (rule.times === undefined || rule.hits < rule.times)
++            && rule.matches(request.url) && (rule.method === undefined || rule.method.toUpperCase() === method)
++            && (asksFor !== undefined || rule.resourceTypes === undefined || rule.resourceTypes.includes(event.resourceType));
++        const rule = this.rules.find(fits);
++        const origin = header('origin');
++        const allowed = origin === undefined ? [] : [{ name: 'access-control-allow-origin', value: origin }, { name: 'access-control-allow-credentials', value: 'true' }];
++        if (asksFor !== undefined) {
++            if (rule?.effect === 'respond') {
++                await client.send('Fetch.fulfillRequest', {
++                    requestId, responseCode: 204, responsePhrase: 'No Content',
++                    responseHeaders: [...allowed, { name: 'access-control-allow-methods', value: asksFor },
++                        { name: 'access-control-allow-headers', value: header('access-control-request-headers') ?? '*' }],
++                });
++            }
++            else await client.send('Fetch.continueRequest', { requestId });
++            return;
++        }
++        if (rule === undefined) {
++            const main = this.#page.mainFrame?.();
++            // The page the tab is on is what somebody asked to see, also when its site is on the list.
++            const visited = (event.resourceType === 'Document' && event.frameId === main?._id) || isAd(main?.url() ?? '');
++            if (!answered && this.blocksAds && !visited && isAd(request.url)) {
++                this.ads += 1;
++                await client.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
++                return;
++            }
++            await client.send('Fetch.continueRequest', { requestId });
++            return;
++        }
++        rule.hits += 1;
++        const entry = { rule: rule.id, effect: rule.effect, method: request.method, url: request.url };
++        matched.entry = entry;
++        this.log.push(entry);
++        if (this.log.length > MOST_LOGGED) this.log.shift();
++        const status = code => ({ responseCode: code, responsePhrase: STATUS_CODES[code] ?? `Status ${code}` });
++        if (rule.effect === 'block') {
++            await client.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
++        }
++        else if (rule.effect === 'respond') {
++            const type = { name: 'content-type', value: /^\s*[[{]/.test(rule.body ?? '') ? 'application/json' : 'text/plain; charset=utf-8' };
++            await client.send('Fetch.fulfillRequest', {
++                requestId, ...status(rule.status ?? 200), responseHeaders: withHeaders([type, ...allowed], rule.headers), body: encode(rule.body ?? ''),
++            });
++        }
++        else if (rule.effect === 'change_request') {
++            const headers = Object.entries(request.headers).map(([name, value]) => ({ name, value }));
++            let body = rule.body;
++            if (body === undefined && rule.replace !== undefined && request.hasPostData) {
++                const text = request.postData ?? '';
++                if (text === '' || text.includes('\uFFFD')) throw new Error('its body is too long or not text, so nothing in it could be replaced; the request was not sent');
++                body = replaced(text, rule.replace);
++            }
++            await client.send('Fetch.continueRequest', {
++                requestId,
++                ...(rule.newUrl === undefined ? {} : { url: rule.newUrl }),
++                ...(rule.newMethod === undefined ? {} : { method: rule.newMethod }),
++                ...(rule.headers === undefined ? {} : { headers: withHeaders(headers, rule.headers) }),
++                ...(body === undefined ? {} : { postData: encode(body) }),
++            });
++        }
++        else {
++            const now = event.responseHeaders ?? [];
++            const code = rule.status ?? event.responseStatusCode ?? 200;
++            const untouched = () => client.send('Fetch.continueResponse', { requestId, ...status(code), responseHeaders: withHeaders(now, rule.headers) });
++            const streams = now.some(({ name, value }) => /^content-type$/i.test(name) && /event-stream/i.test(value));
++            if (event.responseErrorReason !== undefined) {
++                await client.send('Fetch.continueRequest', { requestId });
++                return;
++            }
++            // Reading a body holds it back until it is complete, so it is read only to replace something in it.
++            if (rule.body === undefined && (rule.replace === undefined || streams)) {
++                await untouched();
++                return;
++            }
++            let body = rule.body === undefined ? undefined : encode(rule.body);
++            if (body === undefined) {
++                const got = await client.send('Fetch.getResponseBody', { requestId }).catch(() => undefined);
++                const bytes = got === undefined ? undefined : Buffer.from(got.body, got.base64Encoded ? 'base64' : 'utf8');
++                const text = bytes !== undefined && isUtf8(bytes) ? bytes.toString('utf8') : undefined;
++                const changed = text === undefined ? undefined : replaced(text, rule.replace);
++                // A redirect has no body, a picture is not text, and most files do not hold the text at all.
++                if (changed === undefined || changed === text) {
++                    if (bytes === undefined) await untouched();
++                    else await client.send('Fetch.fulfillRequest', { requestId, ...status(code), responseHeaders: withHeaders(plain(now), rule.headers), body: bytes.toString('base64') });
++                    return;
++                }
++                body = encode(changed);
++            }
++            await client.send('Fetch.fulfillRequest', { requestId, ...status(code), responseHeaders: withHeaders(plain(now), rule.headers), body });
++        }
++    }
++}
++/** The body is sent as it is now, so what described how it was packed goes. */
++const plain = headers => headers.filter(({ name }) => !/^(content-encoding|content-length|transfer-encoding)$/i.test(name));
++function replaced(text, changes) {
++    for (const { find, with: by } of changes) {
++        const expression = expressionOf(find, true);
++        // Functions, so that a $ in the new text stays as it is.
++        text = expression === undefined ? text.replaceAll(find, () => by) : text.replace(expression, () => by);
++    }
++    return text;
++}
+diff --git a/build/src/utils/secretHeaders.js b/build/src/utils/secretHeaders.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..92091df8c8ae1c126b4decd404240513e69ca3ee
+--- /dev/null
++++ b/build/src/utils/secretHeaders.js
+@@ -0,0 +1,40 @@
++/** Hack Dev Code: the person's sign-ins stay in the browser: headers that carry them are shown by name and length only. */
++const SECRET = /^(cookie|set-cookie|authorization|proxy-authorization)$/i;
++export function hideSecretHeaders(headers) {
++    if (headers === undefined) return undefined;
++    return Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, SECRET.test(name) ? hidden(name, String(value)) : value]));
++}
++function hidden(name, value) {
++    if (/^cookie$/i.test(name)) return value.split(/;\s*/).map(part => `${part.split('=')[0]}=<hidden>`).join('; ');
++    if (/^set-cookie$/i.test(name)) return value.split('\n').map(line => line.replace(/^([^=;]+)=[^;]*/, '$1=<hidden>')).join('\n');
++    return `${/^\w+ /.exec(value)?.[0] ?? ''}<hidden, ${value.length} characters>`;
++}
++/** The same for anything DevTools answers: headers in either form, header text, and cookies. */
++export function hideSecrets(value) {
++    if (Array.isArray(value)) return value.map(hideSecrets);
++    if (typeof value !== 'object' || value === null) return value;
++    if (typeof value.name === 'string' && typeof value.value === 'string'
++        && (SECRET.test(value.name) || 'domain' in value || 'httpOnly' in value)) return { ...value, value: '<hidden>' };
++    return Object.fromEntries(Object.entries(value).map(([name, inner]) => {
++        if (typeof inner !== 'string') return [name, hideSecrets(inner)];
++        if (SECRET.test(name)) return [name, hidden(name, inner)];
++        if (/^(headersText|requestHeadersText|cookieLine|rawCookieLine)$/i.test(name)) return [name, '<hidden>'];
++        if (name === 'postData') return [name, hideSecretBody(inner)];
++        if (name === 'bytes') return [name, encodeAgain(inner)];
++        return [name, inner];
++    }));
++}
++const SECRET_FIELD = '[^"=&\\s]*(?:pass(?:word|wd|phrase|code)?|pwd|secret|otp|(?:access|refresh|id)_?token)[^"=&\\s]*';
++const JSON_FIELD = new RegExp(`("${SECRET_FIELD}"\\s*:\\s*)(?:"(?:[^"\\\\]|\\\\.)*"|[\\w.+-]+)`, 'gi');
++const FORM_FIELD = new RegExp(`((?:^|[&?])${SECRET_FIELD}=)[^&\\s]*`, 'gi');
++const PART_FIELD = new RegExp(`(name="${SECRET_FIELD}"[^\\r\\n]*(?:\\r?\\n[^\\r\\n]+)*\\r?\\n\\r?\\n)[^\\r\\n]*`, 'gi');
++/** Passwords and tokens in what a form or script sent are shown as hidden, by the name of their field. */
++export function hideSecretBody(text) {
++    return text.replace(JSON_FIELD, '$1"<hidden>"').replace(FORM_FIELD, '$1<hidden>').replace(PART_FIELD, '$1<hidden>');
++}
++/** Request bodies also come as base64 parts. */
++function encodeAgain(bytes) {
++    const plain = Buffer.from(bytes, 'base64').toString('utf8');
++    const shown = hideSecretBody(plain);
++    return shown === plain ? bytes : shown;
++}
 diff --git a/build/src/utils/signInForms.js b/build/src/utils/signInForms.js
 new file mode 100644
 index 0000000000000000000000000000000000000000..97b6fa949996794bcea28816ca4f405b0c0719d7

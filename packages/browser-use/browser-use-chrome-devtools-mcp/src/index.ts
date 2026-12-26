@@ -118,17 +118,35 @@ const channel = Schema.union(['stable', 'beta', 'dev', 'canary'] as const)
 /** The on-demand group holding the Chrome tools. */
 export const CHROME_GROUP = {
   name: 'chrome',
-  description: 'control Google Chrome, the person\'s own signed-in Chrome when it allows remote debugging: open, read and switch tabs, click, fill forms, sign in with saved accounts, run page scripts, take pictures of pages, read console and network. Use it, not desktop control, for anything on a website.',
-  hint: 'Open the page to work on with new_page: one opened with desktop_open may be in another browser that these tools do not see. '
+  description: 'control Google Chrome, the person\'s own signed-in Chrome when it allows remote debugging: open, read and switch tabs, click, fill forms, sign in with saved accounts, run page scripts, take pictures of pages, read the console, requests and responses, block ads. Use it, not desktop control, for anything on a website.',
+  hint: 'Everything here works in tabs behind the one the person looks at; show them a tab with select_page and bringToFront only when they need it. '
+    + 'Open the page to work on with new_page: one opened with desktop_open may be in another browser that these tools do not see. '
     + 'Use navigate_page only in a tab you opened; a tab the person opened may hold unsaved work, so work there only when the task is about it, after select_page. '
     + 'Read a page with take_snapshot and act by uid. To see it, call take_screenshot without filePath: it shows the page itself, also behind other windows, so never use desktop_screenshot for a page. '
     + 'Use click_at only for what has no uid, with coordinates from the last picture. '
     + 'On a sign-in form call use_saved_sign_in on its user name or password field first: it fills in an account saved in Chrome without showing the password. Then click the sign-in button. Ask the person only when it finds none, or for a one-time code, and never take passwords or cookies from files, scripts or other programs. '
     + 'Fill in a whole form with one fill_form call, using the uids of one take_snapshot: text as it is, a drop-down by the text of its option, '
     + 'a date on the Date element itself (not its month, day and year parts) as YYYY-MM-DD, a radio button or check box as true. '
-    + 'Pass includeSnapshot to see the outcome of an action in the same call. '
+    + 'Every action answers with what it changed on the page, with the uids of what is new, so go on from that answer; take another take_snapshot only when it is not enough. '
+    + 'When something lies over the page (a cookie banner, a pop-up), call tidy_page; it can also block ads. '
+    + 'What a page shows usually came in a response: search_requests finds it by text, and with wait_ms waits for one after a click; get_network_request reads it. '
+    + 'A check that a human is present belongs to the person; never try to pass or avoid it. '
     + 'upload_file takes the path of any file you can read. Pass filePath to a tool only when a file is wanted, in the working folder or the temp folder; a picture that came back as a path is opened with read_image. '
     + 'close_page cannot close the last tab: when that one is to be closed, close its window once with desktop_window, and try nothing else.',
+}
+
+/** The group of the tools for developers, which most work in the browser does without. */
+export const CHROME_DEVTOOLS_GROUP = {
+  name: 'chrome-devtools',
+  description: 'developer tools for the pages opened with the chrome group: block, answer or change requests and responses, send a request again, run any DevTools command (console, DOM, CSS, debugger, PDF, coverage), emulate devices, network and location, trace performance, audit a page.',
+  hint: 'These work on the same tabs and page numbers as the chrome tools. '
+    + 'intercept_requests rules last until removed, so remove them when the test is over, and reload the page to apply them to its first requests. '
+    + 'resend_request and changed requests act on the real site: repeat or change one that orders, pays, sends or deletes only when the person asked for that. '
+    + 'devtools_command takes any protocol command; use it only for what no other tool does.',
+  tools: [
+    'intercept_requests', 'resend_request', 'devtools_command', 'emulate', 'resize_page', 'performance_start_trace', 'performance_stop_trace',
+    'performance_analyze_insight', 'lighthouse_audit', 'take_heapsnapshot',
+  ],
 }
 
 /** How the server's tools name local files. */
@@ -273,7 +291,7 @@ function mount(ctx: Context, config: Config, relay?: string): void {
     command: process.execPath,
     args: [cli, ...chromeArgs(config, relay)],
     files: CHROME_FILES,
-    ...config.onDemand === false ? {} : { toolGroup: CHROME_GROUP },
+    ...config.onDemand === false ? {} : { toolGroup: { ...CHROME_GROUP, further: [CHROME_DEVTOOLS_GROUP] } },
     ...config.toolCallTimeoutMs === undefined ? {} : { toolCallTimeoutMs: config.toolCallTimeoutMs },
   })
 }
@@ -311,7 +329,7 @@ function mountSite(ctx: Context, config: ChromeSiteConfig): void {
       if (websocket === undefined) return [cli, ...chromeArgs(launchConfigFromSite(config))]
       return [cli, ...chromeArgs(attachConfigFromSite(config, websocket))]
     },
-    ...config.onDemand === false ? {} : { toolGroup: CHROME_GROUP },
+    ...config.onDemand === false ? {} : { toolGroup: { ...CHROME_GROUP, further: [CHROME_DEVTOOLS_GROUP] } },
     ...config.toolCallTimeoutMs === undefined ? {} : { toolCallTimeoutMs: config.toolCallTimeoutMs },
   })
 }

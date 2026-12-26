@@ -222,6 +222,20 @@ describe('syncTools', () => {
     expect(ctx.tools.get('add')).toBeUndefined()
   })
 
+  it('puts the tools a further group names into that group, and the rest into the server\'s own', async () => {
+    const client = createMockClient(['open', 'trace'].map(name => ({ name, inputSchema: { type: 'object' } })))
+    const register = vi.spyOn(ctx.tools, 'register')
+    const more = { name: 'browser-more', description: 'rarely needed', tools: ['trace'] }
+
+    await syncTools(client as never, ctx, {
+      ...defaultOpts, toolGroup: { name: 'browser', description: 'pages', further: [more] },
+    }, new Map())
+
+    expect(register.mock.calls.map(([definition, options]) => [definition.name, options?.group?.name])).toEqual([
+      ['mcp__srv__open', 'browser'], ['mcp__srv__trace', 'browser-more'],
+    ])
+  })
+
   it('lets two servers publish the same raw name side by side', async () => {
     const clientA = createMockClient([{ name: 'search', inputSchema: { type: 'object' } }])
     const clientB = createMockClient([{ name: 'search', inputSchema: { type: 'object' } }])

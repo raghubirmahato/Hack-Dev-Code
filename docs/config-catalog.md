@@ -4022,6 +4022,8 @@ export interface McpToolGroup {
   description: string
   /** How to use the tools well, told once when the group is loaded. */
   hint?: string
+  /** Tools of the server that join a further group instead, for those that few tasks need. */
+  further?: McpFurtherToolGroup[]
 }
 
 /** One server's credential identity and authorization budgets. */
@@ -4036,6 +4038,18 @@ export interface McpOAuthConfig {
   requestTimeoutMs: number
   /** Deadline through the browser callback and token exchange, in milliseconds (default 600000). */
   authorizationTimeoutMs: number
+}
+
+/** A second group of one server's tools. */
+export interface McpFurtherToolGroup {
+  /** Group name the model passes to load_tools. */
+  name: string
+  /** What the group's tools do, shown to the model in the list of groups. */
+  description: string
+  /** How to use the tools well, told once when the group is loaded. */
+  hint?: string
+  /** The server's own names of the tools in it. */
+  tools: string[]
 }
 ```
 <!-- END GENERATED config-catalog:@hackdevcode/dsh-mcp-client -->

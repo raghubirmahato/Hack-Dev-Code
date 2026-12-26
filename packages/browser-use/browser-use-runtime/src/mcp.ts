@@ -6,7 +6,7 @@ import Schema from '@hackdevcode/schemastery'
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { BrowserUseProviderName } from '@hackdevcode/dsh-browser-use/types'
 import * as McpClient from '@hackdevcode/dsh-mcp-client'
-import type { McpConnectionStatusHandle } from '@hackdevcode/dsh-mcp-client'
+import type { McpConnectionStatusHandle, McpToolGroup } from '@hackdevcode/dsh-mcp-client'
 import { createScope } from '@hackdevcode/dsh-scope'
 import type { Scope } from '@hackdevcode/dsh-scope'
 import { BrowserSessionError, SessionResources } from './index.ts'
@@ -122,7 +122,7 @@ export interface SessionMcpOptions {
   /** Per-call timeout override; omission retains the MCP client default. */
   toolCallTimeoutMs?: number
   /** On-demand tool group the browser tools belong to; omission keeps them always available. */
-  toolGroup?: { name: string; description: string; hint?: string }
+  toolGroup?: McpToolGroup
   /**
    * How the server names local files. The server is then started with access to the Session's folder, uploads of other
    * files the agent may read are copied for it, and files it writes follow the Session's sandbox mode.

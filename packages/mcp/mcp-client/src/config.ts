@@ -15,7 +15,14 @@ import type { Config, McpToolGroup, StdioConfig, StreamableHttpConfig } from './
 
 /** Optional group: absent, or name and description with an optional hint. */
 const McpToolGroupSchema: z<McpToolGroup | undefined> = z.union([
-  z.object({ name: z.string().required(), description: z.string().required(), hint: z.string() }),
+  z.object({
+    name: z.string().required(),
+    description: z.string().required(),
+    hint: z.string(),
+    further: z.array(z.object({
+      name: z.string().required(), description: z.string().required(), hint: z.string(), tools: z.array(z.string()).required(),
+    })),
+  }),
   z.const(undefined),
 ])
 

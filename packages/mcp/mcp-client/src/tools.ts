@@ -19,6 +19,7 @@ import { assertSupportedJsonSchema } from '@hackdevcode/dsh-tools'
 import type { JsonSchemaNode } from '@hackdevcode/dsh-tools'
 import type { JsonValue } from '@hackdevcode/dsh-util-values'
 import { describeError, McpLocalError, mcpRequestError, McpToolError, requestTimedOut } from './diagnostic.ts'
+import type { McpToolGroup } from './index.ts'
 import type { McpToolRegistrar } from './status.ts'
 import type { McpToolLoader } from './tool-loading.ts'
 
@@ -38,7 +39,7 @@ export interface ToolBridgeOptions {
   /** On-demand loading: the generation is published to this loader instead of the tool registry. */
   loader?: McpToolLoader
   /** On-demand group for this server's tools; omitted tools are always available. */
-  toolGroup?: { name: string; description: string; hint?: string }
+  toolGroup?: McpToolGroup
   /** Registers the generation's tools and records them for the instance's status handle. */
   registrar: McpToolRegistrar
   /** Supervised connection: lets a call the server refused for its session be sent once more after the reconnect. */
@@ -318,8 +319,9 @@ export async function syncTools(
   const disposers: ToolDisposers = new Map()
   try {
     if (opts.loader === undefined) {
-      for (const [publicName, { definition }] of definitions) {
-        disposers.set(publicName, opts.registrar.register(ctx, definition, opts.toolGroup))
+      for (const [publicName, { rawName, definition }] of definitions) {
+        const group = opts.toolGroup?.further?.find(({ tools }) => tools.includes(rawName)) ?? opts.toolGroup
+        disposers.set(publicName, opts.registrar.register(ctx, definition, group))
       }
     } else {
       const offered = new Map([...definitions.values()].map(({ rawName, definition }) => [rawName, definition]))

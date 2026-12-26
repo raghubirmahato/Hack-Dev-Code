@@ -41,7 +41,18 @@ With `preferRunningChrome: true` (the CUA bundle sets it), every Session shares 
 
 New tabs open in the person's own profile, with their sign-ins. Each belongs to the Session that opened it, and so does a popup of it. Tabs the person opened can be used by every Session; one of them is navigated elsewhere only after `select_page` chose it. An unattended Host never opens the person's Chrome.
 
-The server is patched (`patches/chrome-devtools-mcp@1.9.0.patch`): `use_saved_sign_in` fills in an account from Chrome's own list of saved passwords without showing the password; a dialog that an action opens is reported at once; screenshots show the visible part of a scrolled page, and `click_at` takes their coordinates; a click on a covered element fails and names what covers it; and a tab that does not answer is skipped.
+The server is patched (`patches/chrome-devtools-mcp@1.9.0.patch`): `use_saved_sign_in` fills in an account from Chrome's own list of saved passwords without showing the password; a dialog that an action opens is reported at once; screenshots show the visible part of a scrolled page, and `click_at` takes their coordinates; a click on a covered element fails and names what covers it; and a tab that does not answer is skipped. New tabs open and work behind the one the person looks at, and pictures of them need no window in front.
+
+The patch also adds tools for what happens behind a page:
+
+- `search_requests` finds requests by address, method, status and by text in the request or response, and can wait for one; `get_network_request` returns long bodies in parts.
+- `tidy_page` hides what lies over a page without agreeing to anything, and blocks known advertising hosts in that tab.
+- `intercept_requests` blocks, answers or changes requests and responses of one tab until the rule is removed; `resend_request` sends one again from the page.
+- `devtools_command` sends any DevTools Protocol command to the tab, except those that close the browser, reach other tabs, or read cookies.
+
+The last three, device emulation, performance traces and audits form the on-demand group `chrome-devtools`, so ordinary browser work does not carry them. Cookie and authorization values are shown as hidden wherever requests are read; the page itself still uses them.
+
+A page or box that checks for a human (Cloudflare, hCaptcha, reCAPTCHA and similar) is reported as such, and clicks on it are refused: only the person may complete it, and the work then goes on in the same tab.
 
 With `askForRemoteDebugging: true` (also set by the bundle), starting Hack Dev Code opens that chrome://inspect page when Chrome is already running and does not allow remote debugging yet, at most once a week (remembered in `~/.hackdevcode/browser/chrome-remote-debugging-asked.json`) and once per process however often settings reload. It never starts Chrome just to ask: that showed Chrome's sign-in screen and a blank tab on every start. An unattended Host (the daemon, started with `--unattended-preset`) never asks.
 
