@@ -29,6 +29,10 @@ export function desktopRuntimeFileExclusion(
     return 'replaced by the Linux Electron sharp distribution'
   }
   const entry = packageParts.slice(nameParts).join('/')
+  // The Linux packages come without the video studio; the row that would mount it is off there too.
+  if (name === '@hackdevcode/dsh-skill-cinematic' && target.platform === 'linux' && /^(?:assets|tools)(?:\/|$)/u.test(entry)) {
+    return 'video studio, not part of the Linux packages'
+  }
   if (name.startsWith('@deepseek-ai/libreoffice-kit-')) {
     if (name !== `@deepseek-ai/libreoffice-kit-${officeEngine}`) return 'LibreOffice other platform'
   }

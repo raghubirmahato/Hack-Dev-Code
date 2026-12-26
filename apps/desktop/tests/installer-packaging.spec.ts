@@ -37,10 +37,9 @@ describe('video library beside the archive', () => {
       const environment = { DSH_DESKTOP_APP_ID: 'dev.hackdevcode.app', DSH_DESKTOP_UNSIGNED: '1' }
       expect(createElectronBuilderConfig({ ...environment, HACKDEV_VIDEO_LIBRARY: library }, 'win32', 'x64').extraResources)
         .toContainEqual(resource)
-      // Linux packages carry neither the library nor the kit of the video studio.
+      // The Linux packages come without the video studio.
       const linux = createElectronBuilderConfig({ ...environment, HACKDEV_VIDEO_LIBRARY: library }, 'linux', 'x64')
       expect(linux.extraResources).not.toContainEqual(expect.objectContaining({ to: 'video-library' }))
-      expect(JSON.stringify(linux.files)).toContain('dsh-skill-cinematic/{assets,tools}')
       expect(createElectronBuilderConfig({ ...environment, HACKDEV_VIDEO_LIBRARY: 'none' }, 'win32', 'x64').extraResources)
         .not.toContainEqual(expect.objectContaining({ to: 'video-library' }))
     } finally {

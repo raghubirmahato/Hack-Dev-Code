@@ -171,3 +171,13 @@ it.each([
     expect(omitted === undefined).toBe(candidate === engine)
   }
 })
+
+it('leaves the kit of the video studio out of the Linux packages only', () => {
+  const linux = { platform: 'linux', arch: 'x64' } as const
+  for (const path of ['@hackdevcode/dsh-skill-cinematic/assets', '@hackdevcode/dsh-skill-cinematic/assets/video-studio/kit.py', '@hackdevcode/dsh-skill-cinematic/tools/bundle.py']) {
+    expect(desktopRuntimeFileExclusion(path, linux, 'linux-x64-glibc')).toBeDefined()
+    expect(desktopRuntimeFileExclusion(path, windows, 'win32-x64')).toBeUndefined()
+  }
+  expect(desktopRuntimeFileExclusion('@hackdevcode/dsh-skill-cinematic/lib/index.js', linux, 'linux-x64-glibc')).toBeUndefined()
+  expect(desktopRuntimeFileExclusion('@hackdevcode/dsh-skill-office/assets/a.py', linux, 'linux-x64-glibc')).toBeUndefined()
+})
