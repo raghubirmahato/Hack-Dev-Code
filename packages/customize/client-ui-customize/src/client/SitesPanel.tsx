@@ -8,6 +8,7 @@ import type { ChangeEvent, KeyboardEvent } from 'react'
 import { Button, Input, Modal, Switch, Tag } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { CustomizeSectionInjected, CustomizeSectionProps } from './CustomizeSection.tsx'
 import type { SiteRow } from './forms.ts'
+import { LetterTile } from './LetterTile.tsx'
 import type { CustomizeLocaleKey } from './locales.ts'
 import css from './CustomizeSection.module.css'
 
@@ -62,7 +63,7 @@ function SiteCard({
   return (
     <li className={css.card}>
       <div className={css.head}>
-        <span className={css.avatar} aria-hidden="true">{Array.from(site.title)[0]?.toUpperCase() ?? '?'}</span>
+        <LetterTile name={site.title} />
         <span className={css.name}>{site.title}</span>
         <SignInTag t={t} site={site} />
         {site.playbook && <Tag tone="neutral">{t('sitePlaybook')}</Tag>}

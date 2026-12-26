@@ -10,6 +10,7 @@ import { TextSearchIndex } from '@hackdevcode/dsh-util-text-search'
 import { normalizeAppKey } from './apps-store.ts'
 import type { AppPendingEntry, AppPendingKind, AppRow, AppsStoreState } from './apps-store.ts'
 import type { CustomizeSectionInjected, CustomizeSectionProps } from './CustomizeSection.tsx'
+import { LetterTile } from './LetterTile.tsx'
 import type { CustomizeLocaleKey } from './locales.ts'
 import css from './CustomizeSection.module.css'
 
@@ -290,6 +291,7 @@ function ConnectedAppCard({
   return (
     <li className={css.card}>
       <div className={css.head}>
+        <LetterTile name={app.title} />
         <span className={css.name}>{app.title}</span>
         {app.version !== '' && <Tag tone="neutral">{app.version}</Tag>}
         <Tag tone={status.tone}>{status.label}</Tag>
@@ -441,6 +443,7 @@ function InstalledAppCard({
   return (
     <li className={css.card}>
       <div className={css.head}>
+        <LetterTile name={app.name} />
         <span className={css.name}>{app.name}</span>
         {app.version !== '' && <Tag tone="neutral">{app.version}</Tag>}
         <Tag tone="neutral">{kindLabel(t, app.kind)}</Tag>

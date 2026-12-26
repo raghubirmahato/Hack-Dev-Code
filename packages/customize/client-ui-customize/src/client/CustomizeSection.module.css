@@ -253,7 +253,7 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-/* Websites the person signed in to. */
+/* The first letter of a website or app, to find it in a long list. */
 .avatar {
   display: inline-flex;
   flex: none;
@@ -265,7 +265,9 @@
   corner-shape: round;
   font-size: 12px;
   font-weight: 600;
-  color: var(--dsw-alias-label-on-color);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-skeleton);
+  color: var(--dsw-alias-label-primary);
 }
 
 .siteActions {
