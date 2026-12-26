@@ -1,8 +1,8 @@
 /** Settings Learning page presenting live experience metrics, open pitfalls, and versioned self-healing playbooks. */
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { Button, StateDot } from '@hackdevcode/dsh-client-ui-primitives/client'
+import { useCallback, useEffect, useState, type ChangeEvent, type ReactNode } from 'react'
+import { Button, Input, StateDot } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots/client'
-import type { LearningSectionInjected } from './controller.ts'
+import type { LearningSectionInjected, LearningSettingsState } from './controller.ts'
 import type { LearningListErrorView, LearningVoicePreferenceView } from '../types.ts'
 import type { LearningSettingsLocaleKey } from './locales.ts'
 import css from './LearningSection.module.css'
@@ -61,6 +61,39 @@ function ValueButton<T>({ value, onPress, variant, disabled, children }: {
   return <Button variant={variant} size="sm" disabled={disabled} onClick={handleClick}>{children}</Button>
 }
 
+/** Saving everything learned to a file, and bringing such a file in. */
+function TransferCard({ t, busy, transfer, saveAll, bringIn }: Pick<LearningSectionProps, 't' | 'saveAll' | 'bringIn'> & {
+  readonly busy: boolean
+  readonly transfer: LearningSettingsState['transfer']
+}) {
+  const [path, setPath] = useState('')
+  const handlePath = useCallback((event: ChangeEvent<HTMLInputElement>) => { setPath(event.target.value) }, [])
+  const handleBringIn = useCallback(() => { bringIn(path.trim()) }, [bringIn, path])
+  return (
+    <section className={css.card} aria-label={t('transfer.title')}>
+      <header className={css.cardHeader}>
+        <h3 className={css.cardTitle}>{t('transfer.title')}</h3>
+      </header>
+      <p className={css.itemSub}>{t('transfer.intro')}</p>
+      <div className={css.actions}>
+        <Button variant="primary" size="sm" disabled={busy} onClick={saveAll}>{t('transfer.save')}</Button>
+      </div>
+      <div className={css.actions}>
+        <Input aria-label={t('transfer.path')} placeholder={t('transfer.path')} value={path} onChange={handlePath} />
+        <Button variant="outline" size="sm" disabled={busy || path.trim() === ''} onClick={handleBringIn}>{t('transfer.bringIn')}</Button>
+      </div>
+      {busy && <p role="status" className={css.itemSub}>{t('transfer.busy')}</p>}
+      {!busy && transfer !== null && (
+        <p role="status" className={css.itemSub}>
+          {'saved' in transfer
+            ? t('transfer.saved', { ...transfer.saved })
+            : t('transfer.added', { ...transfer.added })}
+        </p>
+      )}
+    </section>
+  )
+}
+
 export function LearningSection({
   useLearning,
   ensure,
@@ -72,6 +105,9 @@ export function LearningSection({
   inspectPlaybook,
   approvePlaybookProposal,
   rollbackPlaybook,
+  forgetFact,
+  saveAll,
+  bringIn,
   t,
 }: LearningSectionProps) {
   const {
@@ -88,6 +124,8 @@ export function LearningSection({
     memoryAvailable,
     busyKeys,
     error,
+    facts,
+    transfer,
   } = useLearning(state => state)
   const [confirmingDelete, setConfirmingDelete] = useState<string | null>(null)
   const deletePreference = useCallback((preference: LearningVoicePreferenceView) => {
@@ -151,6 +189,35 @@ export function LearningSection({
           <p className={css.error}>{t('error.action', { message: error })}</p>
           <Button variant="outline" size="sm" onClick={refresh}>{t('reload')}</Button>
         </div>
+      )}
+
+      <section className={css.card} aria-label={t('facts.title')}>
+        <header className={css.cardHeader}>
+          <h3 className={css.cardTitle}>{t('facts.title')}</h3>
+          <span className={css.count}>{facts.length}</span>
+        </header>
+        {!memoryAvailable && <p className={css.empty}>{t('playbooks.unavailable')}</p>}
+        {memoryAvailable && facts.length === 0 && <p className={css.empty}>{t('facts.empty')}</p>}
+        {facts.length > 0 && (
+          <ul className={css.list}>
+            {facts.map(fact => (
+              <li key={fact.id} className={css.item}>
+                <div className={css.itemHeader}>
+                  <p className={css.itemSub}>{fact.text}</p>
+                  <div className={css.actions}>
+                    <ValueButton variant="outline" disabled={busyKeys.includes(`fact:${fact.id}`)} value={fact.id} onPress={forgetFact}>
+                      {t('facts.forget')}
+                    </ValueButton>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {memoryAvailable && (
+        <TransferCard t={t} busy={busyKeys.includes('transfer')} transfer={transfer} saveAll={saveAll} bringIn={bringIn} />
       )}
 
       <section className={css.card} aria-label={t('metrics.title')}>

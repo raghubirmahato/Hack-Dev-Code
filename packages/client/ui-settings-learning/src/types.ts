@@ -242,6 +242,8 @@ export interface LearningOverview {
   readonly voicePreferences?: readonly LearningVoicePreferenceView[]
   /** Per-section failures contained by `list`; other sections still return their data. */
   readonly errors?: readonly LearningListErrorView[]
+  /** What is remembered about the person, the most important first; absent from an older Host. */
+  readonly facts?: readonly LearningFactView[]
 }
 
 /** Request to resolve or dismiss one open known pitfall proposal. */
@@ -322,4 +324,45 @@ export interface LearningRollbackPlaybookValue {
   readonly restoredFromVersion?: number
   /** Actionable reason when the restore candidate was discarded. */
   readonly reason?: string
+}
+
+/** One thing remembered about the person. */
+export interface LearningFactView {
+  readonly id: string
+  readonly text: string
+}
+
+/** Request to forget one remembered fact for good. */
+export interface LearningForgetFactRequest {
+  readonly id: string
+}
+
+/** Confirmation after forgetting a fact. */
+export interface LearningForgetFactValue {
+  readonly id: string
+  /** False when it was gone already. */
+  readonly removed: boolean
+}
+
+/** Where everything learned was saved, and how much it is. */
+export interface LearningSaveValue {
+  /** The file on the Host's machine. */
+  readonly path: string
+  readonly facts: number
+  readonly lessons: number
+  /** Studied books, pages and videos. */
+  readonly sources: number
+}
+
+/** Request to bring in a file another computer saved. */
+export interface LearningBringInRequest {
+  /** Full path of the file on the Host's machine. */
+  readonly path: string
+}
+
+/** How much of a file was new here. */
+export interface LearningBringInValue {
+  readonly facts: number
+  readonly lessons: number
+  readonly sources: number
 }

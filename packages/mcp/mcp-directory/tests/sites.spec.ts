@@ -18,6 +18,10 @@ describe('website sessions', () => {
     expect(siteUrl('192.168.1.1')?.href).toBe('http://192.168.1.1/')
     expect(siteUrl('localhost:3000/admin')?.href).toBe('http://localhost:3000/admin')
     expect(siteUrl('intranet')).toBeUndefined()
+    // A public name that only looks like an address of the house keeps its encryption.
+    expect(siteUrl('10.com.au')?.href).toBe('https://10.com.au/')
+    expect(siteUrl('[2606:4700::1111]')?.protocol).toBe('https:')
+    expect(siteUrl('[::1]:8080')?.protocol).toBe('http:')
     expect(siteUrl('ftp://files.example.com')).toBeUndefined()
     expect(siteUrl('javascript:alert(1)')).toBeUndefined()
     expect(siteUrl('not a link')).toBeUndefined()

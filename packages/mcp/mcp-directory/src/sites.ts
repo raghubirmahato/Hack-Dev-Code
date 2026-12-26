@@ -141,8 +141,9 @@ export function siteUrl(text: string): URL | undefined {
 
 /** Whether a host is this machine, a private address or a one-word name in the local network. */
 function isLocalHost(host: string): boolean {
+  if (host.startsWith('[')) return /^\[(?:::1\]|f[cd][0-9a-f]{2}:|fe[89ab][0-9a-f]:)/iu.test(host)
+  if (/^\d+(?:\.\d+){3}$/u.test(host)) return /^(?:127|10)\.|^192\.168\.|^172\.(?:1[6-9]|2\d|3[01])\.|^169\.254\./u.test(host)
   return !host.includes('.') || /\.(?:local|lan|home|internal|test|localhost)$/u.test(host)
-    || /^(?:127|10)\.|^192\.168\.|^172\.(?:1[6-9]|2\d|3[01])\.|^169\.254\./u.test(host)
 }
 
 /**
@@ -271,7 +272,7 @@ export function siteClientConfig(
   outputDir: string,
   server: { command: string; args: string[] } = playwrightMcpCommand(),
 ): McpClient.Config {
-  const host = new URL(entry.url).hostname
+  const { host } = new URL(entry.url)
   // PLAYWRIGHT_MCP_* in the Host's environment would otherwise replace these options or import another profile;
   // an empty value counts as unset.
   const env = Object.fromEntries(Object.keys(process.env).filter(key => key.toUpperCase().startsWith('PLAYWRIGHT_MCP_')).map(key => [key, '']))
@@ -300,7 +301,7 @@ export function siteClientConfig(
  * @returns the skill body.
  */
 export function siteSkillBody(id: string, entry: SiteEntry, playbook: string, outputDir?: string): string {
-  const host = new URL(entry.url).hostname
+  const { host } = new URL(entry.url)
   return [
     `# Signed-in session for ${entry.title ?? host}`,
     '',

@@ -16,6 +16,9 @@
       "path": "../../typert/protocol"
     },
     {
+      "path": "../../memory/brain"
+    },
+    {
       "path": "../../memory/feedback-miner"
     },
     {

@@ -249,7 +249,7 @@ const RESTORED_TABS = 3
 /** The message when Chrome already holds the selected profile without an attachable DevTools port. */
 function chromeLockedMessage(name: string): string {
   return `Chrome is open on profile "${name}" without remote debugging enabled. `
-    + 'Close every Chrome window on that profile and try again, or choose the dedicated isolated profile.'
+    + 'Close every Chrome window on that profile and try again, or give the website a profile of its own.'
 }
 
 type SessionTarget =
@@ -652,6 +652,8 @@ export class SiteBrowsers {
         await this.#createTarget(current, url)
         return
       }
+      // Closing Chrome would not help, so that is not what the person is told to do.
+      if (this.#options.ownProfileDriveable?.() !== true) throw new SiteError(ownProfileMessage(target.profileName), 'SITE_PROFILE_NOT_DRIVEABLE')
       if (await this.#locked(target.userDataDir)) {
         const attached = await this.#runningAt(target)
         if (attached !== undefined) {

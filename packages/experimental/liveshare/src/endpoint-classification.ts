@@ -325,6 +325,9 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'learning/inspectPlaybook': 'owner-only',
   'learning/approvePlaybookProposal': 'owner-only',
   'learning/rollbackPlaybook': 'owner-only',
+  'learning/forgetFact': 'owner-only',
+  'learning/saveAll': 'owner-only', // writes everything learned about the owner to a file
+  'learning/bringIn': 'owner-only',
 } as const satisfies Readonly<Record<string, ViewerEndpointClass>>
 
 /**

@@ -95,6 +95,8 @@ export interface WindowInfo {
   elevated?: boolean
   /** The app these tools started that opened the window, by the name it was started with. */
   app?: string
+  /** The window's own name for its app, such as `org.gnome.Calculator`, where the desktop tells it beside the program. */
+  appId?: string
 }
 
 /** Window operations that `desktop_window` performs. */
@@ -204,6 +206,8 @@ export interface DisplayBackend {
    * (a Wayland compositor that keeps its window stacking private).
    */
   windowAt?(x: number, y: number): Promise<number | undefined>
+  /** True where the desktop keeps some windows to itself, so that not every window on the screen is listed. */
+  hidesWindows?(): Promise<boolean>
   /** Which desktop features work in this session and what is missing for the rest. */
   setup?(): Promise<SetupReport>
   /**
@@ -2680,6 +2684,7 @@ export function linuxBackend(
         await nameProcesses(found)
         return found.map(window => ({
           handle: window.id, pid: window.pid, process: programNames.get(window.pid) ?? window.wm_class, title: window.title,
+          ...window.wm_class === '' ? {} : { appId: window.wm_class },
           x: window.x, y: window.y, width: window.width, height: window.height, minimized: window.minimized, foreground: window.focus,
         }))
       }
@@ -3017,6 +3022,7 @@ export function linuxBackend(
       else await send()
     },
     windows,
+    hidesWindows: async () => wayland && await whichCompositor() === 'xwayland',
     async windowAt(x, y) {
       const shell = await gnomeShell()
       if (shell !== undefined) return Number(await shell.call('windowAt', { x: Math.round(x), y: Math.round(y) }))

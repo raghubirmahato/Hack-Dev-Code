@@ -29,6 +29,8 @@ export interface InstalledApp {
   location?: string | undefined
   /** Short description from the desktop entry. */
   description?: string | undefined
+  /** The window class its menu entry names (Linux). */
+  windowClass?: string | undefined
   /** Other words people look for it by: what kind of app it is, its keywords, and its names in their language (Linux). */
   searchTerms?: string[] | undefined
   /** Desktop categories (Linux). */
@@ -888,6 +890,7 @@ export function desktopApp(
       launch,
       description: entry['Comment'] || entry['GenericName'] || undefined,
       ...searchTerms.length === 0 ? {} : { searchTerms },
+      ...entry['StartupWMClass'] ? { windowClass: entry['StartupWMClass'] } : {},
       categories: list(entry['Categories']), mimeTypes: list(entry['MimeType']),
       packageId: flatpak, source: file,
     }
@@ -932,6 +935,7 @@ export function desktopApp(
     launch: [...envLaunchPrefix, launcher, ...rest],
     description: entry['Comment'] || entry['GenericName'] || undefined,
     ...searchTerms.length === 0 ? {} : { searchTerms },
+    ...entry['StartupWMClass'] ? { windowClass: entry['StartupWMClass'] } : {},
     categories: list(entry['Categories']), mimeTypes: list(entry['MimeType']),
     packageId: id, source: file,
     ...terminal ? { terminal: true } : {},

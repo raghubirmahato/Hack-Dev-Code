@@ -7692,6 +7692,9 @@ importers:
       '@hackdevcode/dsh-api-remotes':
         specifier: workspace:*
         version: link:../../api/remotes
+      '@hackdevcode/dsh-brain':
+        specifier: workspace:*
+        version: link:../../memory/brain
       '@hackdevcode/dsh-client-locale':
         specifier: workspace:*
         version: link:../locale

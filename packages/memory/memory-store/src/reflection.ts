@@ -186,7 +186,8 @@ export class Reflector {
     try {
       for (const { id, look, tries } of await this.looks.claim(LEFT_BEHIND_AT_ONCE)) {
         const own = { provider: look.provider, model: look.model }
-        const route = tries > 0 ? this.lastRoute ?? own : own
+        // Another model of the same provider may do better; what was said to one provider is never sent to another.
+        const route = tries > 0 && this.lastRoute?.provider === look.provider ? this.lastRoute : own
         const session: Looked = {
           id: brandString<SessionId>(look.sessionId), header: { cwd: look.folder },
           requestHeader: () => ({ config: route }),
@@ -227,6 +228,8 @@ export class Reflector {
     if (this.stop.signal.aborted) return
     // What a helper is asked comes from another agent, so it says nothing about the person.
     const helper = session.header.origin === 'subagent'
+    // A helper's short job teaches nothing that its brief did not say already.
+    const minCalls = helper ? Math.max(HELPER_MIN_CALLS, this.options.minCalls) : this.options.minCalls
     if (helper && !this.options.lessons) return
     if (event.type !== 'turn/end' && !RECORDED.has(event.type)) return
     let state = this.pending.get(session)
@@ -247,7 +250,7 @@ export class Reflector {
       state.events.push(event)
       // The request comes first in a turn, and without it the turn teaches nothing.
       if (state.events.length > MAX_EVENTS) state.events.splice(Math.max(0, state.events.findIndex(one => !asksSomething(one))), 1)
-      if (event.type === 'tool/result' && this.options.lessons && NOTE_AT.has(++state.done)) this.noteDown(session, state)
+      if (event.type === 'tool/result' && this.options.lessons && NOTE_AT.has(++state.done)) this.noteDown(session, state, minCalls)
       if (!helper && event.type === 'user/message' && event.data.source.kind === 'user') {
         state.spoken = `${state.spoken}\n${extractTextContent(event.data.content, { separator: ' ' })}`.trim()
       }
@@ -255,7 +258,6 @@ export class Reflector {
     }
     this.notes.delete(session)
     if (this.options.lessons && event.data.reason.kind === 'completed') this.measure(session, state.events)
-    const minCalls = helper ? Math.max(HELPER_MIN_CALLS, this.options.minCalls) : this.options.minCalls
     const task = this.options.lessons ? taskRecord(state.events, minCalls) : undefined
     if (task !== undefined) state.tasks.push(event.data.reason.kind === 'completed' ? task : { ...task, unfinished: true })
     state.done = 0
@@ -293,8 +295,8 @@ export class Reflector {
   }
 
   /** Keep what a long task found out so far, while it goes on. */
-  private noteDown(session: Session, state: Pending): void {
-    const task = taskRecord(state.events, this.options.minCalls)
+  private noteDown(session: Session, state: Pending, minCalls: number): void {
+    const task = taskRecord(state.events, minCalls)
     if (task === undefined) return
     const note = {}
     this.notes.set(session, note)

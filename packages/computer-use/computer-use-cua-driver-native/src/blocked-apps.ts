@@ -15,22 +15,31 @@ export interface BlockedApp {
   readonly executable?: string | undefined
   /** Store, Flatpak or desktop entry id, when it has one. */
   readonly packageId?: string | undefined
+  /** Names its windows are reported with, when App control worked them out. */
+  readonly programs?: readonly string[] | undefined
 }
 
 /** The Windows process that draws the frame of Store apps; the title says which app it is. */
 const STORE_FRAME = 'applicationframehost'
+/** Programs that run many apps, whose windows are told apart by their titles. */
+const HOSTS = new RegExp(
+  String.raw`^(?:${STORE_FRAME}|cmd|conhost|windowsterminal|powershell|pwsh|wscript|mshta|javaw?|python[\d.]*w?|perl|ruby|node|electron\d*|mono|wine(?:64)?(?:-preloader)?|`
+  + String.raw`gjs(?:-console)?|soffice(?:\.bin)?|libreoffice|sh|bash)?$`, 'u',
+)
 /** Linux cuts process names after this many characters. */
 const SHORT_NAME = 15
 
-const plain = (text: string): string => text.toLowerCase().replace(/\.(?:exe|desktop|appimage)$/u, '').trim()
+const plain = (text: string): string => text.toLowerCase().replace(/\.(?:exe|desktop|appimage|lnk)$/u, '').trim()
 const stemOf = (path: string): string => plain(path.split(/[\\/]/u).pop() ?? '')
 const packageOf = (app: BlockedApp): string => plain(app.packageId?.split('!')[0] ?? '')
 
-/** The names an app's windows and commands go by. */
+/** The names an app's windows and commands go by; not that of a program which runs other apps too. */
 function namesOf(app: BlockedApp): Set<string> {
   const id = packageOf(app)
-  const names = [plain(app.name), stemOf(app.executable ?? ''), id, id.split('.').pop() ?? '', id.split('_')[0] ?? '']
-  return new Set(names.filter(name => name.length > 1))
+  const names = [
+    plain(app.name), ...app.programs?.map(plain) ?? [stemOf(app.executable ?? '')], id, id.split('.').pop() ?? '', id.split('_')[0] ?? '',
+  ]
+  return new Set(names.filter(name => name.length > 1 && !HOSTS.test(name)))
 }
 
 /**
@@ -40,42 +49,48 @@ function namesOf(app: BlockedApp): Set<string> {
  * @returns the app, or undefined when the window may be used.
  */
 export function blockedWindow(
-  blocked: readonly BlockedApp[], window: Pick<WindowInfo, 'process' | 'title' | 'app'>,
+  blocked: readonly BlockedApp[], window: Pick<WindowInfo, 'process' | 'title' | 'app' | 'appId'>,
 ): BlockedApp | undefined {
   const process = plain(window.process)
   const title = window.title.toLowerCase()
   return blocked.find((app) => {
     const names = namesOf(app)
-    if (names.has(process) || names.has(stemOf(window.process))) return true
+    if ([process, stemOf(window.process), plain(window.appId ?? ''), plain(window.app ?? '')].some(name => names.has(name))) return true
     if (process.length === SHORT_NAME && [...names].some(name => name.startsWith(process))) return true
-    if (window.app !== undefined && names.has(plain(window.app))) return true
-    // A window whose program is not known, or only its frame, is told by the name its title ends with.
-    if (process !== STORE_FRAME && process !== '') return false
+    // A window whose program is not known, or runs other apps too, is told by the name its title has at either end.
+    if (!HOSTS.test(process)) return false
     const name = app.name.toLowerCase()
-    return title === name || title.endsWith(` - ${name}`) || title.endsWith(` \u2014 ${name}`)
+    return title === name || / [-\u2013\u2014|] /u.test(title)
+      && [title.split(/ [-\u2013\u2014|] /u).at(-1), title.split(/ [-\u2013\u2014|] /u)[0]].includes(name)
   })
 }
 
 /**
- * The blocked app a launch asks for.
+ * The blocked app a launch asks for. A launcher also takes a part of a name, so a part of a blocked name counts too;
+ * the exact name or program of another app does not.
  * @param blocked - the apps agents must not use.
- * @param asked - the name or command.
+ * @param asked - the name, command, path or address.
  * @returns the app, or undefined.
  */
 export function blockedLaunch(blocked: readonly BlockedApp[], asked: string): BlockedApp | undefined {
-  const wanted = plain(asked)
-  const program = stemOf(asked.replace(/^"([^"]+)".*$/u, '$1'))
-  const first = stemOf(asked.trim().split(/\s+/u)[0] ?? '')
+  const text = asked.trim()
+  if (/^https?:/iu.test(text)) return undefined
+  const wanted = plain(text), file = text.replace(/^"([^"]+)".*$/u, '$1')
+  const given = new Set([wanted, stemOf(file), stemOf(text.split(/\s+/u)[0] ?? ''), plain(text.replace(/^shell:appsfolder\\/iu, '').split('!')[0] ?? '')])
+  const whole = /[\\/]|\.exe\b/iu.test(text)
   return blocked.find((app) => {
     const names = namesOf(app)
-    return names.has(wanted) || names.has(program) || names.has(first)
+    if ([...given].some(name => names.has(name))) return true
+    // The same program with its path, also when its name is that of a program which runs other apps too.
+    if (app.executable !== undefined && file.toLowerCase() === app.executable.toLowerCase() && app.programs?.length !== 0) return true
+    return !whole && wanted.length > 1 && plain(app.name).includes(wanted)
   })
 }
 
-function refuse(app: BlockedApp): never {
+function refuse(app: BlockedApp, hint = ''): never {
   throw new CuaDriverError(
     `The person does not let agents use ${app.name} (Settings, Customize, App control). Nothing was done. Do not look for another way `
-    + 'into it; if the task needs it, tell the person.',
+    + `into it; if the task needs it, tell the person.${hint}`,
     'CUA_DRIVER_REJECTED',
   )
 }
@@ -108,20 +123,47 @@ export function guardedBackend(backend: DisplayBackend, blockedApps: () => reado
   const checkHandle = async (handle: number): Promise<void> => {
     checkWindow((await backend.windows()).find(window => window.handle === handle))
   }
-  const checkFront = async (): Promise<void> => { checkWindow((await backend.windows()).find(window => window.foreground)) }
+  /** What is in front is not listed: a menu or an untitled window, which may be one of a blocked app that is open. */
+  const checkUnlisted = (windows: readonly WindowInfo[]): void => {
+    for (const window of windows) if (!window.minimized) checkWindow(window)
+  }
+  const checkSeen = async (): Promise<void> => {
+    if (await backend.hidesWindows?.() !== true) return
+    throw new CuaDriverError(
+      'The person keeps some apps from agents, and this desktop does not tell which windows are on the screen, so nothing is pictured, '
+      + 'clicked or typed there. Tell the person: desktop_setup says how the windows can be listed.',
+      'CUA_DRIVER_REJECTED',
+    )
+  }
+  const checkFront = async (): Promise<void> => {
+    await checkSeen()
+    const windows = await backend.windows()
+    const front = windows.find(window => window.foreground)
+    if (front === undefined) checkUnlisted(windows)
+    else checkWindow(front)
+  }
   const checkPoint = async (x: number, y: number): Promise<void> => {
+    await checkSeen()
     const windows = await backend.windows()
     const handle = await backend.windowAt?.(Math.round(x), Math.round(y))
-    if (handle !== undefined) {
-      checkWindow(windows.find(window => window.handle === handle))
+    const listed = windows.find(window => window.handle === handle)
+    if (listed !== undefined) {
+      checkWindow(listed)
+      return
+    }
+    const front = windows.find(window => window.foreground)
+    // A menu lies over the window it belongs to, or beside it, and is not listed itself.
+    if (handle !== undefined && handle !== 0) {
+      if (front === undefined) checkUnlisted(windows)
+      else checkWindow(front)
       return
     }
     // Which window is on top is not known: the one in front if it is there, else any of the blocked ones.
     const there = windows.filter(window => !window.minimized && contains(window, { x, y, width: 1, height: 1 }))
-    const front = there.find(window => window.foreground)
-    for (const window of front === undefined ? there : [front]) checkWindow(window)
+    for (const window of front !== undefined && there.includes(front) ? [front] : there) checkWindow(window)
   }
   const checkArea = async (area: CaptureArea | undefined): Promise<void> => {
+    await checkSeen()
     const windows = await backend.windows()
     const front = windows.find(window => window.foreground && !window.minimized)
     for (const window of windows) {
@@ -130,13 +172,20 @@ export function guardedBackend(backend: DisplayBackend, blockedApps: () => reado
       if (seen !== undefined && (window === front || front === undefined || !contains(front, seen))) checkWindow(window)
     }
   }
+  const checkLaunch = (asked: string): void => {
+    const app = blockedLaunch(blockedApps(), asked)
+    if (app === undefined) return
+    const part = plain(asked) !== plain(app.name) && plain(app.name).includes(plain(asked))
+    refuse(app, part ? ` If another app was meant, give its program file, such as ${plain(asked)}.exe, or its full name.` : '')
+  }
   const checks: {
     readonly [Method in keyof DisplayBackend]?: (...args: Parameters<NonNullable<DisplayBackend[Method]>>) => Promise<void> | void
   } = {
     capture: (_path, area) => checkArea(area),
     ocr: area => checkArea(area),
-    captureWindow: (_path, window) => { checkWindow(window) },
-    ocrWindow: (window) => { checkWindow(window) },
+    // By handle: the window given has the title agents see, which no longer tells whose it is.
+    captureWindow: (_path, window) => checkHandle(window.handle),
+    ocrWindow: window => checkHandle(window.handle),
     pointer: async (x, y, button) => { if (button !== 'none') await checkPoint(x, y) },
     drag: async (fromX, fromY, toX, toY) => {
       await checkPoint(fromX, fromY)
@@ -161,10 +210,13 @@ export function guardedBackend(backend: DisplayBackend, blockedApps: () => reado
     elementLine: handle => checkHandle(handle),
     elementText: handle => checkHandle(handle),
     elementPoint: handle => checkHandle(handle),
-    launch: (asked) => {
-      const app = blockedLaunch(blockedApps(), asked)
-      if (app !== undefined) refuse(app)
-    },
+    launch: (asked) => { checkLaunch(asked) },
+    open: (target) => { checkLaunch(target) },
+  }
+  /** Take the titles of blocked windows out of what another window shows, such as the taskbar. */
+  const withoutTitles = async (text: string): Promise<string> => {
+    const titles = (await backend.windows()).filter(window => window.title.length > 3 && blockedWindow(blockedApps(), window) !== undefined)
+    return titles.reduce((shown, { title }) => shown.replaceAll(title, '(hidden)'), text)
   }
   /** The titles of blocked windows can tell what the person is doing there, such as the subject of a mail. */
   const windows = async (): Promise<WindowInfo[]> => (await backend.windows()).map((window) => {
@@ -181,7 +233,7 @@ export function guardedBackend(backend: DisplayBackend, blockedApps: () => reado
       return async (...args: unknown[]): Promise<unknown> => {
         await check(...args)
         const result: unknown = await Reflect.apply(value, target, args)
-        return result
+        return (key === 'readText' || key === 'findElements') && typeof result === 'string' ? withoutTitles(result) : result
       }
     },
   })

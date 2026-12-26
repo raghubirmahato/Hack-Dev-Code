@@ -7,7 +7,7 @@
 import { mkdir } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { DatabaseSync, SQLOutputValue } from 'node:sqlite'
-import { backUp, dropBackups, isDamaged, restoreBackup } from '@hackdevcode/dsh-memory-store'
+import { backUp, describeRepair, isDamaged, oweForgetting, renewBackups, repairDatabase, type Rescue } from '@hackdevcode/dsh-memory-store'
 import { BrainError } from './errors.ts'
 import { alike, Meaning, UNLIKE } from './meaning.ts'
 import { contentStems, contentWords, gistOf, mentionsOf, stem, type Passage } from './text.ts'
@@ -91,6 +91,33 @@ CREATE TABLE IF NOT EXISTS links (
 CREATE INDEX IF NOT EXISTS idx_links_b ON links (b, a, weight);
 `
 
+/** One studied source with everything that was read in it. */
+export interface StudiedText {
+  readonly id: string
+  readonly kind: string
+  readonly title: string
+  readonly location: string
+  readonly passages: readonly { readonly heading: string; readonly locator: string; readonly text: string; readonly hints: string }[]
+}
+
+/** Check one source that came from a file. */
+function studiedText(raw: unknown): StudiedText {
+  const field = (from: unknown, name: string): unknown => typeof from === 'object' && from !== null ? Reflect.get(from, name) : undefined
+  const words = (from: unknown, name: string): string => {
+    const value = field(from, name)
+    if (typeof value !== 'string') throw new BrainError(`This is not a studied source: it has no ${name}.`, 'BRAIN_INVALID_ARGUMENT')
+    return value
+  }
+  const passages = field(raw, 'passages')
+  if (!Array.isArray(passages)) throw new BrainError('This is not a studied source: it has no passages.', 'BRAIN_INVALID_ARGUMENT')
+  return {
+    id: words(raw, 'id'), kind: words(raw, 'kind'), title: words(raw, 'title'), location: words(raw, 'location'),
+    passages: passages.map((passage: unknown) => ({
+      heading: words(passage, 'heading'), locator: words(passage, 'locator'), text: words(passage, 'text'), hints: words(passage, 'hints'),
+    })),
+  }
+}
+
 /** Copies kept of the knowledge base, which may hold whole books. */
 const KEEP = { daily: 1, weekly: 2 }
 
@@ -169,6 +196,7 @@ export class KnowledgeStore {
   private directions: Directions | undefined
   /** Whether a damaged file was replaced in this process already. */
   private repaired = false
+  private mending: Promise<void> | undefined
 
   /**
    * @param path - database file, or `:memory:`.
@@ -177,6 +205,7 @@ export class KnowledgeStore {
   constructor(readonly path: string, private readonly warn: (message: string) => void = () => {}) {}
 
   private async open(): Promise<DatabaseSync> {
+    await this.mending
     if (this.db !== undefined) return this.db
     this.opening ??= (async () => {
       try {
@@ -197,7 +226,7 @@ export class KnowledgeStore {
           this.db = load()
         } catch (error) {
           if (!isDamaged(error) || this.repaired) throw error
-          await this.useCopy()
+          await this.repair()
           this.db = load()
         }
         return this.db
@@ -309,6 +338,44 @@ export class KnowledgeStore {
   }
 
   /**
+   * Everything studied with its passages and notes, as plain data to keep or to take to another computer.
+   * @returns the sources, the oldest first.
+   */
+  async exportSources(): Promise<StudiedText[]> {
+    const db = await this.open()
+    const passages = db.prepare('SELECT heading, locator, text, hints FROM passages WHERE source_id = ? ORDER BY seq')
+    return db.prepare('SELECT * FROM sources ORDER BY studied_at').all().map(row => ({
+      id: text(row, 'id'), kind: text(row, 'kind'), title: text(row, 'title'), location: text(row, 'location'),
+      passages: passages.all(text(row, 'id')).map(one => ({
+        heading: text(one, 'heading'), locator: text(one, 'locator'), text: text(one, 'text'), hints: text(one, 'hints'),
+      })),
+    }))
+  }
+
+  /**
+   * Study what another computer studied, from its exported texts; a source that is known here stays as it is.
+   * @param raw - exported sources, as read from a file.
+   * @returns how many were new.
+   */
+  async importSources(raw: unknown): Promise<number> {
+    if (!Array.isArray(raw)) throw new BrainError('This is not a list of studied sources.', 'BRAIN_INVALID_ARGUMENT')
+    const known = new Set((await this.sources()).map(source => source.id))
+    let added = 0
+    for (const given of raw.map(studiedText)) {
+      if (known.has(given.id) || given.passages.length === 0) continue
+      known.add(given.id)
+      await this.add(given, given.passages.map(({ heading, locator, text: words }, seq) => ({ seq, heading, locator, text: words })))
+      const ids = await this.passagesOf(given.id)
+      await this.addHints(new Map(ids.flatMap(({ id }, index) => {
+        const hints = given.passages[index]?.hints ?? ''
+        return hints === '' ? [] : [[id, hints] as const]
+      })))
+      added++
+    }
+    return added
+  }
+
+  /**
    * Forget a source and what only it taught.
    * @param id - source id.
    * @returns whether it existed.
@@ -320,7 +387,13 @@ export class KnowledgeStore {
       if (removed) this.dropOrphans(db)
       return removed
     })
-    if (gone) await dropBackups(this.path)
+    if (gone) {
+      const trouble = await renewBackups(db, this.path, KEEP)
+      if (trouble !== undefined) {
+        await oweForgetting(this.path)
+        this.warn(`older copies of the knowledge base may still hold what was forgotten: ${trouble instanceof Error ? trouble.message : ''}`)
+      }
+    }
     return gone
   }
 
@@ -335,20 +408,21 @@ export class KnowledgeStore {
       return await backUp(db, this.path, Date.now(), false, KEEP)
     } catch (error) {
       if (!isDamaged(error) || this.repaired) throw error
+      // It still opens: what can be read of it is more than an older copy would give.
       this.close()
-      await this.useCopy()
-      return undefined
+      this.mending = this.repair({ prepare: (fresh) => { fresh.exec(SCHEMA) }, tables: ['sources', 'passages', 'concepts', 'mentions', 'links'], fromCopy: false })
+        .finally(() => { this.mending = undefined })
+      await this.mending
+      return backUp(await this.open(), this.path, Date.now(), false, KEEP)
     }
   }
 
-  /** Go on with the newest good copy of a damaged file, once. */
-  private async useCopy(): Promise<void> {
+  /** Exchange a damaged file, once in this process. */
+  private async repair(rescue?: Rescue): Promise<void> {
     this.repaired = true
     this.directions = undefined
-    const copy = await restoreBackup(this.path)
-    this.warn(copy === undefined
-      ? `the knowledge base was damaged and no copy exists; a new one is begun and the damaged one kept beside it (${this.path})`
-      : `the knowledge base was damaged; the copy of ${new Date(copy.day).toISOString().slice(0, 10)} is used (${this.path})`)
+    const said = describeRepair(await repairDatabase(this.path, rescue), 'the knowledge base', this.path)
+    if (said !== undefined) this.warn(said)
   }
 
   private dropOrphans(db: DatabaseSync): void {

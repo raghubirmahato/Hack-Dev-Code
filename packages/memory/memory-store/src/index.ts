@@ -16,7 +16,10 @@ import type {} from '@hackdevcode/dsh-tools'
 import { formatMemoryDigest, MEMORY_DIGEST_SECTION } from './digest.ts'
 import { CALL_WORDS, folderDomain, sameJob } from './lessons.ts'
 import { MemoryStoreError } from './errors.ts'
-import { backUp, dropBackups, isDamaged, restoreBackup } from './backup.ts'
+import { mergeLearned, parseLearned, readLearned } from './transfer.ts'
+import type { BroughtIn, LearnedMemory } from './transfer.ts'
+import { backUp, describeRepair, isDamaged, oweForgetting, renewBackups, repairDatabase } from './backup.ts'
+import type { Rescue } from './backup.ts'
 import { hasPassed, isStanding, mergeTags, PREFERENCE_TAG } from './preferences.ts'
 import { lookStore } from './looks.ts'
 import { Reflector } from './reflection.ts'
@@ -55,11 +58,15 @@ export type { MemoryStoreErrorCode }
 export { buildFts5Query, normalizeBm25Score, normalizedCosineSimilarity, normalizeTags, tokenizeSearchTerms } from './schema.ts'
 export { registerMemoryTools } from './tools.ts'
 export { answeredObject, askModel } from './ask.ts'
-export { backUp, dropBackups, isDamaged, listBackups, restoreBackup } from './backup.ts'
+export {
+  backUp, describeRepair, dropBackups, isDamaged, listBackups, oweForgetting, renewBackups, repairDatabase,
+} from './backup.ts'
+export type { Repair, Rescue } from './backup.ts'
 export type { BackupFile, BackupKeep } from './backup.ts'
 export type { ModelQuestion } from './ask.ts'
 export { holdsSecret, requestedText } from './lessons.ts'
 export { hasPassed } from './preferences.ts'
+export type { BroughtIn, LearnedFact, LearnedLesson, LearnedMemory } from './transfer.ts'
 export type * from './types.ts'
 
 declare module '@hackdevcode/cordis' {
@@ -109,6 +116,9 @@ const LEAST_NEARNESS = 0.2
  * another, and 1 brought up for nothing.
  */
 export const LESSON_NEARNESS = 0.35
+
+/** By how much a lesson must be nearer to a request than any other to be the one that is meant. */
+export const LESSON_STANDS_OUT = 0.1
 /** How much shared words add to what is near in meaning anyway. */
 const WORDS_SHARE = 0.25
 
@@ -429,6 +439,8 @@ export class MemoryStoreService extends Service {
   private openEpoch = 0
   /** Whether a damaged file was replaced in this process already. */
   private repaired = false
+  /** The exchange of a damaged file while it goes on; tells whether it worked. */
+  private mending: Promise<boolean> | undefined
   private embedder: MemoryEmbedder | undefined
   private meaning: MeaningReader | undefined
   private readonly sessionDigests = new Map<string, string>()
@@ -622,6 +634,8 @@ export class MemoryStoreService extends Service {
   }
 
   private async open(): Promise<DatabaseSync> {
+    // Nobody opens the file while it is exchanged.
+    await this.mending
     if (this.db !== undefined) return this.db
     if (this.opening !== undefined) return this.opening
     const epoch = this.openEpoch
@@ -667,7 +681,7 @@ export class MemoryStoreService extends Service {
         }
         if (error instanceof MemoryStoreError) throw error
         if (isDamaged(error) && !this.repaired && this.dbPath !== ':memory:') {
-          await this.useCopy()
+          await this.repair()
           this.opening = undefined
           return this.open()
         }
@@ -689,6 +703,7 @@ export class MemoryStoreService extends Service {
       return fn(db)
     } catch (error) {
       if (error instanceof MemoryStoreError) throw error
+      if (isDamaged(error) && await this.mend()) return this.runDb(operation, fn)
       throw new MemoryStoreError(
         `Memory store SQLite failure during ${operation}: ${error instanceof Error ? error.message : String(error)}`,
         'MEMORY_DB_ERROR',
@@ -742,8 +757,9 @@ export class MemoryStoreService extends Service {
            created_at, updated_at, accessed_at, access_count
          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
          ON CONFLICT(id) DO UPDATE SET
-           -- Told again, it holds again.
+           -- Told again, it holds again, and was not unused for long.
            archived_at = NULL,
+           accessed_at = excluded.accessed_at,
            content = excluded.content,
            tags = excluded.tags,
            tags_json = excluded.tags_json,
@@ -1000,25 +1016,42 @@ export class MemoryStoreService extends Service {
    * @returns the copy's path, or undefined when nothing had to be made.
    */
   async backUp(again: boolean = false): Promise<string | undefined> {
-    const db = await this.open()
     try {
-      return await backUp(db, this.dbPath, Date.now(), again)
+      return await backUp(await this.open(), this.dbPath, Date.now(), again)
     } catch (error) {
-      if (!isDamaged(error) || this.repaired) throw error
       // Copying reads every page, so damage that no search has met yet shows here.
-      this.close()
-      await this.useCopy()
-      return undefined
+      if (isDamaged(error) && await this.mend()) return backUp(await this.open(), this.dbPath, Date.now(), again)
+      throw error
     }
   }
 
-  /** Go on with the newest good copy of a damaged file; once, so that a damaged copy starts no endless exchange. */
-  private async useCopy(): Promise<void> {
+  /**
+   * Carry what a damaged file still gives into a new one, once in this process, so that damage which comes back at once
+   * starts no endless exchange.
+   * @param except - ids that were forgotten and must not come back from a copy.
+   * @returns whether the memory goes on with a good file.
+   */
+  private async mend(except?: ReadonlySet<string>): Promise<boolean> {
+    if (this.mending !== undefined) return this.mending
+    if (this.repaired || this.dbPath === ':memory:') return false
+    this.close()
+    this.mending = this.repair({
+      prepare: (db) => { db.exec(MEMORY_SCHEMA_SQL) },
+      tables: ['episodic_memories', 'procedural_playbooks', 'pending_looks'],
+      fromCopy: true,
+      ...except === undefined ? {} : { except },
+    }).then(() => true, (error: unknown) => {
+      // On Windows another process that has the file open keeps it from being exchanged: it goes on as it was.
+      this.ctx.logger.warn('memory-store: the memory file is damaged and could not be mended: %s', error)
+      return false
+    }).finally(() => { this.mending = undefined })
+    return this.mending
+  }
+
+  private async repair(rescue?: Rescue): Promise<void> {
     this.repaired = true
-    const copy = await restoreBackup(this.dbPath)
-    this.ctx.logger.warn(copy === undefined
-      ? `memory-store: the memory file was damaged and no copy exists; a new one is begun and the damaged one kept beside it (${this.dbPath})`
-      : `memory-store: the memory file was damaged; the copy of ${new Date(copy.day).toISOString().slice(0, 10)} is used (${this.dbPath})`)
+    const said = describeRepair(await repairDatabase(this.dbPath, rescue), 'the memory file', this.dbPath)
+    if (said !== undefined) this.ctx.logger.warn(`memory-store: ${said}`)
   }
 
   /**
@@ -1043,11 +1076,34 @@ export class MemoryStoreService extends Service {
       return { removed, missing }
     })
     if (result.removed.length > 0) {
-      // Every copy still holds it. A new one is made at once, so that the memory is not without any.
-      await dropBackups(this.dbPath)
-      await this.backUp(true)
+      // Every copy still holds it.
+      let trouble = await renewBackups(await this.open(), this.dbPath)
+      if (isDamaged(trouble) && await this.mend(new Set(ids))) trouble = await renewBackups(await this.open(), this.dbPath)
+      if (trouble !== undefined) {
+        await oweForgetting(this.dbPath)
+        this.ctx.logger.warn('memory-store: older copies may still hold what was forgotten; they go with the next copy: %s',
+          trouble instanceof Error ? trouble.message : JSON.stringify(trouble))
+      }
     }
     return result
+  }
+
+  /**
+   * Everything the memory holds, as plain data to keep or to take to another computer.
+   * @returns facts, set-aside ones too, and lessons.
+   */
+  async exportLearned(): Promise<LearnedMemory> {
+    return this.runDb('exportLearned', readLearned)
+  }
+
+  /**
+   * Add what another memory held and this one does not know yet; nothing here is lost or replaced by something older.
+   * @param raw - an exported memory, as read from a file.
+   * @returns how much was new or newer.
+   */
+  async importLearned(raw: unknown): Promise<BroughtIn> {
+    const learned = parseLearned(raw)
+    return this.runDb('importLearned', db => runInTransaction(db, () => mergeLearned(db, learned)))
   }
 
   /**
@@ -1281,7 +1337,8 @@ export class MemoryStoreService extends Service {
             match: playbookMatchScore(playbook, terms) + (nearness === undefined || nearness < LESSON_NEARNESS ? 0 : nearness),
           }
         })
-        .filter(entry => entry.match > 0)
+        .filter(({ match, playbook }) => match > 0
+          || (filter.rivals === true && (playbook.nearness ?? 0) >= LESSON_NEARNESS - LESSON_STANDS_OUT))
         .sort((a, b) =>
           b.match - a.match
           || (b.playbook.successCount - b.playbook.failureCount) - (a.playbook.successCount - a.playbook.failureCount)

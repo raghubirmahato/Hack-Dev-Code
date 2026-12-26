@@ -19,7 +19,7 @@ import type { Volatile } from '@hackdevcode/cosmokit'
 import z from '@hackdevcode/schemastery'
 import * as McpClient from '@hackdevcode/dsh-mcp-client'
 import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@hackdevcode/dsh-tools'
-import type {} from '@hackdevcode/dsh-settings'
+import type { SettingsPathOp } from '@hackdevcode/dsh-settings'
 import type {} from '@hackdevcode/cordis-plugin-loader'
 import { appendFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
@@ -52,6 +52,7 @@ import type { ConnectorStatus, CustomServer, McpDirectoryControl, ServerStatus, 
 import { appId, listLinuxApps, mergeWindowsDiscovery, WINDOWS_DISCOVERY } from './app-discovery.ts'
 import type { InstalledApp, WindowsDiscovery } from './app-discovery.ts'
 import { appAtPath } from './app-path.ts'
+import { programNames, sameProgram } from './app-programs.ts'
 import { controlMode, probeApp, runProbe } from './app-probe.ts'
 import type { AppMode, AppProfile, ProbeRunner } from './app-probe.ts'
 import { APP_FILES, APP_SERVER_VERSION, writeAppServer } from './app-server.ts'
@@ -237,8 +238,8 @@ const blockedMessage = (name: string): string =>
 /** How long what was learned about a disconnected app is kept. */
 const REMOVED_APP_DAYS = 30
 
-/** Marks the folder of a website session that was removed and is still to be deleted. */
-const REMOVED_FILE = 'removed'
+/** Ending of the file that marks the folder of a removed website session as still to be deleted. */
+const REMOVED_MARK = '.removed'
 
 /** Longest playbook kept for one website, so its skill stays small enough to load. */
 const MAX_PLAYBOOK_CHARS = 20_000
@@ -284,6 +285,7 @@ export const Config: z<Config> = z.object({
     name: z.string().required(),
     executable: z.string(),
     packageId: z.string(),
+    programs: z.array(z.string()),
   })).default({}).volatile().description('Apps agents must never use, by their key in the installed-app list.'),
   appAutoUpdate: z.boolean().default(true).description('Re-check an app\'s agent-built operations with an agent when the app is updated.'),
   appMaxBuilders: z.number().step(1).min(1).max(8).default(2).description('Most App Control builder sessions that run at once; more wait in a queue.'),
@@ -958,7 +960,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         'settings are not available in this profile; add the server under the mcp-directory entry\'s servers in the profile patch',
       )
     }
-    await settings.update(entryId, { servers: next })
+    await settings.mutate(entryId, [{ op: 'set', path: ['servers'], value: next }])
   }
 
   const describe = (server: DirectoryServer): string => {
@@ -1051,8 +1053,23 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const patch = async (change: Partial<Record<'servers' | 'custom' | 'connectors' | 'sites' | 'apps' | 'blockedApps', object>>): Promise<void> => {
     const settings = ctx.get('settings')
     if (settings === undefined || entryId === undefined) throw new ToolContextUnavailableError('settings are not available in this profile')
-    await settings.update(entryId, change)
+    // Set, not merged: an entry that is missing from the new value is to be gone.
+    const ops = Object.entries(change).map(([field, value]): SettingsPathOp => ({ op: 'set', path: [field], value }))
+    await settings.mutate(entryId, ops)
   }
+  /** One website change at a time: the page and agents may change the same entry at the same moment. */
+  let sitesPatchQueue: Promise<void> = Promise.resolve()
+  const patchSites = (mutate: (current: Readonly<Record<string, SiteEntry>>) => Record<string, SiteEntry>): Promise<void> => {
+    const next = sitesPatchQueue.then(async () => { await patch({ sites: mutate(config.sites.get()) }) })
+    sitesPatchQueue = next.catch(() => undefined)
+    return next
+  }
+  /** Change one website as it is stored by then; one removed meanwhile stays removed. */
+  const patchSite = (id: string, change: (site: SiteEntry) => SiteEntry): Promise<void> => patchSites((current) => {
+    const site = current[id]
+    if (site === undefined) throw new ToolArgsError([`no website session has the id "${id}"`])
+    return { ...current, [id]: change(site) }
+  })
   /** Whether the person never lets agents use the app of this key. */
   const isBlocked = (key: string): boolean => Object.hasOwn(config.blockedApps.get(), key)
   const refuseBlocked = (key: string): void => {
@@ -1082,6 +1099,10 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     else await mkdir(profileOf(id), { recursive: true })
     await siteBrowsers.open(id, site.url)
   }
+  /** Only the person turns a website on again that they turned off. */
+  const refuseOff = (id: string): never => {
+    throw new McpDirectoryError(`the website session ${id} is turned off; the person turns it on in Customize`, 'MCP_DIRECTORY_UNAVAILABLE')
+  }
   /** Close a session's browser and forget what is known about it. */
   const letGo = async (id: string): Promise<void> => {
     await siteBrowsers.close(id).catch((error: unknown) => {
@@ -1094,16 +1115,20 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     const key = (binding: SiteProfileBinding | undefined): string => binding?.kind === 'chrome' ? `chrome:${binding.directory}` : 'dedicated'
     return key(one) === key(other)
   }
+  const removedMarkOf = (id: string): string => join(sitesDir, `${id}${REMOVED_MARK}`)
   const deleteSiteFiles = async (id: string): Promise<void> => {
-    await rm(siteDirOf(id), { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }).catch((error: unknown) => {
+    try {
+      await rm(siteDirOf(id), { recursive: true, force: true, maxRetries: 3, retryDelay: 200 })
+      await rm(removedMarkOf(id), { force: true })
+    } catch (error) {
       ctx.logger.warn('mcp-directory: could not delete the profile of website session %s yet; it is tried again at the next start: %s', id, error)
-    })
+    }
   }
   // Sessions removed earlier whose files a browser still held then. Only marked ones: settings may have failed to load.
-  void readdir(sitesDir).catch(() => []).then(async (ids) => {
-    for (const id of ids) {
-      const marked = ID_PATTERN.test(id) && existsSync(join(sitesDir, id, REMOVED_FILE))
-      if (marked && !Object.hasOwn(config.sites.get(), id)) await deleteSiteFiles(id)
+  void readdir(sitesDir).catch((): string[] => []).then(async (names) => {
+    for (const name of names) {
+      const id = name.endsWith(REMOVED_MARK) ? name.slice(0, -REMOVED_MARK.length) : ''
+      if (ID_PATTERN.test(id) && !Object.hasOwn(config.sites.get(), id)) await deleteSiteFiles(id)
     }
   })
   const siteOf = (id: string): SiteEntry => {
@@ -1200,6 +1225,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       path = listed === undefined ? given.source : undefined
     }
     refuseBlocked(app.key)
+    const twin = Object.values(config.blockedApps.get()).find(blocked => sameProgram({ ...blocked, kind: app.kind }, app))
+    if (twin !== undefined) throw new McpDirectoryError(blockedMessage(twin.name), 'MCP_DIRECTORY_CONFLICT')
     const map = choice.map === true
     // Deduplicate concurrent connects of the same app key; if a new caller needs mapping while an unmapped probe runs,
     // wait for the first pass and then run the mapped probe instead of returning an unmapped profile.
@@ -1405,7 +1432,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         else if (browser === undefined) note = 'needs Chrome, Edge or Chromium installed'
         else note = siteBrowsers.problem(id) ?? notes.get(id) ?? ''
         return {
-          id, title: site.title ?? url?.hostname ?? id, url: site.url, host: url?.hostname ?? '', enabled: site.enabled,
+          id, title: site.title ?? url?.host ?? id, url: site.url, host: url?.host ?? '', enabled: site.enabled,
           note,
           playbook: (await readPlaybook(id)).trim() !== '',
           ...site.profile === undefined ? {} : { profile: site.profile },
@@ -1452,15 +1479,16 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         ...keptSignIn === undefined ? {} : { signIn: keptSignIn },
       }
       if (siteBrowser() === undefined) throw new Error('no Chrome, Edge or Chromium browser was found on this machine; install one to sign in to websites')
+      // Removed earlier and not deleted yet: the new session must not begin with the old sign-in.
+      if (existing === undefined && existsSync(removedMarkOf(id))) await deleteSiteFiles(id)
       // Persist the binding before opening the sign-in window: the browser launch reads the stored profile binding,
       // and settings updates are asynchronous.
-      await patch({ sites: { ...current, [id]: entry } })
+      await patchSites(latest => ({ ...latest, [id]: entry }))
       try {
         await openSignIn(id, entry)
       } catch (error) {
-        const latest = config.sites.get()
-        const rolledBack = existing === undefined ? without(latest, id) : { ...latest, [id]: existing[1] }
-        await patch({ sites: rolledBack }).catch((rollbackError: unknown) => {
+        const undo = patchSites(latest => existing === undefined ? without(latest, id) : { ...latest, [id]: existing[1] })
+        await undo.catch((rollbackError: unknown) => {
           ctx.logger.warn('mcp-directory: could not undo website session %s after its sign-in window failed: %s', id, rollbackError)
         })
         throw error
@@ -1487,20 +1515,18 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       const changed = !sameProfile(site.profile, binding)
       // Before the new binding is stored: afterwards, lookups for this id no longer reach the old browser.
       if (changed) await letGo(id)
-      const { signIn, ...rest } = site
-      const next: SiteEntry = { ...rest, profile: binding, ...changed || signIn === undefined ? {} : { signIn } }
-      await patch({ sites: { ...config.sites.get(), [id]: next } })
+      await patchSite(id, ({ signIn, ...rest }) => ({
+        ...rest, profile: binding, ...changed || signIn === undefined ? {} : { signIn },
+      }))
     },
     async setSite(id, change) {
-      const site = siteOf(id)
       const title = change.title?.trim()
-      const next: SiteEntry = {
+      await patchSite(id, site => ({
         ...site,
         ...change.enabled === undefined ? {} : { enabled: change.enabled },
         ...title === undefined || title === '' ? {} : { title: title.slice(0, 80) },
         ...change.signedIn === undefined ? {} : { signIn: { state: change.signedIn ? 'signed-in' : 'needed', at: Date.now() } },
-      }
-      await patch({ sites: { ...config.sites.get(), [id]: next } })
+      }))
       if (change.enabled === false) await letGo(id)
       invalidateSkills()
       ctx.emit('mcp-directory/changed')
@@ -1509,9 +1535,9 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       siteOf(id)
       // Its browser holds the profile open; close it so the folder can go.
       await letGo(id)
-      await patch({ sites: without(config.sites.get(), id) })
-      // The mark outlives a failed deletion, so that the saved sign-in is deleted at the next start at the latest.
-      await mkdir(siteDirOf(id), { recursive: true }).then(() => writeFile(join(siteDirOf(id), REMOVED_FILE), '')).catch((error: unknown) => {
+      await patchSites(current => without(current, id))
+      // Beside the folder, so that the mark outlives a failed deletion and the saved sign-in goes at the next start.
+      await mkdir(sitesDir, { recursive: true }).then(() => writeFile(removedMarkOf(id), '')).catch((error: unknown) => {
         ctx.logger.warn('mcp-directory: could not mark website session %s as removed: %s', id, error)
       })
       await deleteSiteFiles(id)
@@ -1608,24 +1634,24 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     },
     async setAppBlocked(key, blocked) {
       const current = config.blockedApps.get()
-      if (!blocked) await patch({ blockedApps: without(current, key) })
-      else {
-        const id = Object.entries(config.apps.get()).find(([, entry]) => entry.key === key)?.[0]
-        // Its profile still names the program of an app that is gone from the list.
-        const app = (await listInstalled().catch((): InstalledApp[] => [])).find(candidate => candidate.key === key)
-          ?? (id === undefined ? undefined : (await readProfile(id))?.app)
-        if (app === undefined) throw new McpDirectoryError('This app is no longer in the list; read the list again.', 'MCP_DIRECTORY_NOT_FOUND')
-        await patch({
-          blockedApps: {
-            ...current,
-            [key]: {
-              name: app.name,
-              ...app.executable === undefined ? {} : { executable: app.executable },
-              ...app.packageId === undefined ? {} : { packageId: app.packageId },
-            },
-          },
-        })
+      const entryOf = (app: InstalledApp): BlockedAppEntry => ({
+        name: app.name,
+        ...app.executable === undefined ? {} : { executable: app.executable },
+        ...app.packageId === undefined ? {} : { packageId: app.packageId },
+        programs: programNames(app, app.windowClass),
+      })
+      const listed = await listInstalled().catch((): InstalledApp[] => [])
+      const id = Object.entries(config.apps.get()).find(([, entry]) => entry.key === key)?.[0]
+      // Its profile still names the program of an app that is gone from the list.
+      const app = listed.find(candidate => candidate.key === key) ?? (id === undefined ? undefined : (await readProfile(id))?.app)
+      if (blocked && app === undefined) {
+        throw new McpDirectoryError('This app is no longer in the list; read the list again.', 'MCP_DIRECTORY_NOT_FOUND')
       }
+      // Another shortcut to the same program is the same app.
+      const same = app === undefined ? [] : [app, ...listed.filter(other => other.key !== key && sameProgram(app, other))]
+      const keys = new Set([key, ...same.map(one => one.key)])
+      const rest = Object.fromEntries(Object.entries(current).filter(([known]) => !keys.has(known)))
+      await patch({ blockedApps: blocked ? { ...rest, ...Object.fromEntries(same.map(one => [one.key, entryOf(one)])) } : rest })
       invalidateSkills()
       await sync()
       ctx.emit('mcp-directory/changed')
@@ -1717,6 +1743,13 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       }
       if (args.action === 'add') {
         if (args.url === undefined || args.url.trim() === '') throw new ToolArgsError(['add needs url, the website to sign in to'])
+        const asked = siteUrl(args.url)
+        const off = Object.entries(config.sites.get()).find(([, site]) => {
+          const stored = siteUrl(site.url)
+          return args.another_account !== true && asked !== undefined && !site.enabled
+            && stored !== undefined && siteHostKey(stored) === siteHostKey(asked)
+        })
+        if (off !== undefined) refuseOff(off[0])
         await approve(exec, `open a sign-in window for ${args.url.trim()} and keep its browser session`)
         const { id } = await control.addSite({ url: args.url, title: args.title, newAccount: args.another_account })
         return `A browser window opened at ${siteOf(id).url} on the person's screen. Ask them to sign in there and to tell you when they are done; do not continue until they say so. They can leave the window open: you work in the same browser. Then load the tools with the group mcp-${id} and read the skill site-${id}. After you have worked out how the website's main tasks are done, record them with action learn so later sessions can repeat them.`
@@ -1728,16 +1761,12 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       const id = (args.id ?? '').trim()
       const site = siteOf(id)
       if (args.action === 'open') {
+        if (!site.enabled) refuseOff(id)
         await control.openSite(id)
         return `The sign-in window for ${site.url} opened on the person's screen. Ask them to finish signing in there and to tell you when they are done; they can leave it open.`
       }
       if (args.action === 'check') {
-        if (!site.enabled) {
-          throw new McpDirectoryError(
-            `the website session ${id} is turned off; the person turns it on in Customize`,
-            'MCP_DIRECTORY_UNAVAILABLE',
-          )
-        }
+        if (!site.enabled) refuseOff(id)
         const running = await siteBrowsers.ensure(id, site.url)
         const state = notes.get(id) ?? ''
         return `The browser of ${id} is running (${running.product === '' ? 'Chromium' : running.product}, DevTools on 127.0.0.1:${String(running.port)}).`
@@ -2024,7 +2053,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           const url = siteUrl(site.url)
           return !site.enabled || url === undefined
             ? []
-            : [summary(`site-${id}`, `Use the person's signed-in ${url.hostname} account (${site.title ?? url.hostname}) through its browser session: read pages and act as them.`, { site: id })]
+            : [summary(`site-${id}`, `Use the person's signed-in ${url.host} account (${site.title ?? url.host}) through its browser session: read pages and act as them.`, { site: id })]
         }),
         ...Object.entries(config.apps.get()).flatMap(([id, app]) => app.enabled && !isBlocked(app.key)
           ? [summary(`app-${id}`, `Operate the installed app ${app.title ?? id} fully: its tested operations, its command line, its automation interface and its windows.`, { app: id })]

@@ -123,6 +123,8 @@ export interface BlockedAppEntry {
   executable?: string | undefined
   /** Store, Flatpak or desktop entry id, when it has one. */
   packageId?: string | undefined
+  /** Names its windows are reported with: its programs and window class. */
+  programs?: readonly string[] | undefined
 }
 
 /** What a settings page or agent asks to connect. */

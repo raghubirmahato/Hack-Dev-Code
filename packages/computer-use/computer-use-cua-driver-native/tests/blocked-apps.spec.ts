@@ -17,6 +17,7 @@ describe('apps agents must not use', () => {
     expect(blockedWindow(blocked, window({ process: 'BankApp' }))).toBe(BANK)
     expect(blockedWindow(blocked, window({ process: 'ApplicationFrameHost', title: 'Calculator' }))).toBe(CALCULATOR)
     expect(blockedWindow(blocked, window({ process: 'ApplicationFrameHost', title: 'Settings' }))).toBeUndefined()
+    expect(blockedWindow([CALCULATOR], window({ process: 'ApplicationFrameHost', title: 'Calculator' }))).toBe(CALCULATOR)
     // Linux: the whole name, one cut after 15 characters, a Wayland app id, and a program started by these tools.
     expect(blockedWindow(blocked, window({ process: 'gnome-text-editor' }))).toBe(EDITOR)
     expect(blockedWindow(blocked, window({ process: 'gnome-text-edit' }))).toBe(EDITOR)
@@ -25,6 +26,30 @@ describe('apps agents must not use', () => {
     // A page about the app in another program is not the app.
     expect(blockedWindow(blocked, window({ process: 'chrome', title: 'Calculator' }))).toBeUndefined()
     expect(blockedWindow(blocked, window({ process: 'bankapphelper' }))).toBeUndefined()
+  })
+
+  it('knows starters by the programs they run, and tells apps of one host program apart by their titles', () => {
+    const chrome: BlockedApp = { name: 'Google Chrome', executable: '/usr/bin/google-chrome-stable', packageId: 'google-chrome.desktop', programs: ['google-chrome', 'chrome'] }
+    const writer: BlockedApp = { name: 'LibreOffice Writer', executable: '/usr/bin/libreoffice', packageId: 'libreoffice-writer.desktop', programs: ['libreoffice-writer'] }
+    const prompt: BlockedApp = { name: 'Node.js command prompt', executable: 'C:\\Windows\\System32\\cmd.exe', programs: [] }
+    const blocked = [chrome, writer, prompt]
+    expect(blockedWindow(blocked, window({ process: 'chrome', title: 'Mail - Google Chrome' }))).toBe(chrome)
+    expect(blockedWindow(blocked, window({ process: 'soffice.bin', appId: 'libreoffice-writer', title: 'Letter.odt' }))).toBe(writer)
+    expect(blockedWindow(blocked, window({ process: 'soffice.bin', title: 'Letter.odt \u2014 LibreOffice Writer' }))).toBe(writer)
+    expect(blockedWindow(blocked, window({ process: 'soffice.bin', title: 'Sums.ods \u2014 LibreOffice Calc' }))).toBeUndefined()
+    expect(blockedWindow(blocked, window({ process: 'cmd', title: 'Node.js command prompt' }))).toBe(prompt)
+    expect(blockedWindow(blocked, window({ process: 'cmd', title: 'Command Prompt' }))).toBeUndefined()
+    expect(blockedLaunch(blocked, 'cmd')).toBeUndefined()
+    expect(blockedLaunch(blocked, 'libreoffice --calc')).toBeUndefined()
+    expect(blockedLaunch(blocked, 'google-chrome --new-window')).toBe(chrome)
+  })
+
+  it('knows a launch by a part of the name, as launchers do, but not another app by its program file', () => {
+    const blocked = [CALCULATOR, { name: 'Notepad++', executable: 'C:\\Notepad++\\notepad++.exe' }]
+    expect(blockedLaunch(blocked, 'Calcul')).toBe(CALCULATOR)
+    expect(blockedLaunch(blocked, 'shell:AppsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App')).toBe(CALCULATOR)
+    expect(blockedLaunch(blocked, 'notepad.exe')).toBeUndefined()
+    expect(blockedLaunch(blocked, 'https://example.com/calculator')).toBeUndefined()
   })
 
   it('knows a launch by name, command or path', () => {
@@ -42,9 +67,11 @@ describe('apps agents must not use', () => {
       capture: vi.fn(async () => ({ width: 1, height: 1, scale: 1 })),
       pointer: vi.fn(async () => {}), keys: vi.fn(async () => {}), holdKeys: vi.fn(async () => {}), type: vi.fn(async () => {}),
       window: vi.fn(async () => {}), readText: vi.fn(async () => 'text'), launch: vi.fn(async () => 'Started'),
+      open: vi.fn(async () => {}), captureWindow: vi.fn(async () => undefined), ocrWindow: vi.fn(async () => []),
+      hidesWindows: vi.fn(async () => false),
       ...windowAt === undefined ? {} : { windowAt: vi.fn(async () => windowAt) },
     }
-    let blocked: readonly BlockedApp[] = [BANK]
+    let blocked: readonly BlockedApp[] = [BANK, CALCULATOR]
     const guarded = guardedBackend(backend as unknown as DisplayBackend, () => blocked)
     return { backend, guarded, allow: () => { blocked = [] } }
   }
@@ -81,6 +108,33 @@ describe('apps agents must not use', () => {
     // Behind the window in front, or minimized, it is not in the picture.
     await bench([window({ handle: 8, foreground: true }), bank]).guarded.capture('p', undefined, 100)
     await bench([window({ handle: 8, foreground: true, x: 600 }), { ...bank, minimized: true }]).guarded.capture('p', undefined, 100)
+  })
+
+  it('refuses a picture of the window whose title was hidden, and starting it by its file or address', async () => {
+    const { backend, guarded } = bench([window({ handle: 7, process: 'ApplicationFrameHost', title: 'Calculator' }), window({ handle: 8, x: 900, foreground: true })])
+    const [hidden] = await guarded.windows()
+    expect(hidden!.title).toContain('does not let agents')
+    await expect(guarded.captureWindow!('p', hidden!, 100)).rejects.toThrow('does not let agents use Calculator')
+    await expect(guarded.ocrWindow!(hidden!)).rejects.toThrow('does not let agents use Calculator')
+    await expect(guarded.open('C:\\Program Files\\Bank\\BankApp.exe')).rejects.toThrow(REFUSED)
+    await guarded.open('C:\\Users\\me\\notes.txt')
+    expect(backend.open).toHaveBeenCalledOnce()
+    // The taskbar names every open window.
+    backend.readText.mockResolvedValue('Button "Account 1234 - My Bank", Button "Notes"')
+    backend.windows.mockResolvedValue([window({ handle: 7, process: 'BankApp', title: 'Account 1234 - My Bank' }), window({ handle: 9, process: 'explorer', title: 'Taskbar' })])
+    expect(await guarded.readText(9)).toBe('Button "(hidden)", Button "Notes"')
+  })
+
+  it('treats a menu or an untitled window as part of the one in front, and does nothing where windows are hidden from it', async () => {
+    const bank = window({ handle: 7, process: 'BankApp', foreground: true })
+    await expect(bench([bank], 99).guarded.pointer(900, 5, 'left', 1)).rejects.toThrow(REFUSED)
+    await bench([{ ...bank, foreground: false }, window({ handle: 8, foreground: true })], 99).guarded.pointer(900, 5, 'left', 1)
+    // Something untitled has the keyboard while the blocked app is open.
+    await expect(bench([{ ...bank, foreground: false }]).guarded.type('x')).rejects.toThrow(REFUSED)
+    const blind = bench([window({ handle: 8, foreground: true })])
+    blind.backend.hidesWindows.mockResolvedValue(true)
+    await expect(blind.guarded.capture('p', undefined, 100)).rejects.toThrow('does not tell which windows')
+    await expect(blind.guarded.keys([])).rejects.toThrow('does not tell which windows')
   })
 
   it('refuses a click where the system cannot tell which window is on top, unless the one in front is there', async () => {

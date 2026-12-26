@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** Client tests for the Settings Learning page (pitfalls + playbooks listing and resolve/dismiss/delete actions). */
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { bindSnapshotSelector, makeTranslate } from '@hackdevcode/dsh-client-test-runtime'
 import { RemoteError } from '@hackdevcode/dsh-typert-protocol'
@@ -114,6 +114,9 @@ function makeRemote(overrides: Partial<LearningRemote> = {}) {
     inspectPlaybook,
     approvePlaybookProposal,
     rollbackPlaybook,
+    forgetFact: async ({ id }) => ({ ok: true as const, value: { id, removed: true } }),
+    saveAll: async () => ({ ok: true as const, value: { path: 'C:/Users/me/Downloads/learning.json', facts: 3, lessons: 2, sources: 1 } }),
+    bringIn: async () => ({ ok: true as const, value: { facts: 1, lessons: 0, sources: 0 } }),
     ...overrides,
   }
   return {
@@ -145,6 +148,9 @@ function renderLearningSection(controller: LearningSettingsController) {
       inspectPlaybook={face.inspectPlaybook}
       approvePlaybookProposal={face.approvePlaybookProposal}
       rollbackPlaybook={face.rollbackPlaybook}
+      forgetFact={face.forgetFact}
+      saveAll={face.saveAll}
+      bringIn={face.bringIn}
       t={t}
     />,
   )
@@ -152,6 +158,36 @@ function renderLearningSection(controller: LearningSettingsController) {
 }
 
 describe('LearningSection (Client)', () => {
+  it('shows what is remembered about the person and forgets it on request', async () => {
+    const { remote } = makeRemote()
+    const base = await remote.list()
+    if (!base.ok) throw new Error('the bench answers')
+    const facts = [{ id: 'f1', text: 'The person does not eat meat.' }, { id: 'f2', text: 'The person lives in Lalitpur.' }]
+    const forgetFact = vi.fn<LearningRemote['forgetFact']>(async ({ id }) => ({ ok: true as const, value: { id, removed: true } }))
+    const list: LearningRemote['list'] = async () => ({ ok: true as const, value: { ...base.value, facts } })
+    renderLearningSection(new LearningSettingsController({ ...remote, forgetFact, list }))
+    const card = (await screen.findByText('The person does not eat meat.')).closest('li') as HTMLElement
+    fireEvent.click(within(card).getByRole('button', { name: en['facts.forget'] }))
+    await waitFor(() => { expect(screen.queryByText('The person does not eat meat.')).toBeNull() })
+    expect(forgetFact).toHaveBeenCalledWith({ id: 'f1' })
+    expect(screen.getByText('The person lives in Lalitpur.')).toBeTruthy()
+  })
+
+  it('saves everything learned to a file, brings one in, and says what is wrong with a file', async () => {
+    const bringIn = vi.fn<LearningRemote['bringIn']>(async () => ({ ok: true as const, value: { facts: 4, lessons: 2, sources: 1 } }))
+    const { remote } = makeRemote({ bringIn })
+    renderLearningSection(new LearningSettingsController(remote))
+    fireEvent.click(await screen.findByRole('button', { name: en['transfer.save'] }))
+    expect(await screen.findByText('Saved 3 facts, 2 lessons and 1 studied sources to C:/Users/me/Downloads/learning.json.')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText(en['transfer.path']), { target: { value: ' D:/learning.json ' } })
+    fireEvent.click(screen.getByRole('button', { name: en['transfer.bringIn'] }))
+    expect(await screen.findByText(/New here: 4 facts, 2 lessons/u)).toBeTruthy()
+    expect(bringIn).toHaveBeenCalledWith({ path: 'D:/learning.json' })
+    bringIn.mockResolvedValueOnce({ ok: false, error: new RemoteError('learning/action-failed', 'There is no file at D:/learning.json.', { action: 'bringIn', code: 'ENOENT' }) } as never)
+    fireEvent.click(screen.getByRole('button', { name: en['transfer.bringIn'] }))
+    expect(await screen.findByText(/There is no file at/u)).toBeTruthy()
+  })
+
   it('lists open known pitfalls and stored playbooks, and resolves, dismisses, and deletes them', async () => {
     const { remote, resolveProposal, dismissProposal, deletePlaybook } = makeRemote()
     const controller = new LearningSettingsController(remote)
@@ -171,6 +207,9 @@ describe('LearningSection (Client)', () => {
         inspectPlaybook={face.inspectPlaybook}
         approvePlaybookProposal={face.approvePlaybookProposal}
         rollbackPlaybook={face.rollbackPlaybook}
+        forgetFact={face.forgetFact}
+        saveAll={face.saveAll}
+        bringIn={face.bringIn}
         t={t}
       />,
     )
@@ -240,6 +279,9 @@ describe('LearningSection (Client)', () => {
         inspectPlaybook={face.inspectPlaybook}
         approvePlaybookProposal={face.approvePlaybookProposal}
         rollbackPlaybook={face.rollbackPlaybook}
+        forgetFact={face.forgetFact}
+        saveAll={face.saveAll}
+        bringIn={face.bringIn}
         t={t}
       />,
     )

@@ -5,10 +5,15 @@ import type { RemoteResult } from '@hackdevcode/dsh-typert-protocol'
 import type {
   LearningApprovePlaybookProposalRequest,
   LearningApprovePlaybookProposalValue,
+  LearningBringInRequest,
+  LearningBringInValue,
   LearningDeletePlaybookRequest,
   LearningDeletePlaybookValue,
   LearningDeleteVoicePreferenceRequest,
   LearningDeleteVoicePreferenceValue,
+  LearningFactView,
+  LearningForgetFactRequest,
+  LearningForgetFactValue,
   LearningInspectPlaybookRequest,
   LearningListErrorView,
   LearningMetricCardView,
@@ -20,6 +25,7 @@ import type {
   LearningProposalView,
   LearningRollbackPlaybookRequest,
   LearningRollbackPlaybookValue,
+  LearningSaveValue,
   LearningVoicePreferenceView,
   LearningWebsiteProposalView,
 } from '../types.ts'
@@ -34,6 +40,9 @@ export interface LearningRemote {
   inspectPlaybook(request: LearningInspectPlaybookRequest): Promise<RemoteResult<LearningPlaybookInspection>>
   approvePlaybookProposal(request: LearningApprovePlaybookProposalRequest): Promise<RemoteResult<LearningApprovePlaybookProposalValue>>
   rollbackPlaybook(request: LearningRollbackPlaybookRequest): Promise<RemoteResult<LearningRollbackPlaybookValue>>
+  forgetFact(request: LearningForgetFactRequest): Promise<RemoteResult<LearningForgetFactValue>>
+  saveAll(): Promise<RemoteResult<LearningSaveValue>>
+  bringIn(request: LearningBringInRequest): Promise<RemoteResult<LearningBringInValue>>
 }
 
 /** Immutable snapshot rendered by {@link LearningSection}. */
@@ -51,6 +60,10 @@ export interface LearningSettingsState {
   readonly memoryAvailable: boolean
   readonly busyKeys: readonly string[]
   readonly error: string | null
+  /** What is remembered about the person. */
+  readonly facts: readonly LearningFactView[]
+  /** What saving or bringing in did last. */
+  readonly transfer: { readonly saved: LearningSaveValue } | { readonly added: LearningBringInValue } | null
 }
 
 /** Actions and observable hook injected into {@link LearningSection}. */
@@ -68,6 +81,12 @@ export interface LearningSectionInjected {
   readonly inspectPlaybook: (domain: string) => void
   readonly approvePlaybookProposal: (id: string) => void
   readonly rollbackPlaybook: (domain: string) => void
+  /** Forget one remembered fact for good. */
+  readonly forgetFact: (id: string) => void
+  /** Save everything learned to a file. */
+  readonly saveAll: () => void
+  /** Add what a saved file holds. */
+  readonly bringIn: (path: string) => void
 }
 
 function errorMessageOf(error: unknown): string {
@@ -99,6 +118,8 @@ export class LearningSettingsController {
     memoryAvailable: true,
     busyKeys: [],
     error: null,
+    facts: [],
+    transfer: null,
   })
 
   private disposed = false
@@ -185,6 +206,8 @@ export class LearningSettingsController {
       memoryAvailable: value.memoryAvailable,
       busyKeys: snap.busyKeys,
       error: null,
+      facts: value.facts ?? [],
+      transfer: snap.transfer,
     })
   }
 
@@ -366,6 +389,48 @@ export class LearningSettingsController {
   }
 
   /**
+   * Forget one remembered fact and remove it from the page.
+   * @param id - the fact's id.
+   */
+  async forgetFact(id: string): Promise<void> {
+    await this.runAction(`fact:${id}`, () => this.remote.forgetFact({ id }), () => {
+      const snap = this.store.getSnapshot()
+      this.store.set({ ...snap, facts: snap.facts.filter(fact => fact.id !== id) })
+    })
+  }
+
+  /** Save everything learned to a file and show where. */
+  async saveAll(): Promise<void> {
+    await this.runAction('transfer', () => this.remote.saveAll(), (saved) => {
+      this.store.set({ ...this.store.getSnapshot(), transfer: { saved } })
+    })
+  }
+
+  /**
+   * Add what a saved file holds, then show the page with it.
+   * @param path - the file on the Host's machine.
+   */
+  async bringIn(path: string): Promise<void> {
+    await this.runAction('transfer', () => this.remote.bringIn({ path }), async (added) => {
+      this.store.set({ ...this.store.getSnapshot(), transfer: { added } })
+      await this.load()
+    })
+  }
+
+  private async runAction<T>(key: string, call: () => Promise<RemoteResult<T>>, done: (value: T) => void | Promise<void>): Promise<void> {
+    if (this.isDisposed()) return
+    this.setBusy(key, true)
+    try {
+      const result = await call()
+      if (this.isDisposed()) return
+      this.store.set({ ...this.store.getSnapshot(), error: result.ok ? null : result.error.message })
+      if (result.ok) await done(result.value)
+    } finally {
+      if (!this.isDisposed()) this.setBusy(key, false)
+    }
+  }
+
+  /**
    * Build the slot injection object passed to {@link LearningSection}.
    * @returns injected hook and action callbacks for the section component.
    */
@@ -381,6 +446,9 @@ export class LearningSettingsController {
       inspectPlaybook: (domain) => { void this.inspectPlaybook(domain) },
       approvePlaybookProposal: (id) => { void this.approvePlaybookProposal(id) },
       rollbackPlaybook: (domain) => { void this.rollbackPlaybook(domain) },
+      forgetFact: (id) => { void this.forgetFact(id) },
+      saveAll: () => { void this.saveAll() },
+      bringIn: (path) => { void this.bringIn(path) },
     }
   }
 

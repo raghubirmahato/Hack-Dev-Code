@@ -208,6 +208,8 @@ export interface PlaybookFilter {
   readonly query?: string
   /** Maximum number of playbooks to return (default 20). */
   readonly limit?: number
+  /** Also give lessons that are a little less near in meaning than a match, last, so that a caller sees whether one stands out. */
+  readonly rivals?: boolean
 }
 
 /** Combined recall response across episodic facts and procedural playbooks. */

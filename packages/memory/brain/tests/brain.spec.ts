@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { strToU8, zipSync } from 'fflate'
@@ -238,5 +238,7 @@ it('goes on with its copy after damage, and keeps no copy of what is to be forgo
   expect((await second.sources()).map(({ title }) => title)).toEqual(['Handbook'])
   expect(warnings.join()).toContain('was damaged; the copy of')
   await second.forget('hand')
-  expect(await listBackups(path)).toEqual([])
+  const left = await listBackups(path)
+  expect(left).toHaveLength(1)
+  expect((await readFile(left[0]!.path)).includes('Handbook')).toBe(false)
 })

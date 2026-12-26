@@ -11,7 +11,7 @@ import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@hackde
 import type { SessionId } from '@hackdevcode/dsh-session'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import SessionStore from '@hackdevcode/dsh-session-store'
-import MemoryStoreService, { backUp, listBackups, type Config } from '../src/index.ts'
+import MemoryStoreService, { backUp, listBackups, repairDatabase, type Config } from '../src/index.ts'
 import type { KeptLook, LookStore } from '../src/looks.ts'
 import { mayHoldPreference, tellingPart } from '../src/preferences.ts'
 import { Reflector } from '../src/reflection.ts'
@@ -64,6 +64,62 @@ describe('copies of the memory', () => {
     expect((await readdir(dir)).some(name => name.includes('.damaged-'))).toBe(true)
   })
 
+  /** A memory with many facts, one page of which a power cut spoiled. */
+  async function spoiled(copyFirst: boolean) {
+    const dbPath = join(await folder(), 'memory.sqlite')
+    const first = await store(dbPath)
+    for (let index = 0; index < 400; index += 1) await first.memory.storeEpisode({ content: `Fact ${String(index)}: ${'words '.repeat(60)}`, importance: 0.9 })
+    await first.memory.storeEpisode({ content: 'The person likes tea.', importance: 0.9 })
+    if (copyFirst) await first.memory.backUp()
+    await first.memory.storeEpisode({ content: 'The person moved to Pokhara today.', importance: 0.9 })
+    await first.ctx.fiber.dispose()
+    const bytes = await readFile(dbPath)
+    const middle = Math.floor(bytes.length / 4096 / 2) * 4096
+    bytes.fill(0xff, middle, middle + 4096)
+    await writeFile(dbPath, bytes)
+    return dbPath
+  }
+
+  it('are not needed for a file with a bad page: what it still gives goes into a new one, and learning goes on', async () => {
+    const dbPath = await spoiled(false)
+    const { memory, warnings } = await store(dbPath)
+    expect(await memory.backUp()).toBeDefined()
+    expect(warnings.join()).toContain('were carried into a new one')
+    const kept = contents(await memory.preferences())
+    expect(kept.length).toBeGreaterThan(370)
+    expect(kept).toContain('The person moved to Pokhara today.')
+    expect((await memory.storeEpisode({ content: 'Still learning.' })).content).toBe('Still learning.')
+    expect(await memory.recallEpisodes('Pokhara')).toHaveLength(1)
+  }, 30_000)
+
+  it('fill the gaps a bad page left, and bring nothing back that is being forgotten', async () => {
+    const dbPath = await spoiled(true)
+    const { memory } = await store(dbPath)
+    const tea = (await memory.preferences()).find(({ content }) => content === 'The person likes tea.')!
+    expect((await memory.forget([tea.id])).removed).toEqual([tea.id])
+    const kept = contents(await memory.preferences())
+    // All 400, the one told after the copy, and not the forgotten one.
+    expect(kept).toHaveLength(401)
+    expect(kept).toContain('The person moved to Pokhara today.')
+    expect(kept).not.toContain('The person likes tea.')
+    const copies = await listBackups(dbPath)
+    expect(copies).toHaveLength(1)
+    expect((await readFile(copies[0]!.path)).includes('likes tea')).toBe(false)
+  }, 30_000)
+
+  it('are used once when two find the file damaged at the same moment', async () => {
+    const dbPath = join(await folder(), 'memory.sqlite')
+    const first = await store(dbPath)
+    await first.memory.storeEpisode({ content: 'The person lives in Lalitpur.', importance: 0.9 })
+    await first.memory.backUp()
+    await first.ctx.fiber.dispose()
+    await writeFile(dbPath, 'x'.repeat(5_000))
+    await rm(`${dbPath}-wal`, { force: true })
+    const both = await Promise.all([repairDatabase(dbPath), repairDatabase(dbPath)])
+    expect(both.map(({ kind }) => kind).sort()).toEqual(['copy', 'whole'])
+    expect(contents(await (await store(dbPath)).memory.preferences())).toEqual(['The person lives in Lalitpur.'])
+  })
+
   it('begin anew without a copy instead of leaving the agent without a memory', async () => {
     const dbPath = join(await folder(), 'memory.sqlite')
     await writeFile(dbPath, 'x'.repeat(5_000))
@@ -78,7 +134,11 @@ describe('copies of the memory', () => {
     const secret = await memory.storeEpisode({ content: 'The person met Zanzibarquokka.', importance: 0.9 })
     await memory.storeEpisode({ content: 'The person likes tea.', importance: 0.9 })
     await memory.backUp()
+    // Left by an earlier repair and by a copy that was cut short.
+    const leftovers = [`${dbPath}.damaged-1`, join(dbPath, '..', 'backups', 'memory-2026-01-01.sqlite.7.tmp')]
+    for (const file of leftovers) await writeFile(file, 'Zanzibarquokka')
     await memory.forget([secret.id])
+    for (const file of leftovers) await expect(readFile(file)).rejects.toThrow()
     const copies = await listBackups(dbPath)
     expect(copies).toHaveLength(1)
     const bytes = await readFile(copies[0]!.path)

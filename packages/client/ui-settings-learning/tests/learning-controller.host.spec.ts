@@ -1,9 +1,10 @@
 /** Host tests for LearningController backed by real feedback-miner and memory-store SQLite databases. */
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
+import { KnowledgeStore } from '@hackdevcode/dsh-brain'
 import FeedbackMinerService, { FeedbackMinerError } from '@hackdevcode/dsh-feedback-miner'
 import MemoryStoreService, { MemoryStoreError } from '@hackdevcode/dsh-memory-store'
 import SelfImproveService from '@hackdevcode/dsh-self-improve'
@@ -101,6 +102,70 @@ describe('LearningController (Host)', () => {
     await expect(controller.deletePlaybook({ name: 'missing-playbook' })).rejects.toBeInstanceOf(RemoteError)
   })
 
+  it('takes facts, lessons and studied sources to another computer in one file, and loses nothing there', async () => {
+    const home = await makeTempDir()
+    // The person's folder, where the file goes.
+    vi.stubEnv('USERPROFILE', home)
+    vi.stubEnv('HOME', home)
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    await mkdir(join(home, 'Downloads'))
+    const computer = async () => {
+      const dir = await makeTempDir()
+      const ctx = new Context()
+      contexts.push(ctx)
+      ctx.provide('typert' as never, { register: () => () => {} } as never)
+      await ctx.plugin(MemoryStoreService, { dbPath: join(dir, 'memory.sqlite'), learnFromTasks: false, learnPreferences: false })
+      const store = new KnowledgeStore(join(dir, 'brain.sqlite'))
+      ctx.effect(() => () => { store.close() }, 'test: knowledge store')
+      ctx.provide('brain' as never, { store } as never)
+      return { ctx, store, controller: new LearningController(ctx) }
+    }
+    const old = await computer()
+    await old.ctx.memoryStore.storeEpisode({ content: 'The person does not eat meat.', tags: ['preference'], importance: 0.95 })
+    const gone = await old.ctx.memoryStore.storeEpisode({ content: 'The person used Windows 10.', importance: 0.4 })
+    await old.ctx.memoryStore.archiveEpisodes([gone.id])
+    await old.ctx.memoryStore.upsertPlaybook({ name: 'report', trigger: 'a weekly report', steps: ['Collect', 'Write'] })
+    await old.ctx.memoryStore.recordPlaybookOutcome('report', true)
+    await old.store.add({ id: 'b1', kind: 'pdf', title: 'Python basics', location: '/books/python.pdf' }, [
+      { seq: 0, heading: 'Loops', locator: 'p. 3', text: 'A for loop repeats a block of statements for every item of a sequence.' },
+      { seq: 1, heading: 'Functions', locator: 'p. 9', text: 'A function groups statements under a name and returns a value.' },
+    ])
+    const [first] = await old.store.passagesOf('b1')
+    await old.store.addHints(new Map([[first!.id, 'iterate over a list']]))
+    expect((await old.controller.list()).facts?.map(fact => fact.text)).toEqual(['The person does not eat meat.'])
+
+    const saved = await old.controller.saveAll()
+    expect(saved).toMatchObject({ facts: 2, lessons: 1, sources: 1 })
+    expect(saved.path.startsWith(join(home, 'Downloads'))).toBe(true)
+
+    const fresh = await computer()
+    await fresh.ctx.memoryStore.storeEpisode({ content: 'the person does not eat  meat.', importance: 0.9 })
+    await fresh.ctx.memoryStore.storeEpisode({ content: 'The person has a sister.', importance: 0.9 })
+    await fresh.ctx.memoryStore.upsertPlaybook({ name: 'report', trigger: 'a weekly report', steps: ['Ask first', 'Write'] })
+    expect(await fresh.controller.bringIn({ path: `"${saved.path}"` })).toEqual({ facts: 1, lessons: 0, sources: 1 })
+    // What was known here stays, and the newer lesson of this computer is not replaced by the older one.
+    expect((await fresh.ctx.memoryStore.getPlaybook('report'))?.steps).toEqual(['Ask first', 'Write'])
+    expect((await fresh.controller.list()).facts?.map(fact => fact.text).sort()).toEqual(['The person has a sister.', 'the person does not eat  meat.'])
+    expect((await fresh.store.recall('iterate over a list', 1))[0]).toMatchObject({ heading: 'Loops' })
+    expect(await fresh.controller.bringIn({ path: saved.path })).toEqual({ facts: 0, lessons: 0, sources: 0 })
+    // An empty computer gets everything, the lesson with its record.
+    const empty = await computer()
+    expect(await empty.controller.bringIn({ path: saved.path })).toEqual({ facts: 2, lessons: 1, sources: 1 })
+    expect(await empty.ctx.memoryStore.getPlaybook('report')).toMatchObject({ successCount: 1, steps: ['Collect', 'Write'] })
+
+    const wrong = join(home, 'wrong.json')
+    await writeFile(wrong, '{"kind":"hack-dev-code-learning","facts":[{"content":""}],"lessons":[]}')
+    await expect(empty.controller.bringIn({ path: wrong })).rejects.toThrow('fact 1 has no content')
+    await writeFile(wrong, '{"facts":[]}')
+    await expect(empty.controller.bringIn({ path: wrong })).rejects.toThrow('was not saved by')
+    await expect(empty.controller.bringIn({ path: join(home, 'none.json') })).rejects.toThrow('There is no file at')
+    await expect(empty.controller.bringIn({ path: 'learning.json' })).rejects.toThrow('Give the full path')
+
+    const [fact] = (await empty.controller.list()).facts ?? []
+    expect(await empty.controller.forgetFact({ id: fact!.id })).toEqual({ id: fact!.id, removed: true })
+    expect((await empty.controller.list()).facts).toEqual([])
+  }, 30_000)
+
   it('degrades gracefully when feedbackMiner and memoryStore are not mounted', async () => {
     const ctx = new Context()
     contexts.push(ctx)
@@ -118,7 +183,9 @@ describe('LearningController (Host)', () => {
       websiteProposals: [],
       websitePlaybooksAvailable: false,
       errors: [],
+      facts: [],
     })
+    await expect(controller.saveAll()).rejects.toBeInstanceOf(RemoteError)
     await expect(controller.deletePlaybook({ name: 'any' })).rejects.toBeInstanceOf(RemoteError)
     await expect(controller.deleteVoicePreference({ key: 'brevity', value: 'concise' })).rejects.toBeInstanceOf(RemoteError)
   })
@@ -280,6 +347,8 @@ describe('LearningController (Host)', () => {
       listProposals: async () => [],
     } as never)
     ctx.provide('memoryStore' as never, {
+      preferences: async () => [],
+      aboutPerson: async () => [],
       listPlaybooks: async () => [],
       deletePlaybook: async () => { throw new MemoryStoreError('Memory database is locked', 'MEMORY_DB_ERROR') },
     } as never)
@@ -306,6 +375,8 @@ describe('LearningController (Host)', () => {
     contexts.push(ctx)
     ctx.provide('typert' as never, { register: () => () => {} } as never)
     ctx.provide('memoryStore' as never, {
+      preferences: async () => [],
+      aboutPerson: async () => [],
       listPlaybooks: async () => [
         {
           id: 'mem-1',
@@ -332,6 +403,8 @@ describe('LearningController (Host)', () => {
       ],
     } as never)
     ctx.provide('websitePlaybooks' as never, {
+      preferences: async () => [],
+      aboutPerson: async () => [],
       listPlaybooks: async () => [
         {
           name: 'website:shop.example',

@@ -5,9 +5,14 @@
  * @module @hackdevcode/dsh-client-ui-settings-learning
  */
 
+import { existsSync } from 'node:fs'
+import { readFile, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { isAbsolute, join } from 'node:path'
 import { Context } from '@hackdevcode/cordis'
+import type {} from '@hackdevcode/dsh-brain'
 import type {} from '@hackdevcode/dsh-feedback-miner'
-import type { ProceduralPlaybook } from '@hackdevcode/dsh-memory-store'
+import type { MemoryStoreService, ProceduralPlaybook } from '@hackdevcode/dsh-memory-store'
 import type {} from '@hackdevcode/dsh-memory-store'
 import type {
   ExperienceMetricsSummary,
@@ -23,10 +28,15 @@ import { Remote, RemoteError, TypertRemoteService } from '@hackdevcode/dsh-typer
 import type {
   LearningApprovePlaybookProposalRequest,
   LearningApprovePlaybookProposalValue,
+  LearningBringInRequest,
+  LearningBringInValue,
   LearningDeletePlaybookRequest,
   LearningDeletePlaybookValue,
   LearningDeleteVoicePreferenceRequest,
   LearningDeleteVoicePreferenceValue,
+  LearningFactView,
+  LearningForgetFactRequest,
+  LearningForgetFactValue,
   LearningInspectPlaybookRequest,
   LearningMetricCardView,
   LearningListErrorView,
@@ -42,6 +52,7 @@ import type {
   LearningProposalView,
   LearningRollbackPlaybookRequest,
   LearningRollbackPlaybookValue,
+  LearningSaveValue,
   LearningVoicePreferenceView,
   LearningWebsiteProposalView,
 } from './types.ts'
@@ -58,6 +69,8 @@ declare module '@hackdevcode/cordis' {
 const MAX_LIST_ITEMS = 100
 const MAX_EXCERPTS_PER_PROPOSAL = 3
 const WEBSITE_PLAYBOOK_PREFIX = 'website:'
+/** What a saved file says it is. */
+const SAVED_KIND = 'hack-dev-code-learning'
 
 function aggregateConfidence(successCount: number, failureCount: number): number {
   return (successCount + 1) / (successCount + failureCount + 2)
@@ -282,6 +295,7 @@ export class LearningController extends TypertRemoteService {
     }
 
     const playbooks: LearningPlaybookView[] = []
+    let facts: LearningFactView[] = []
     if (website !== undefined) {
       try {
         playbooks.push(...(await website.listPlaybooks()).map(websitePlaybookToView))
@@ -297,6 +311,9 @@ export class LearningController extends TypertRemoteService {
         playbooks.push(...rows
           .filter(row => !row.name.startsWith(WEBSITE_PLAYBOOK_PREFIX))
           .map(memoryPlaybookToView))
+        const wishes = await memory.preferences()
+        const about = await memory.aboutPerson(MAX_LIST_ITEMS, new Set(wishes.map(fact => fact.id)))
+        facts = [...wishes, ...about].slice(0, MAX_LIST_ITEMS).map(fact => ({ id: fact.id, text: fact.content }))
       } catch (error) {
         errors.push(listErrorOf('memory', 'listPlaybooks', error))
       }
@@ -339,7 +356,82 @@ export class LearningController extends TypertRemoteService {
       websitePlaybooksAvailable: website !== undefined,
       voicePreferences,
       errors,
+      facts,
     }
+  }
+
+  /**
+   * Forget one thing remembered about the person, for good and in every backup copy.
+   * @param request - the fact's id.
+   * @returns whether it was still there.
+   * @throws {RemoteError} `learning/unavailable` without a memory store; `learning/action-failed` otherwise.
+   */
+  @Remote('forgetFact')
+  async forgetFact(request: LearningForgetFactRequest): Promise<LearningForgetFactValue> {
+    const memory = this.memory()
+    try {
+      return { id: request.id, removed: (await memory.forget([request.id])).removed.length > 0 }
+    } catch (error) {
+      throw mapMemoryError(error, 'forgetFact', request.id)
+    }
+  }
+
+  /**
+   * Save everything learned (facts, lessons and studied sources) to one file in the person's Downloads folder.
+   * @returns the file and how much it holds.
+   * @throws {RemoteError} `learning/unavailable` without a memory store; `learning/action-failed` otherwise.
+   */
+  @Remote('saveAll')
+  async saveAll(): Promise<LearningSaveValue> {
+    const memory = this.memory()
+    try {
+      const learned = await memory.exportLearned()
+      const sources = await this.ctx.get('brain')?.store.exportSources() ?? []
+      const downloads = join(homedir(), 'Downloads')
+      const path = join(existsSync(downloads) ? downloads : homedir(), `${SAVED_KIND}-${new Date().toISOString().slice(0, 10)}.json`)
+      // Readable by its owner only: it tells much about the person.
+      await writeFile(path, `${JSON.stringify({ kind: SAVED_KIND, format: 1, ...learned, sources })}\n`, { mode: 0o600 })
+      return { path, facts: learned.facts.length, lessons: learned.lessons.length, sources: sources.length }
+    } catch (error) {
+      throw new RemoteError('learning/action-failed', errorMessageOf(error), { action: 'saveAll', code: errorCodeOf(error) ?? 'UNKNOWN' }, { cause: error })
+    }
+  }
+
+  /**
+   * Add what a saved file holds and is not known here; nothing known here is lost.
+   * @param request - the file's path.
+   * @returns how much was new.
+   * @throws {RemoteError} `learning/unavailable` without a memory store; `learning/action-failed` for a file that cannot be used.
+   */
+  @Remote('bringIn')
+  async bringIn(request: LearningBringInRequest): Promise<LearningBringInValue> {
+    const memory = this.memory()
+    const refuse = (message: string, error?: unknown): RemoteError =>
+      new RemoteError('learning/action-failed', message, { action: 'bringIn', code: errorCodeOf(error) ?? 'UNKNOWN' }, { cause: error })
+    const path = request.path.trim().replace(/^"(.*)"$/u, '$1')
+    if (!isAbsolute(path)) throw refuse('Give the full path of the saved file.')
+    let saved: unknown
+    try {
+      saved = JSON.parse(await readFile(path, 'utf8'))
+    } catch (error) {
+      throw refuse(errorCodeOf(error) === 'ENOENT' ? `There is no file at ${path}.` : `${path} could not be read as a saved file.`, error)
+    }
+    if (typeof saved !== 'object' || saved === null || Reflect.get(saved, 'kind') !== SAVED_KIND) {
+      throw refuse(`${path} was not saved by Hack Dev Code's Learning page.`)
+    }
+    try {
+      const added = await memory.importLearned(saved)
+      const sources = await this.ctx.get('brain')?.store.importSources(Reflect.get(saved, 'sources') ?? []) ?? 0
+      return { ...added, sources }
+    } catch (error) {
+      throw refuse(errorMessageOf(error), error)
+    }
+  }
+
+  private memory(): MemoryStoreService {
+    const memory = this.ctx.get('memoryStore')
+    if (memory === undefined) throw new RemoteError('learning/unavailable', 'Memory store is not mounted on this Host', { store: 'memory' })
+    return memory
   }
 
   /**

@@ -248,7 +248,9 @@ describe('the mcpDirectory service', () => {
     }
     class Settings extends Service {
       constructor(inner: Context) { super(inner, 'settings') }
-      update(_ns: string, patch: object) {
+      // Like the real settings: `set` replaces a field, while `update` would merge into it and keep removed entries.
+      mutate(_ns: string, ops: readonly { op: 'set'; path: readonly string[]; value: unknown }[]) {
+        const patch = Object.fromEntries(ops.map(({ path, value }) => [path.join('.'), structuredClone(value)]))
         if (start.settingsError !== undefined) return Promise.reject(new Error(start.settingsError))
         if (start.settingsDelayMs === undefined || start.settingsDelayMs <= 0) {
           updates.push(patch)
@@ -841,16 +843,38 @@ describe('the mcpDirectory service', () => {
     const { control, home, ctx } = await mount()
     const { id } = await control.addSite({ url: 'https://reddit.com' })
     const folder = join(home, 'site-sessions', id)
+    const mark = `${folder}.removed`
     await control.removeSite(id)
+    await expect(stat(mark)).rejects.toThrow()
     await expect(stat(folder)).rejects.toThrow()
     // As a deletion that failed leaves it, next to a folder nobody asked to delete.
     await mkdir(join(home, 'site-sessions', 'kept'), { recursive: true })
     await mkdir(folder, { recursive: true })
-    await writeFile(join(folder, 'removed'), '')
+    await writeFile(mark, '')
     await ctx.fiber.dispose()
     await mount({ home })
     await expect.poll(() => stat(folder).then(() => true, () => false)).toBe(false)
+    await expect(stat(mark)).rejects.toThrow()
     expect((await stat(join(home, 'site-sessions', 'kept'))).isDirectory()).toBe(true)
+  })
+
+  it('keeps both of two changes made at once, and what the person turned off stays off for agents', async () => {
+    const { ctx, control, state } = await mount({ settingsDelayMs: 20, sites: { bank: { enabled: true, url: 'https://bank.example.com/' } } })
+    await Promise.all([control.setSite('bank', { enabled: false }), control.setSite('bank', { signedIn: true }), control.setSite('bank', { title: 'My bank' })])
+    expect(state.sites['bank']).toMatchObject({ enabled: false, title: 'My bank', signIn: { state: 'signed-in' } })
+    for (const args of [{ action: 'add', url: 'bank.example.com' }, { action: 'open', id: 'bank' }]) {
+      const result = await executeToolFixture(ctx, { name: 'site_connector', callId: ToolCallId('c1'), arguments: args, signal: new AbortController().signal })
+      expect(result.isError).toBe(true)
+      expect(JSON.stringify(result.content)).toContain('turned off')
+    }
+    expect(state.sites['bank']!.enabled).toBe(false)
+  })
+
+  it('tells two programs of one machine apart by their ports', async () => {
+    const { control } = await mount()
+    await control.addSite({ url: '192.168.1.10:8096' })
+    await control.addSite({ url: '192.168.1.10:9000' })
+    expect((await control.sites()).map(site => site.title)).toEqual(['192.168.1.10:8096', '192.168.1.10:9000'])
   })
 
   it('records through the site_connector tool whether the person is signed in', async () => {
@@ -1057,7 +1081,7 @@ describe('the mcpDirectory service', () => {
     expect(state.apps['node-test']).toEqual({ enabled: true, key: 'node-test', addedBy: 'agent' })
     expect(control.blockedApps()).toEqual([])
     await control.setAppBlocked('node-test', true)
-    expect(control.blockedApps()).toEqual([{ name: 'Node Test', executable: process.execPath }])
+    expect(control.blockedApps()).toEqual([{ name: 'Node Test', executable: process.execPath, programs: [] }])
     expect((await control.apps())[0]).toMatchObject({ blocked: true, enabled: true })
     expect((await ctx.skills.list()).map(entry => entry.name)).not.toContain('app-node-test')
     expect(await run({ action: 'connect', app: 'node-test' })).toMatchObject({ isError: true, text: expect.stringContaining('Agents may not use Node Test') as string })
@@ -1068,6 +1092,19 @@ describe('the mcpDirectory service', () => {
     expect(state.blockedApps).toEqual({})
     expect((await ctx.skills.list()).map(entry => entry.name)).toContain('app-node-test')
   }, 120_000)
+
+  it('blocks every entry of the same program, and lets all of them go again', async () => {
+    const browser = { ...nodeApp, executable: '/opt/web/browser', launch: ['/opt/web/browser'] }
+    const { control, state } = await mount({ installed: [
+      { ...browser, key: 'browser', name: 'Browser' }, { ...browser, key: 'browser work', name: 'Work - Browser' }, { ...nodeApp, key: 'other', name: 'Other' },
+    ] })
+    await control.setAppBlocked('browser', true)
+    expect(Object.keys(state.blockedApps)).toEqual(['browser', 'browser work'])
+    await expect(control.connectApp({ key: 'browser work' })).rejects.toThrow('Agents may not use Work - Browser')
+    expect((await control.installedApps()).map(app => app.blocked)).toEqual([true, true, false])
+    await control.setAppBlocked('browser work', false)
+    expect(state.blockedApps).toEqual({})
+  })
 
   it('names an app apart from a server that holds its name, and asks again for an app whose profile is gone', async () => {
     const { control } = await mount({ installed: [{ ...nodeApp, key: 'gh', name: 'GitHub' }], apps: { lost: { enabled: true, key: 'lost-key', title: 'Lost' } } })

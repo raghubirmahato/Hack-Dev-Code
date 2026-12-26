@@ -15,7 +15,7 @@ import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
 import { createUserMessage, type ContextFormed, type UserMessage } from '@hackdevcode/dsh-llm'
 import { extractTextContent } from '@hackdevcode/dsh-llm/message'
 import type { Session, SessionEvent } from '@hackdevcode/dsh-session'
-import { hasPassed, LESSON_NEARNESS, requestedText, type ProceduralPlaybook } from '@hackdevcode/dsh-memory-store'
+import { hasPassed, LESSON_NEARNESS, LESSON_STANDS_OUT, requestedText, type ProceduralPlaybook } from '@hackdevcode/dsh-memory-store'
 import type {} from '@hackdevcode/dsh-system-prompt'
 import { transcribeAudioFile } from '@hackdevcode/dsh-tool-audio'
 import type { ToolExecution } from '@hackdevcode/dsh-tools'
@@ -30,8 +30,9 @@ import { KnowledgeStore, type Recalled, type StudiedSource } from './store.ts'
 import { contentStems, passagesOf } from './text.ts'
 import { registerKnowledgeTool, registerStudyTool } from './tools.ts'
 
+export { KnowledgeStore } from './store.ts'
 export { BrainError, type BrainErrorCode } from './errors.ts'
-export type { Recalled, StudiedSource } from './store.ts'
+export type { Recalled, StudiedSource, StudiedText } from './store.ts'
 
 declare module '@hackdevcode/cordis' {
   interface Context {
@@ -84,8 +85,6 @@ function namedThings(text: string): Set<string> {
 
 /** Words a remembered fact or playbook must share with the request. */
 const MIN_WORDS = 2
-/** How much nearer in meaning than the next one a lesson must be when it shares no telling word with the request. */
-const LESSON_STANDS_OUT = 0.1
 /** Words a playbook must share when one of them is telling, and most playbooks brought to mind by words. */
 const TELLING_WORDS = 3
 const MAX_LESSONS = 3
@@ -412,7 +411,7 @@ export class BrainService extends Service {
       const episodes = await memory.recallEpisodes(cue, { limit: 6 })
       for (const { memory: fact } of episodes.filter(hit => fits(hit.memory.content) && !hasPassed(hit.memory)).slice(0, 3)) take(`e${fact.id}`, `- ${fact.content}`)
     }
-    const playbooks = await memory.listPlaybooks({ query: cue, limit: LESSON_CANDIDATES })
+    const playbooks = await memory.listPlaybooks({ query: cue, limit: LESSON_CANDIDATES, rivals: true })
     const about = (book: ProceduralPlaybook): string => `${book.name} ${book.trigger}`
     const wanted = lessonWords(cue), weigh = wordWeights(stored.map(book => lessonWords(about(book))))
     const working = playbooks.filter(one => one.failureCount < one.successCount + 2)

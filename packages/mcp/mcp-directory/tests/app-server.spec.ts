@@ -635,7 +635,8 @@ describe('App Control lifecycle, races, and typed tool errors', () => {
     let failPatch = options.failPatch === true
     class Settings extends Service {
       constructor(inner: Context) { super(inner, 'settings') }
-      update(_ns: string, patch: { apps?: Record<string, AppEntry> }) {
+      mutate(_ns: string, ops: readonly { path: readonly string[]; value: unknown }[]) {
+        const patch = Object.fromEntries(ops.map(({ path, value }) => [path.join('.'), value])) as { apps?: Record<string, AppEntry> }
         if (failPatch) return Promise.reject(new Error('disk full'))
         if (patch.apps !== undefined) state.apps = patch.apps
         return Promise.resolve()
