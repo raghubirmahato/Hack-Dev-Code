@@ -42,7 +42,7 @@ export type ControlSelection =
 const ROLE_BONUS = 5
 
 /** Roles that only show something. Their name loses a tie against a control's, which is what a person would press. */
-const PASSIVE_ROLES: ReadonlySet<string> = new Set(['text', 'image', 'label', 'pane', 'panel', 'group', 'grouping', 'statusbar'])
+const PASSIVE_ROLES: ReadonlySet<string> = new Set(['text', 'image', 'label', 'icon', 'pane', 'panel', 'group', 'grouping', 'statusbar'])
 
 /** What a control loses that is not on screen, such as the item of a closed menu beside the toolbar button that is. */
 const HIDDEN_PENALTY = 2
@@ -285,13 +285,25 @@ export function selectControlMatch(ranked: readonly ScoredControlMatch[]): Contr
   if (top === undefined) return { status: 'none' }
   const second = ranked[1]
   if (second !== undefined && second.score === top.score) {
-    return {
-      status: 'tied',
-      score: top.score,
-      tied: ranked.filter(entry => entry.score === top.score),
-    }
+    const tied = ranked.filter(entry => entry.score === top.score)
+    const inside = closeInside(tied)
+    if (inside !== undefined) return { status: 'matched', match: inside, runnerUp: tied.find(entry => entry !== inside) ?? second }
+    return { status: 'tied', score: top.score, tied }
   }
   return { status: 'matched', match: top, ...(second === undefined ? {} : { runnerUp: second }) }
+}
+
+/** Of the Close button in a window's title bar and one in the window itself, the latter: it is what a dialog offers. */
+function closeInside(tied: readonly ScoredControlMatch[]): ScoredControlMatch | undefined {
+  const isClose = ({ candidate }: ScoredControlMatch): boolean => candidate.role === 'Button' && candidate.name.toLowerCase() === 'close'
+  if (tied.length !== 2 || !tied.every(isClose)) return undefined
+  const place = (line: string): number[] => /@\((-?\d+),(-?\d+)\)/u.exec(line)?.slice(1).map(Number) ?? []
+  const [corner, other] = tied.map(entry => ({ entry, at: place(entry.candidate.rawLine) }))
+    .toSorted((a, b) => (a.at[1] ?? 0) - (b.at[1] ?? 0))
+  const [cornerX, cornerY] = corner?.at ?? [], [x, y] = other?.at ?? []
+  // The one in the title bar is above everything and at the right end.
+  if (cornerX === undefined || cornerY === undefined || x === undefined || y === undefined) return undefined
+  return cornerX > x && y - cornerY >= 40 ? other?.entry : undefined
 }
 
 /** Short label for one candidate inside a match note. */

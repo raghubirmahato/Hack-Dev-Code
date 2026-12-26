@@ -4,6 +4,7 @@
  * @module @hackdevcode/dsh-computer-use-cua-driver-native/open-target
  */
 
+import { existsSync } from 'node:fs'
 import { CuaDriverError } from './error.ts'
 
 /** Protocol schemes refused because their handlers execute scripts or are known OS exploit vectors. */
@@ -149,4 +150,13 @@ export function assertSafeOpenTarget(target: string): string {
 
   assertNotMshtaOrHta(trimmed, trimmed)
   return trimmed
+}
+
+/**
+ * Whether what is to be opened is the plain name of an app, such as `Settings`, and not a file, folder or address.
+ * @param target - what was asked for.
+ * @returns true for words without a path, scheme or file ending that name no file here.
+ */
+export function namesApp(target: string): boolean {
+  return /^[\p{L}\p{N}][\p{L}\p{N} +_-]*$/u.test(target) && !existsSync(target)
 }

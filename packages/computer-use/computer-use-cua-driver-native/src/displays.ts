@@ -32,7 +32,7 @@ import { elementRoutePlan, reResolveFromRead } from './heal.ts'
 import type { ElementRoute } from './heal.ts'
 import { guardedBackend } from './blocked-apps.ts'
 import type { BlockedApp } from './blocked-apps.ts'
-import { assertSafeOpenTarget } from './open-target.ts'
+import { assertSafeOpenTarget, namesApp } from './open-target.ts'
 import {
   defaultPlaybooksDir, deletePlaybook, listPlaybooks, loadPlaybook,
   PLAYBOOK_MAX_STEPS, savePlaybook, substitutePlaybookSteps, validatePlaybookSteps,
@@ -2050,8 +2050,8 @@ export const OPEN_WITH_SCRIPT = 'app="$1"; file="$2"; shift 2; '
   + 'if command -v "$app" >/dev/null 2>&1; then env "$@" setsid -f "$app" "$file" >/dev/null 2>&1; else set -- env "$@" gtk-launch "$app" "$file"; '
   + `${STARTER}; fi`
 
-/** Shell script that opens $1 with its default app. */
-export const OPEN_SCRIPT = `set -- xdg-open "$1"; ${STARTER}`
+/** Shell script that opens $1 with its default app; later arguments are NAME=value settings for that app's environment. */
+export const OPEN_SCRIPT = `target="$1"; shift; set -- env "$@" xdg-open "$target"; ${STARTER}`
 
 /**
  * Settings that make apps open as X11 apps under XWayland: GTK, Qt, SDL and Firefox through their own switches, and
@@ -2820,6 +2820,13 @@ export function linuxBackend(
       )
     }
   }
+  /** What an app that these tools start gets told, so that its windows and controls can be seen and used. */
+  const appSettings = async (): Promise<{ asX11: boolean; settings: readonly string[] }> => {
+    const xwayland = wayland && (env['DISPLAY'] ?? '').length > 0
+    const compositor = xwayland ? await whichCompositor() : undefined
+    const asX11 = compositor === 'xwayland'
+    return { asX11, settings: [...asX11 ? X11_APP_ENV : xwayland && compositor !== 'kde' ? [QT_X11_ENV] : [], ...ACCESSIBLE_APP_ENV] }
+  }
   /** Run a window command through the compositor (Sway, Hyprland) or wmctrl. */
   const manage = async (
     handle: number, sway: string, hypr: readonly string[], x11: () => Promise<void>, signal?: AbortSignal,
@@ -3079,7 +3086,7 @@ export function linuxBackend(
     },
     async open(target) {
       const safe = assertSafeOpenTarget(target)
-      await helper('sh', ['-c', OPEN_SCRIPT, 'sh', safe])
+      await helper('sh', ['-c', OPEN_SCRIPT, 'sh', safe, ...(await appSettings()).settings])
     },
     async readText(handle) {
       // An app needs a moment to show what was typed or pressed; reading at once would return the state before it.
@@ -3170,10 +3177,7 @@ export function linuxBackend(
       const name = app.trim()
       // In a Wayland session that keeps its windows private, apps start as X11 apps under XWayland, so these tools can
       // list, read and operate them.
-      const xwayland = wayland && (env['DISPLAY'] ?? '').length > 0
-      const compositor = xwayland ? await whichCompositor() : undefined
-      const asX11 = compositor === 'xwayland'
-      const settings = [...asX11 ? X11_APP_ENV : xwayland && compositor !== 'kde' ? [QT_X11_ENV] : [], ...ACCESSIBLE_APP_ENV]
+      const { asX11, settings } = await appSettings()
       const start = (command: string, more: readonly string[] = []): Promise<string> => file === undefined
         ? run('sh', ['-c', LAUNCH_SCRIPT, 'sh', accessibleLaunch(command), ...settings, ...more])
         : run('sh', ['-c', OPEN_WITH_SCRIPT, 'sh', command, file, ...settings, ...more])
@@ -5385,7 +5389,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         throw new CuaDriverError('pass app (an app name) or target (a path, URL or URI)', 'CUA_DRIVER_INVALID_ARGUMENT')
       }
       const opened = assertSafeOpenTarget(raw)
-      if (isCommandLine(opened)) {
+      if (isCommandLine(opened) || namesApp(opened)) {
         let main: WindowInfo | undefined
         const started = await launchApp(opened, execution.signal, (window) => { main = window })
         return { done: `${started}${main === undefined ? '' : await contents(main, execution.signal, ownerOf(execution))}` }
@@ -6485,6 +6489,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
   async function openStep(target: string, signal: AbortSignal): Promise<string> {
     const front = async (): Promise<WindowInfo | undefined> => (await backend.windows()).find(window => window.foreground)
     const before = await front()
+    if (namesApp(target)) return launchApp(target, signal)
     await backend.open(target)
     const deadline = Date.now() + STEP_WINDOW_MS
     while (Date.now() < deadline) {

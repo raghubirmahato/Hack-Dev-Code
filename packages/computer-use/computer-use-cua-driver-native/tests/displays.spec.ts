@@ -267,7 +267,7 @@ describe('real keyboard input', () => {
       ['xdotool', 'mousemove', '--sync', '1', '2', 'click', '--repeat', '2', '6'],
       ['xdotool', ...linuxDragArgs(0, 0, 50, 60, '3')],
       ['wmctrl', '-ir', '0x1400007', '-b', 'add,maximized_vert,maximized_horz'],
-      ['sh', '-c', OPEN_SCRIPT, 'sh', 'https://example.com'],
+      ['sh', '-c', OPEN_SCRIPT, 'sh', 'https://example.com', 'ACCESSIBILITY_ENABLED=1', 'QT_ACCESSIBILITY=1', 'QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1'],
     ])
   })
 })

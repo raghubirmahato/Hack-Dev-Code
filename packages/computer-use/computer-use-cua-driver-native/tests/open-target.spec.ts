@@ -9,7 +9,7 @@ import { MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import { ToolCallId } from '@hackdevcode/dsh-llm'
 import { linuxBackend, registerDisplayTools, windowsBackend } from '../src/displays.ts'
 import type { DisplayBackend } from '../src/displays.ts'
-import { assertSafeOpenTarget } from '../src/open-target.ts'
+import { assertSafeOpenTarget, namesApp } from '../src/open-target.ts'
 
 describe('assertSafeOpenTarget', () => {
   it.each([
@@ -91,6 +91,11 @@ describe('assertSafeOpenTarget', () => {
   ])('refuses non-local or UNC-smuggled file:// URL %s', (input) => {
     expect(() => assertSafeOpenTarget(input)).toThrow(/NTLM/i)
     expect(() => assertSafeOpenTarget(input)).toThrow(/open it yourself/i)
+  })
+
+  it('knows the plain name of an app from a file, folder or address', () => {
+    for (const name of ['Settings', 'Visual Studio Code', 'gnome-control-center']) expect(namesApp(name)).toBe(true)
+    for (const target of ['notes.txt', '/home/me', 'C:\\x', 'https://example.com', 'ms-settings:display', 'src']) expect(namesApp(target === 'src' ? import.meta.dirname : target)).toBe(false)
   })
 
   it('refuses empty targets and targets containing control characters', () => {

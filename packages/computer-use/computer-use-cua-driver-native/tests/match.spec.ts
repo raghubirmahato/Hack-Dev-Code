@@ -26,6 +26,17 @@ const PIXEL = Buffer.from(
 )
 
 describe('scored control matching (src/match.ts)', () => {
+  it('takes the button for the icon of the same name, and the Close of a dialog for the one in its title bar', () => {
+    const pick = (name: string, ...lines: string[]): string => {
+      const selection = selectControlMatch(rankControlMatches(parseControlLines(lines), name))
+      return selection.status === 'matched' ? selection.match.candidate.rawLine : selection.status
+    }
+    expect(pick('Add', '[50] Icon "Add" @(390,417)', '[100] Button "Add" @(1512,857)')).toContain('[100]')
+    expect(pick('Close', '[1] Button "Close" @(1251,385)', '[10] Button "Close" @(1196,520)')).toContain('[10]')
+    // Two panels side by side both have one: which is meant is for the caller to say.
+    expect(pick('Close', '[7] Button "Close" @(300,385)', '[10] Button "Close" @(1196,390)')).toBe('tied')
+  })
+
   it('prefers what is on screen and can be pressed when several controls share a name', () => {
     const pick = (lines: string[], name: string): number | undefined => {
       const chosen = selectControlMatch(rankControlMatches(parseControlLines(lines), name))
