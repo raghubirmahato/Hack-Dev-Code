@@ -4194,6 +4194,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'counts of deleted and remaining episodic records.',
       },
       {
+        signature: 'async twinPlaybook(input: UpsertPlaybookInput): Promise<ProceduralPlaybook | undefined>',
+        description: 'A playbook under another name that already tells how to do the same job, so it is brought up to date instead of getting a second one beside it.',
+        parameters: [{ name: 'input', description: 'the playbook about to be stored.' }],
+        returns: 'the known one that has worked most often, or undefined when the name is known or there is none.',
+      },
+      {
         signature: 'async upsertPlaybook(input: UpsertPlaybookInput): Promise<ProceduralPlaybook>',
         description: 'Create or update a procedural playbook keyed by unique `name`. Updating an existing playbook preserves its historical `successCount`, `failureCount`, and `createdAt`.',
         parameters: [{ name: 'input', description: 'playbook name, optional domain, trigger condition, and procedure steps.' }],

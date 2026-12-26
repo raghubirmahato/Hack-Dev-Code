@@ -233,6 +233,36 @@ function isNamed(wanted: string, named: ReadonlySet<string>): boolean {
   return [...named].some(other => other.startsWith('window:') && (other.includes(title) || title.includes(other.slice('window:'.length))))
 }
 
+/** The exact words of the steps that name no window: paths, switches, values and chords. */
+function exactWords(steps: readonly string[]): Set<string> {
+  return new Set(steps.filter(step => !WINDOW_CALL.test(step)).join(' ').replace(CALL_WORDS, ' ').match(EXACT)
+    ?.map(word => word.replace(/^[.:]+|[.:]+$/gu, '').toLowerCase())
+    // The full stop of a sentence makes no word an exact one.
+    .filter(word => word.length >= 3 && /[_./\\+$%\d-]/u.test(word) && !TOOL_NAME.test(word)))
+}
+
+/** What the steps of a playbook name: windows and controls, paths, switches and values. */
+function cuesOf(steps: readonly string[]): Set<string> {
+  const told = steps.filter(step => !step.startsWith('Avoid: '))
+  return new Set([...exactWords(told), ...namedIn(told.filter(step => WINDOW_CALL.test(step)).join(' '))])
+}
+
+/** Share of what two playbooks name together that both name, from which on they are one. */
+const SAME_JOB_SHARE = 0.75
+
+/**
+ * Whether two playbooks tell how to do the same job: they name nearly the same windows, controls, paths and switches.
+ * @param one - the steps of one.
+ * @param other - the steps of the other.
+ * @returns true when they do; false when either names too little to judge by.
+ */
+export function sameJob(one: readonly string[], other: readonly string[]): boolean {
+  const a = cuesOf(one), b = cuesOf(other)
+  if (a.size < 2 || b.size < 2) return false
+  const both = [...a].filter(cue => b.has(cue)).length
+  return both >= 2 && both >= (a.size + b.size - both) * SAME_JOB_SHARE
+}
+
 /**
  * Whether a task did what a playbook says, judged by the exact words of its steps (paths, switches, values, chords) and,
  * for calls that work in windows, by the windows and controls they name. Only calls that ended well count.
@@ -243,8 +273,7 @@ function isNamed(wanted: string, named: ReadonlySet<string>): boolean {
 export function followed(steps: readonly string[], actions: readonly string[]): boolean {
   const told = steps.filter(step => !step.startsWith('Avoid: '))
   const worked = actions.filter(action => action.endsWith('-> ok'))
-  const words = new Set(told.filter(step => !WINDOW_CALL.test(step)).join(' ').replace(CALL_WORDS, ' ').match(EXACT)
-    ?.map(word => word.replace(/^[.:]+|[.:]+$/gu, '').toLowerCase()).filter(word => word.length >= 3 && !TOOL_NAME.test(word)))
+  const words = exactWords(told)
   const wanted = namedIn(told.filter(step => WINDOW_CALL.test(step)).join(' '))
   if (words.size + wanted.size < 2) return false
   const done = worked.join(' ').replace(CALL_WORDS, ' ').toLowerCase().replaceAll('\\\\', '\\')

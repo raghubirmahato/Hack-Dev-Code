@@ -173,12 +173,14 @@ export function registerMemoryTools(ctx: Context, service: MemoryStoreService): 
         if (args.steps === undefined || args.steps.length === 0 || args.steps.every(step => step.trim().length === 0)) {
           throw new ToolArgsError(['steps must contain at least one non-empty string when kind is "playbook"'])
         }
-        const playbook = await service.upsertPlaybook({
+        const given = {
           name: args.name,
           ...args.domain === undefined ? {} : { domain: args.domain },
           trigger: args.trigger,
           steps: args.steps,
-        })
+        }
+        const twin = await service.twinPlaybook(given)
+        const playbook = await service.upsertPlaybook(twin === undefined ? given : { ...given, name: twin.name })
         return {
           kind: 'playbook' as const,
           id: playbook.id,

@@ -9,7 +9,7 @@ import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { createLiveSession, MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import MemoryStoreService from '../src/index.ts'
 import type { Config } from '../src/types.ts'
-import { followed, parseLesson, requestedText, taskRecord } from '../src/lessons.ts'
+import { followed, parseLesson, requestedText, sameJob, taskRecord } from '../src/lessons.ts'
 
 const LESSON = {
   name: 'Deploy script needs region', where: 'folder', trigger: 'Running ./deploy.sh', steps: ['REGION=kx7 ./deploy.sh --two-phase'], avoid: 'plain mode',
@@ -71,6 +71,36 @@ const WORK: [string, object, string?][] = [
   ['bash', { command: './deploy.sh' }, 'error E12: no region'], ['read', { file_path: 'NOTES.old' }],
   ['desktop_type', { text: 'my diary', steps: [{ action: 'type', text: 'more diary' }] }], ['bash', { command: 'REGION=kx7 ./deploy.sh --two-phase' }],
 ]
+
+describe('playbooks for the same job', () => {
+  const open = 'Open it with desktop_open {"app":"Calculator"}.'
+  const first = [open, 'Type and read. desktop_sequence {"steps":[{"action":"element","element_action":"click","name":"C","title":"Calculator"},{"action":"read"}]}']
+  const second = [open, 'Clear, type, then press Enter: desktop_sequence {"steps":[{"action":"element","name":"C","title":"Calculator"},{"action":"keys","keys":"enter"}]}',
+    'Avoid: Do not read the window before Enter.']
+  const other = [open, 'Change the mode. desktop_sequence {"steps":[{"action":"element","name":"Scientific","title":"Calculator"},{"action":"element","name":"Mode"}]}']
+
+  it('are told by what they name, not by their words', () => {
+    expect(sameJob(first, second)).toBe(true)
+    expect(sameJob(first, other)).toBe(false)
+    // Ordinary words before a full stop say nothing.
+    expect(sameJob(['Open the window. Then save.'], ['Close the window. Then save.'])).toBe(false)
+    expect(sameJob(['node build.cjs --site ktm'], ['Run node build.cjs --site ktm in the folder'])).toBe(true)
+  })
+
+  it('become one: the known one is brought up to date, and the tidy merges older ones', async () => {
+    const { ctx } = await host()
+    const store = ctx.memoryStore
+    await store.upsertPlaybook({ name: 'type-and-read', trigger: 'A calculation in Calculator', steps: first })
+    await store.recordPlaybookOutcome('type-and-read', true)
+    expect((await store.twinPlaybook({ name: 'evaluate', trigger: 'An expression', steps: second }))?.name).toBe('type-and-read')
+    expect(await store.twinPlaybook({ name: 'evaluate', domain: 'folder:/x', trigger: 'An expression', steps: second })).toBeUndefined()
+    expect(await store.twinPlaybook({ name: 'mode', trigger: 'Another mode', steps: other })).toBeUndefined()
+    await store.upsertPlaybook({ name: 'evaluate', trigger: 'An expression', steps: second })
+    await store.upsertPlaybook({ name: 'mode', trigger: 'Another mode', steps: other })
+    expect((await store.tidyMemory()).mergedDuplicates).toBe(1)
+    expect((await store.listPlaybooks()).map(({ name }) => name).toSorted()).toEqual(['mode', 'type-and-read'])
+  })
+})
 
 describe('lessons from finished tasks', () => {
   it('stores what a finished task found out and shows it first in that folder only', async () => {
@@ -238,7 +268,9 @@ describe('lessons from finished tasks', () => {
   it('replaces what it noted on the way by what it knows at the end, but keeps what it knew before', async () => {
     const { ctx, adapter } = await host()
     await ctx.memoryStore.upsertPlaybook({ name: 'known-before', trigger: 'always', steps: ['old way'] })
-    const guesses = [{ ...LESSON, name: 'a-guess' }, { ...LESSON, name: 'known-before' }]
+    const guesses = [
+      { ...LESSON, name: 'a-guess', steps: ['./try.sh --fast'] }, { ...LESSON, name: 'known-before', steps: ['./other.sh --level 3'] },
+    ]
     const scripted = adapter.stream.bind(adapter)
     adapter.stream = (options) => {
       adapter.reply = JSON.stringify({ lessons: JSON.stringify(options.messages).includes('unfinished') ? guesses : [LESSON] })

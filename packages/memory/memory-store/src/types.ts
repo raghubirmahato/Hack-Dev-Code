@@ -50,7 +50,7 @@ export interface Config {
 
 /** What one memory tidy removed. */
 export interface TidyMemoryResult {
-  /** Exact duplicates merged into the copy kept. */
+  /** Exact duplicates merged into the copy kept, and playbooks for the same job merged into the better one. */
   readonly mergedDuplicates: number
   /** Stale or excess memories dropped. */
   readonly droppedStale: number

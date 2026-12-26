@@ -14,7 +14,7 @@ import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
 import type {} from '@hackdevcode/dsh-system-prompt'
 import type {} from '@hackdevcode/dsh-tools'
 import { formatMemoryDigest, MEMORY_DIGEST_SECTION } from './digest.ts'
-import { CALL_WORDS, folderDomain } from './lessons.ts'
+import { CALL_WORDS, folderDomain, sameJob } from './lessons.ts'
 import { MemoryStoreError } from './errors.ts'
 import { hasPassed, isStanding, mergeTags, PREFERENCE_TAG } from './preferences.ts'
 import { lookStore } from './looks.ts'
@@ -287,6 +287,25 @@ function rowToPlaybook(row: SqlRow): ProceduralPlaybook {
     createdAt: sqlNumber(row, 'created_at'),
     updatedAt: sqlNumber(row, 'updated_at'),
   }
+}
+
+/** The playbook to keep of several: what worked most often, then in the fewest calls, then the latest. */
+const BEST_PLAYBOOK_FIRST = 'success_count - failure_count DESC, best_calls IS NULL, best_calls, updated_at DESC, id'
+
+/** Drop playbooks that tell the same as a better one of their domain, which takes over how often they worked. */
+function mergePlaybooks(db: DatabaseSync): number {
+  const kept: ProceduralPlaybook[] = []
+  let merged = 0
+  for (const book of db.prepare(`SELECT * FROM procedural_playbooks ORDER BY ${BEST_PLAYBOOK_FIRST}`).all().map(rowToPlaybook)) {
+    const better = kept.find(one => one.domain === book.domain && sameJob(one.steps, book.steps))
+    if (better === undefined) {
+      kept.push(book)
+      continue
+    }
+    db.prepare('UPDATE procedural_playbooks SET success_count = success_count + ? WHERE id = ?').run(book.successCount, better.id)
+    merged += Number(db.prepare('DELETE FROM procedural_playbooks WHERE id = ?').run(book.id).changes)
+  }
+  return merged
 }
 
 /** A word without its common English ending, so "invoice" finds "invoices" and "deploy" finds "deploying". */
@@ -957,7 +976,7 @@ export class MemoryStoreService extends Service {
         }
         merged += Number(remove.run(row.id).changes)
       }
-      return merged
+      return merged + mergePlaybooks(db)
     }))
     const compacted = await this.compactEpisodes({
       olderThanMs: this.staleDays * 86_400_000,
@@ -1042,6 +1061,21 @@ export class MemoryStoreService extends Service {
         remainingCount: remainingRow?.count ?? 0,
       }
     }))
+  }
+
+  /**
+   * A playbook under another name that already tells how to do the same job, so it is brought up to date instead of
+   * getting a second one beside it.
+   * @param input - the playbook about to be stored.
+   * @returns the known one that has worked most often, or undefined when the name is known or there is none.
+   */
+  async twinPlaybook(input: UpsertPlaybookInput): Promise<ProceduralPlaybook | undefined> {
+    const name = input.name.trim(), domain = input.domain?.trim() ?? ''
+    return this.runDb('twinPlaybook', (db) => {
+      if (db.prepare('SELECT 1 FROM procedural_playbooks WHERE name = ?').get(name) !== undefined) return undefined
+      return db.prepare(`SELECT * FROM procedural_playbooks WHERE domain = ? ORDER BY ${BEST_PLAYBOOK_FIRST}`)
+        .all(domain === '' ? 'general' : domain).map(rowToPlaybook).find(known => sameJob(known.steps, input.steps))
+    })
   }
 
   /**

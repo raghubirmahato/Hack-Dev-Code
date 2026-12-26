@@ -22,6 +22,8 @@ import type { EpisodicMemory, ProceduralPlaybook, StoreEpisodeInput, UpsertPlayb
 export interface ReflectionStore {
   /** Add or replace a playbook. */
   upsertPlaybook(input: UpsertPlaybookInput): Promise<ProceduralPlaybook>
+  /** A playbook under another name for the same job. */
+  twinPlaybook(input: UpsertPlaybookInput): Promise<ProceduralPlaybook | undefined>
   /** Read playbooks, those that match a query first. */
   listPlaybooks(filter: { query?: string; limit: number }): Promise<ProceduralPlaybook[]>
   /** Store a fact. */
@@ -358,9 +360,13 @@ export class Reflector {
     const found: unknown = answer?.['lessons']
     const kept = new Set<string>(), fresh = new Set<string>()
     for (const item of tasks.length > 0 && Array.isArray(found) ? found.slice(0, MAX_TASKS) : []) {
-      const lesson = parseLesson(item, folder)
-      if (lesson === undefined) continue
-      const known = await this.store.getPlaybook(lesson.name)
+      const parsed = parseLesson(item, folder)
+      if (parsed === undefined) continue
+      const twin = await this.store.twinPlaybook(parsed)
+      // Written a second time in one answer: the first one stays.
+      if (twin !== undefined && kept.has(twin.name)) continue
+      const lesson = twin === undefined ? parsed : { ...parsed, name: twin.name }
+      const known = twin ?? await this.store.getPlaybook(lesson.name)
       // A lesson that was followed in fewer calls than this conversation needed is not replaced by what this one did,
       // unless something it says failed here.
       const cost = Math.min(...tasks.map(task => task.calls))
