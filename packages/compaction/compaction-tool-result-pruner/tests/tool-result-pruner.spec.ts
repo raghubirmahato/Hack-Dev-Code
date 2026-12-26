@@ -296,6 +296,12 @@ describe('ToolResultPruner session transaction', () => {
     expect(savings).toBeGreaterThan(1_000)
     expect(session.seq).toBe(seqBefore)
     expect(session.surface.replaceGeneration).toBe(0)
+    // The newest part stays whole when it is asked for: the last result here, then everything.
+    const last = prune.estimateSavings(session, 1)
+    expect(last).toBeGreaterThan(0)
+    expect(last).toBeLessThan(savings)
+    expect(prune.estimateSavings(session, 100_000)).toBe(0)
+    expect(prune.pruneSession(session, 100_000).pruned).toHaveLength(0)
     prune.pruneSession(session)
     expect(priceBefore - price()).toBe(savings)
     expect(prune.estimateSavings(session)).toBe(0)

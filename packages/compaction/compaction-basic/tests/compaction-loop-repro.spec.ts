@@ -439,7 +439,7 @@ describe('context-overflow recovery across the real loop and compaction-basic', 
           .map(block => (block.type === 'text' ? block.text : ''))
           .join('') ?? ''
         expect(instruction).toContain('CONTEXT CHECKPOINT COMPACTION')
-        expect(instruction).toContain('What remains to be done (clear next steps)')
+        expect(instruction).toContain('What the person said')
         expect(JSON.stringify(adapter.conversationRequests[0]!.messages)).toContain('OLD HISTORY SENTINEL')
         const retry = JSON.stringify(adapter.conversationRequests[1]!.messages)
         expect(retry).toContain('RECOVERY CHECKPOINT')

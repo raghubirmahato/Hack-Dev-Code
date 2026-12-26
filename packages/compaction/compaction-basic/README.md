@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-This package keeps long agent conversations working near the model's context limit. As token pressure builds, it condenses the oldest history into a summary while preserving recent messages; after a context-overflow error, it condenses and retries. You can also request condensation with `/compact` and optionally trim oversized tool outputs first. Condensation uses one extra model request and retains only its summary text. It cannot reduce the system prompt, tools, or session prefix, or split one indivisible unit such as a single huge tool call.
+This package keeps long agent conversations working near the model's context limit. As token pressure builds, it condenses the oldest history into a summary while preserving recent messages; after a context-overflow error, it condenses and retries. You can also request condensation with `/compact` and optionally trim oversized tool outputs first. Condensation uses one extra model request, usually written beside the work before it is needed, and keeps its summary text together with the person's own messages word for word. It cannot reduce the system prompt, tools, or session prefix, or split one indivisible unit such as a single huge tool call.
 
 ## Table of Contents
 
@@ -59,17 +59,18 @@ You can verify success by watching the conversation continue past the point wher
 
 ### Tuning when condensation starts
 
-All settings are optional. With context window `W`, effective request output cap `O`, and headroom `B`, the default trigger is `floor(min(W × 0.8, W − O − B))`, where `B = 65,536` tokens. Retention keeps the newest 16% of `W − O` verbatim. The table below lists every setting; the generated [configuration catalog](../../../docs/config-catalog.md#hackdevcodedsh-compaction-basic) also includes their types.
+All settings are optional. With context window `W`, effective request output cap `O`, and headroom `B`, the default trigger is `floor(min(W × 0.8, W − O − B, 400,000))`, where `B = 32,768` tokens. Retention keeps the newest 16% of `W − O` verbatim, less in proportion when the 400,000-token ceiling applies. The table below lists every setting; the generated [configuration catalog](../../../docs/config-catalog.md#hackdevcodedsh-compaction-basic) also includes their types.
 
 | Field | Default | Meaning |
 |---|---|---|
 | `thresholdRatio` | `0.8` | Window fraction used in `floor(min(W × thresholdRatio, W − O − headroomTokens))`. |
-| `headroomTokens` | `65536` | Additional pressure headroom beyond the routed output reservation; a non-negative integer. |
+| `maxThresholdTokens` | `400000` | Ceiling on the trigger in very large windows. Replies were measured to start as soon at this size as at half of it. |
+| `headroomTokens` | `32768` | Additional pressure headroom beyond the routed output reservation; a non-negative integer. |
 | `retainRatio` | `0.16` | Recent conversation kept verbatim as a fraction of `W − O`; mutually exclusive with `retainTokens`. |
 | `retainTokens` | — | Absolute recent-conversation budget kept verbatim; mutually exclusive with `retainRatio` and must be below the resolved threshold. |
 | `summarizationProvider` | `''` | Set together with `summarizationModel`; an empty pair uses the model that produced the latest assistant message, then the latest routed request target, then the `AgentOptions` pair. |
 | `summarizationModel` | `''` | Set together with `summarizationProvider`; an empty pair uses the model that produced the latest assistant message, then the latest routed request target, then the `AgentOptions` pair. |
-| `maxTokens` | `headroomTokens` (`65536`) | Positive summary output cap, including any provider-counted reasoning tokens. Explicit per-model caps override explicit global caps; otherwise the cap follows the resolved headroom. |
+| `maxTokens` | `headroomTokens` (`32768`) | Positive summary output cap, including any provider-counted reasoning tokens. Explicit per-model caps override explicit global caps; otherwise the cap follows the resolved headroom. |
 | `compactionRetries` | `1` | Extra condensation attempts after the first when pressure remains above threshold. |
 | `maxOverflowRetries` | `1` | Maximum retries after a confirmed context-window overflow; `0` disables recovery only. |
 | `modelPolicies` | `[]` | Exact `{ provider, model, ...partialPolicy }` overrides for individual model routes. |
@@ -79,23 +80,23 @@ Misconfiguration fails fast: unknown settings, duplicate per-model overrides, in
 
 ### What happens when condensation runs
 
-The oldest balanced span is replaced by one summary message and the recent tail stays verbatim; the conversation continues from the summary. The operation reports how many history items were condensed and the estimated tokens freed. If nothing can be condensed safely — for example the whole conversation is one indivisible unit — nothing changes and nothing is written to the session log. If no model is available to write the summary (no configured target and no routed request yet), condensation fails with a clear error telling you to configure the summarization provider and model or route one request.
+The oldest balanced span is replaced by one summary message and the recent tail stays verbatim; the conversation continues from the summary. From 85% of the trigger on, or earlier when another step as large as the last one would reach it, the summary is written beside the work, so the step that reaches the trigger usually only puts it in place; what was said meanwhile stays verbatim. Models served on this machine or the private network are left out of this, because their server usually answers one request at a time. A summary that has not begun its text after 45 seconds of reasoning is requested once more at the model's least reasoning effort. The operation reports how many history items were condensed and the estimated tokens freed. If nothing can be condensed safely — for example the whole conversation is one indivisible unit — nothing changes and nothing is written to the session log. If no model is available to write the summary (no configured target and no routed request yet), condensation fails with a clear error telling you to configure the summarization provider and model or route one request.
 
 ### Switching models
 
 When a step's selected provider/model differs from the latest durable route, automatic compaction measures the existing history against the destination model's capacity, output reservation, and pressure policy at `agent/pre-step`, before the claimed input is committed to the step, so a failure returns that input to the queue instead of losing it. Once the session holds an assistant message, every summary, including `/compact` and overflow recovery, goes to the model that produced the latest one and uses that model's summary settings; before the first assistant message the summary uses the latest request header and then the `AgentOptions` pair; a newly selected model is not used until it has answered, and an explicitly configured summary target still takes precedence. When the estimate admits a destination that then rejects its first request as too long, overflow recovery therefore summarizes on the model that last answered and retries the destination request. The destination request proceeds only after history falls below its threshold. Failure reports `MODEL_SWITCH_COMPACTION_FAILED` and leaves the previous request header intact; select a larger model or retry after correcting the reported cause. Completed pruning or condensation remains in the session even when a later attempt fails. The output reservation is the latest header's caller-set `maxTokens`; an adapter-defaulted cap is dropped so the destination adapter materializes its own. `auto: false` disables the check.
 
-The destination must have a registered adapter, declared context capacity, and a valid pressure budget even for short history. The default 65,536-token headroom does not fit a window of that size or smaller; set `modelPolicies[].headroomTokens` for that route as in the example above. See the [upgrade guide](../../../docs/upgrade-guide/v0.2.1-alpha.4/model-switch-compaction/guide.md) for migration.
+The destination must have a registered adapter, declared context capacity, and a valid pressure budget even for short history. On a window too small for the default headroom a quarter of its message budget is kept free instead; an explicitly set headroom that does not fit is an error, so set `modelPolicies[].headroomTokens` for that route as in the example above. See the [upgrade guide](../../../docs/upgrade-guide/v0.2.1-alpha.4/model-switch-compaction/guide.md) for migration.
 
 ### On-demand condensation with /compact
 
-With `dsh-command-compact` mounted, type `/compact` in a chat UI to condense immediately, even below the pressure threshold. The command reports how many history items were condensed and the estimated tokens saved. While the agent is mid-turn or condensation is already running, `/compact` reports that condensation is unavailable; prompts you send while it runs are accepted and start after it finishes.
+With `dsh-command-compact` mounted, type `/compact` in a chat UI to condense immediately, even below the pressure threshold. In a conversation of 40,000 tokens or more the newest 10,000 stay verbatim, unless one large step at the end makes up most of it. The command reports how many history items were condensed and the estimated tokens saved. While the agent is mid-turn or condensation is already running, `/compact` reports that condensation is unavailable; prompts you send while it runs are accepted and start after it finishes.
 
 ### Trimming oversized tool outputs
 
 Mount `dsh-compaction-tool-result-pruner` before this package to trim oversized tool results as part of condensation. Trimming makes no model call and can remove the need to summarize at all. It only runs after a condensation trigger qualifies — a below-pressure conversation is never touched.
 
-Trimming rewrites old history, so the provider has to process everything after the first trimmed result again. Under step pressure it therefore runs first only when the estimate says it brings the conversation to 90% of the threshold or less, or when nothing can be summarized. Otherwise the untrimmed history is summarized, and trimming runs only when that summary fails (other than by cancellation) or leaves the conversation above the threshold. If trimming after a failed summary gets below the threshold, the turn continues with a logged warning; otherwise the summary failure is reported. When trimming would not get below the threshold and the summary failed because the provider or its route was unavailable, nothing is trimmed, so the next summary still reads the full results. A model switch and overflow recovery always trim first.
+Trimming rewrites old history, so the provider has to process everything after the first trimmed result again. Under step pressure it therefore runs first only when the estimate says it brings the conversation to 90% of the threshold or less, or when nothing can be summarized. Otherwise the untrimmed history is summarized, and trimming runs only when that summary fails (other than by cancellation) or leaves the conversation above the threshold. If trimming after a failed summary gets below the threshold, the turn continues with a logged warning; otherwise the summary failure is reported. When trimming would not get below the threshold and the summary failed because the provider or its route was unavailable, nothing is trimmed, so the next summary still reads the full results. A model switch and overflow recovery always trim first. When trimming runs first under step pressure, the results in the retained tail, which the model is working with, stay whole. Under step pressure a result that arrived after the model's last message is never trimmed, because the model has not seen it and would only fetch it again; when such a result alone keeps the conversation above the trigger, the turn goes on and the next step can trim it.
 
 -----
 
@@ -178,12 +179,12 @@ Read these pages when the package-level contract is not enough; they move from t
 
 #### What the model sees
 
-After a successful step crosses the threshold, the optional pruner rewrites oversized tool results when that alone frees enough. If a summary is written instead, the next request receives the current system instructions at the head and a checkpoint at the selected range. The checkpoint contains the preamble below, a blank line, `<compacted-summary>`, the returned summary, and `</compacted-summary>`. Other retained conversation messages keep their relative order. Overflow recovery derives its immediate retry from this logged history.
+After a successful step crosses the threshold, the optional pruner rewrites oversized tool results when that alone frees enough. If a summary is written instead, the next request receives the current system instructions at the head and a checkpoint at the selected range. The checkpoint contains the preamble below, a blank line, `<compacted-summary>`, the returned summary, and `</compacted-summary>`. For a range of 4,000 tokens or more a `<person-said>` block follows with the person's own messages from it, word for word: at most 24,000 characters and about an eighth of the range, long pastes cut in their middle, the first and the newest messages kept before those between them. A later checkpoint carries the block on. Other retained conversation messages keep their relative order. Overflow recovery derives its immediate retry from this logged history.
 
 ##### Conversation checkpoint preamble
 
 ```markdown
-This is an automatically generated checkpoint condensing an earlier span of the conversation to free up context. Treat the captured context as established background and build on it without restating it. Continue the task directly from the messages that follow, without acknowledging this checkpoint.
+This is an automatically generated checkpoint condensing an earlier span of the conversation to free up context. Treat the captured context as established background and build on it without restating it. Continue the task directly from the messages that follow, without acknowledging this checkpoint. Look up what it does not hold with earlier_conversation, if you have that tool.
 ```
 
 #### Token effect
@@ -203,18 +204,35 @@ The summarizer receives the logged system head and selected conversation with th
 ##### Compaction instruction (final user message)
 
 ```markdown
-You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.
+You are performing a CONTEXT CHECKPOINT COMPACTION. The conversation above is about to be replaced by what you write now, and the work goes on from it alone. Whatever you leave out is lost.
 
-Include:
-- Current progress and key decisions made
-- Important context, constraints, or user preferences
-- What remains to be done (clear next steps)
-- Any critical data, examples, or references needed to continue
+Start writing at once. Do not plan, count or draft the checkpoint in your thinking: the time and the space for it are shared with the checkpoint itself. Go through the conversation from its beginning to its end and write each thing under its section as you come to it.
 
-Be concise, structured, and focused on helping the next LLM seamlessly continue the work.
+Be complete rather than short. Keep every fact that could matter later, in its exact spelling: names, paths, commands, addresses, identifiers, numbers, dates, limits, error texts, versions. Something mentioned once in passing counts as much as something discussed at length. Leave out only repetition, contents that can be read again from a file or page, and steps that led nowhere and teach nothing.
 
-- Output only the checkpoint text: do not call any tool.
-- If the conversation contains an earlier <compacted-summary> block, preserve facts that are still true and merge newer information into this summary instead of copying it forward.
+Use these sections, and leave one out only when it would be empty:
+
+## Goal
+What the person wants, and for whom or what. When it changed: the goal now, and what it replaced.
+## What the person said
+Every instruction, wish, correction, limit, preference and answer, one line each. Mark what was withdrawn or replaced later.
+## Facts
+Everything learned about the project, its systems, the people and the dates.
+## Done
+Each finished piece of work: what changed, where, why it was done this way, and how it was checked.
+## Decisions and failed attempts
+What was chosen over what and why; what was tried and did not work, and why.
+## Errors
+Each error with its exact text, its cause, and its fix or that it is still open.
+## Files and places
+Each file, folder, page, branch, account or service that matters, with its role and state.
+## State now
+Exactly what was in progress at the end: the file, the place in it, the half-finished step, what is still running.
+## Next
+What remains, in order, with everything promised to the person or found on the way.
+
+Output only the checkpoint: no greeting, no comment, and do not call any tool.
+If the conversation contains an earlier <compacted-summary> block, carry over everything in it that is still true, in the same detail, and add the newer information.
 
 ```
 
@@ -236,6 +254,8 @@ These limits define when automatic condensation is a poor fit or needs special c
 - **Meter accuracy follows the fixed heuristic** — missing reusable provider usage falls back to character count plus structural overhead rather than exact tokenization; image occurrences carry the route adapter's visual-token estimate only on routes whose adapter declares request-image pricing.
 - **An unavailable answering model is not skipped** — the summary goes to the model that produced the latest assistant message even when that model can no longer serve requests, for example after its credentials were revoked or its quota ran out. Until the newly selected model has answered once, `/compact` and pressure compaction fail on that model; send a prompt so the new model answers, or configure `summarizationModel`.
 - **A summary request is not split** — when the summarizing model cannot hold the selected range plus the instruction, for example after its own history overflowed, the summary request fails and no checkpoint is written; configure a larger `summarizationModel`.
+- **A summary written ahead shares the credential** — a rate limit it runs into can make the next step wait, as with any request at the same time.
+- **A summary written ahead can be wasted** — when the conversation ends or is condensed by other means before it reaches the trigger, the request was made for nothing, and its token usage is not in the session log.
 - **Overflow classification is adapter-maintained** — provider wording can change; both DeepSeek adapters normalize recognized context-limit failures to `CONTEXT_WINDOW_EXCEEDED`.
 - **Some indivisible-unit and envelope-only overflow remains outside surface compaction** — recovery cannot shrink system/tools/prefix, split an indivisible non-tool node, or repair a tool unit whose non-prunable remainder still exceeds the window. The optional pruner can shrink text-bearing tool-result bulk inside an otherwise indivisible pair.
 - **`compactRegion` requires an open turn** — a manual call on a fully-closed session throws ("no open turn") rather than compacting.

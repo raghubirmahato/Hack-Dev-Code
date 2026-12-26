@@ -6,7 +6,7 @@
 
 import { Context, Service } from '@hackdevcode/cordis'
 import z from '@hackdevcode/schemastery'
-import { CompactionEngine, ManualCompactionError } from '@hackdevcode/dsh-compaction'
+import { CompactionEngine, isCompactCheckpointSource, ManualCompactionError } from '@hackdevcode/dsh-compaction'
 import type { CompactionResult, CompactionTrigger } from '@hackdevcode/dsh-compaction'
 import type { EpochHeader, Session, SessionSeq } from '@hackdevcode/dsh-session'
 import type { ProjectionHandle } from '@hackdevcode/dsh-session-projection'
@@ -14,6 +14,7 @@ import { CONTEXT_WINDOW_EXCEEDED_CODE, HarnessError, LlmError } from '@hackdevco
 import type { LlmCallConfig } from '@hackdevcode/dsh-llm'
 import { assertNever } from '@hackdevcode/dsh-util-values'
 import type { Agent, ModelSelection, PreStepDecision } from '@hackdevcode/dsh-agent'
+import type { TokenMeasurement } from '@hackdevcode/dsh-token-meter'
 import type { CommandId } from '@hackdevcode/dsh-commands/types'
 // Type-only: makes the optional sibling service available to `ctx.get()`.
 import type {} from '@hackdevcode/dsh-compaction-tool-result-pruner'
@@ -27,8 +28,10 @@ import {
 } from './config.ts'
 import {
   assertNoActiveCompaction,
+  buildSummarizationInput,
   compactSurfaceRegion,
   selectCompactableRange,
+  validateSurfaceRegion,
 } from './region.ts'
 import { summarizeWithLlm } from './summarizer.ts'
 import type { SummarizationInput, SummaryResult, SummaryRoute } from './summarizer.ts'
@@ -53,6 +56,21 @@ function completeRoute(route: { provider?: string; model?: string } | undefined)
   if (route?.provider === undefined || route.provider.length === 0
     || route.model === undefined || route.model.length === 0) return undefined
   return { provider: route.provider, model: route.model }
+}
+
+/** Whether a span holds nothing but the checkpoint before, which would only lose detail when it is condensed again. */
+function isOnlyCheckpoint(session: Session, span: { readonly start: SessionSeq; readonly end: SessionSeq }): boolean {
+  if (span.start !== span.end) return false
+  // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
+  const event = session.eventAt(span.start)
+  return event?.type === 'user/message' && isCompactCheckpointSource(event.data.source)
+}
+
+/** Whether every node of a span is still on the surface, side by side. */
+function spanIsOnSurface(session: Session, seqs: readonly SessionSeq[]): boolean {
+  const { nodes } = session.surface
+  const start = nodes.indexOf(seqs[0] as SessionSeq)
+  return start !== -1 && seqs.every((seq, index) => nodes[start + index] === seq)
 }
 
 /** Whether two routes name the same provider and model. */
@@ -147,6 +165,55 @@ function conversationTarget(
  */
 const PRUNE_FIRST_THRESHOLD_SHARE = 0.9
 
+/** Has the pruner shorten every result except those the model has not seen yet, which it would only fetch again. */
+const UNSEEN_ONLY = 1
+
+/** From this share of the threshold on, the coming checkpoint is written beside the work, so that nobody waits for it. */
+const PREPARE_THRESHOLD_SHARE = 0.85
+
+/** It may begin earlier, but not before this share, when another step like the last one would reach the threshold. */
+const PREPARE_EARLIEST_SHARE = 0.5
+
+/** A checkpoint that could not be written ahead is tried again once the conversation grew by this share of the threshold. */
+const PREPARE_AGAIN_SHARE = 0.05
+
+/** A manual compaction of a conversation at least this long leaves its newest part as it is. */
+const MANUAL_TAIL_FROM_TOKENS = 40_000
+const MANUAL_TAIL_TOKENS = 10_000
+
+/** A checkpoint written ahead of time for a span that is still on the surface. */
+interface PreparedSummary {
+  readonly seqs: readonly SessionSeq[]
+  /** The threshold it was written for; a model with more room needs another span. */
+  readonly thresholdTokens: number
+  /** The summary, or undefined when it failed; it never rejects. */
+  readonly summary: Promise<SummaryResult | undefined>
+  readonly controller: AbortController
+}
+
+/**
+ * Wait for work that others may still want, but no longer than the caller does.
+ * @param work - the work, which goes on when the wait ends early.
+ * @param signal - ends the wait.
+ * @returns what the work returns.
+ */
+async function waitFor<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (signal === undefined) return work
+  signal.throwIfAborted()
+  let stop: (() => void) | undefined
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_resolve, reject) => {
+        stop = () => { reject(signal.reason instanceof Error ? signal.reason : new Error('aborted', { cause: signal.reason })) }
+        signal.addEventListener('abort', stop, { once: true })
+      }),
+    ])
+  } finally {
+    if (stop !== undefined) signal.removeEventListener('abort', stop)
+  }
+}
+
 const thresholdRatioSchema = z.number()
 const maxThresholdTokensSchema = z.number().step(1).min(1)
 const headroomTokensSchema = z.number().step(1).min(0)
@@ -209,12 +276,21 @@ export class BasicCompactionEngine extends CompactionEngine {
   private readonly switchDestinations = new WeakMap<Session, SummaryRoute>()
   /** Registered at construction; `summarize()` awaits it, so no read precedes readiness. */
   private readonly answeredRoute: Promise<ProjectionHandle<AnsweredRoute>>
+  /** Checkpoints written ahead of time, at most one per Session. */
+  private readonly ahead = new WeakMap<Session, PreparedSummary>()
+  private readonly aheadRunning = new Set<AbortController>()
+  /** The size of each Session's request at its last step, which tells how fast it grows. */
+  private readonly lastTotals = new WeakMap<Session, number>()
+  /** The size from which on a failed preparation is tried again. */
+  private readonly prepareAgainAt = new WeakMap<Session, number>()
 
   constructor(ctx: Context, config: BasicCompactionConfig = {}) {
     super(ctx)
     this.config = resolveConfig(config)
     this.answeredRoute = this.ctx.sessionProjections.register(answeredRouteProjectionDefinition)
     if (this.config.auto) this._registerAutomaticCompaction()
+    this.ctx.effect(() => () => { for (const controller of this.aheadRunning) controller.abort() }, 'compaction-basic.ahead')
+    this.ctx.on('session/disposed', (session) => { this.dropAhead(session) })
   }
 
   /** Fail plugin activation when the answered-route projection cannot register. */
@@ -413,6 +489,7 @@ export class BasicCompactionEngine extends CompactionEngine {
       case 'pressure':
         return this.compactPressure(agent, header, signal, false)
       case 'context-overflow': {
+        this.dropAhead(agent.session)
         this.ctx.get('toolResultPruner')?.pruneSession(agent.session)
         const measurement = this.ctx.tokenMeter.measure(agent.session)
         const range = selectCompactableRange(agent.session, measurement, 0)
@@ -456,22 +533,39 @@ export class BasicCompactionEngine extends CompactionEngine {
       info.context.contextWindow,
       reservedCompletionTokens(header, info.defaultMaxTokens),
     )
-    if (measurement.totalTokens < spec.thresholdTokens) return null
+    const growth = Math.max(0, measurement.totalTokens - (this.lastTotals.get(agent.session) ?? measurement.totalTokens))
+    this.lastTotals.set(agent.session, measurement.totalTokens)
+    if ((this.ahead.get(agent.session)?.thresholdTokens ?? spec.thresholdTokens) < spec.thresholdTokens) this.dropAhead(agent.session)
+    if (measurement.totalTokens < spec.thresholdTokens) {
+      // A server on this machine usually answers one request at a time, so the step would wait behind the checkpoint.
+      const beside = info.local !== true || spec.summarizationProvider !== ''
+      if (!requireBelowThreshold && beside) this.prepareAhead(agent, measurement, growth, spec.thresholdTokens, spec.retainTokens)
+      return null
+    }
 
     let prunable = pruner !== undefined
-    // A switch destination may have a window too small for the unpruned history, so it always prunes first.
-    if (pruner !== undefined && (requireBelowThreshold
-      || measurement.totalTokens - pruner.estimateSavings(agent.session) <= spec.thresholdTokens * PRUNE_FIRST_THRESHOLD_SHARE
-      || selectCompactableRange(agent.session, measurement, spec.retainTokens) === null)) {
-      prunable = false
-      pruner.pruneSession(agent.session)
+    // A switch destination may have a window too small for the unpruned history, so it always prunes first, and all of it.
+    const span = selectCompactableRange(agent.session, measurement, spec.retainTokens)
+    const pruneAll = requireBelowThreshold || span === null || isOnlyCheckpoint(agent.session, span)
+    // Otherwise the results the model is working with stay whole.
+    const keepTokens = requireBelowThreshold ? 0 : pruneAll ? UNSEEN_ONLY : Math.max(UNSEEN_ONLY, spec.retainTokens)
+    const enough = spec.thresholdTokens * PRUNE_FIRST_THRESHOLD_SHARE
+    // Shortening results inside a span whose checkpoint is written already would only make that one useless.
+    const written = this.aheadOf(agent.session) !== undefined
+    const remaining = pruner === undefined ? 0 : measurement.totalTokens - pruner.estimateSavings(agent.session, keepTokens)
+    if (pruner !== undefined && (pruneAll || (!written && remaining <= enough))) {
+      prunable = !pruneAll
+      pruner.pruneSession(agent.session, keepTokens)
       measurement = meter.measure(agent.session, header)
       if (measurement.totalTokens < spec.thresholdTokens) return null
     }
 
     let result: CompactionResult | null = null
     for (let attempt = 0; attempt <= spec.compactionRetries; attempt += 1) {
-      const range = selectCompactableRange(agent.session, measurement, spec.retainTokens)
+      const ahead = this.aheadOf(agent.session)
+      const range = ahead === undefined
+        ? selectCompactableRange(agent.session, measurement, spec.retainTokens)
+        : { start: ahead.seqs[0] as SessionSeq, end: ahead.seqs.at(-1) as SessionSeq }
       if (range === null) {
         if (result === null && !requireBelowThreshold) return null
         throw new Error(
@@ -480,13 +574,19 @@ export class BasicCompactionEngine extends CompactionEngine {
         )
       }
       try {
-        result = await this.compactRegion(range.start, range.end, agent, signal)
+        result = ahead === undefined
+          ? await this.compactRegion(range.start, range.end, agent, signal)
+          : await this.compactSpan(range.start, range.end, agent, signal, ahead)
+        this.ahead.delete(agent.session)
+        this.prepareAgainAt.delete(agent.session)
       } catch (error: unknown) {
+        // After a stop the checkpoint is still being written, and the next turn can use it.
+        if (!signal.aborted) this.dropAhead(agent.session)
         if (signal.aborted || pruner === undefined || !prunable) throw error
         // A prune that neither clears the threshold nor helps the next summary would only cost it the original results.
-        const prunedTokens = meter.measure(agent.session, header).totalTokens - pruner.estimateSavings(agent.session)
+        const prunedTokens = meter.measure(agent.session, header).totalTokens - pruner.estimateSavings(agent.session, UNSEEN_ONLY)
         if (prunedTokens >= spec.thresholdTokens && !mayFitWhenShorter(error)) throw error
-        pruner.pruneSession(agent.session)
+        pruner.pruneSession(agent.session, UNSEEN_ONLY)
         measurement = meter.measure(agent.session, header)
         if (measurement.totalTokens >= spec.thresholdTokens) throw error
         this.ctx.logger.warn(
@@ -496,13 +596,17 @@ export class BasicCompactionEngine extends CompactionEngine {
         return null
       }
       measurement = meter.measure(agent.session, header)
+      this.lastTotals.set(agent.session, measurement.totalTokens)
       if (measurement.totalTokens < spec.thresholdTokens) return result
       if (pruner !== undefined && prunable) {
         prunable = false
-        pruner.pruneSession(agent.session)
+        pruner.pruneSession(agent.session, UNSEEN_ONLY)
         measurement = meter.measure(agent.session, header)
         if (measurement.totalTokens < spec.thresholdTokens) return result
       }
+      // What keeps it above is a result the model has yet to see; once it has, the next step can shorten that one.
+      if (!requireBelowThreshold && pruner !== undefined
+        && measurement.totalTokens - pruner.estimateSavings(agent.session) < spec.thresholdTokens) return result
     }
 
     throw new Error(
@@ -526,8 +630,20 @@ export class BasicCompactionEngine extends CompactionEngine {
     agent: Agent,
     signal?: AbortSignal,
   ): Promise<CompactionResult> {
+    return this.compactSpan(start, end, agent, signal)
+  }
+
+  /** Condense a span inside the open turn, with the checkpoint that was written ahead for it when there is one. */
+  private compactSpan(
+    start: SessionSeq, end: SessionSeq, agent: Agent, signal?: AbortSignal, ahead?: PreparedSummary,
+  ): Promise<CompactionResult> {
+    const dependencies = this.regionDependencies()
     return compactSurfaceRegion(
-      this.regionDependencies(),
+      ahead === undefined ? dependencies : {
+        ...dependencies,
+        summarize: async (input, owner, abort) =>
+          await waitFor(ahead.summary, abort) ?? await this.summarize(input, owner, abort),
+      },
       agent.session,
       start,
       end,
@@ -535,6 +651,55 @@ export class BasicCompactionEngine extends CompactionEngine {
       { owner: 'current-turn', stability: 'whole-surface' },
       signal,
     )
+  }
+
+  /**
+   * Begin the coming checkpoint while the conversation goes on, once the threshold is near. The span that is condensed
+   * no longer changes, so what is written now is as good as what would be written later, and the step that reaches the
+   * threshold only has to put it in place.
+   */
+  private prepareAhead(
+    agent: Agent, measurement: TokenMeasurement, growth: number, thresholdTokens: number, retainTokens: number,
+  ): void {
+    const { session } = agent
+    const near = measurement.totalTokens >= thresholdTokens * PREPARE_THRESHOLD_SHARE
+      || (measurement.totalTokens >= thresholdTokens * PREPARE_EARLIEST_SHARE && measurement.totalTokens + growth >= thresholdTokens)
+    if (!near) return
+    if (this.aheadOf(session) !== undefined || measurement.totalTokens < (this.prepareAgainAt.get(session) ?? 0)) return
+    // Shortening old tool results may be enough when the threshold is reached, also after another step like the last one.
+    const savings = this.ctx.get('toolResultPruner')?.estimateSavings(session, retainTokens) ?? 0
+    const then = Math.max(thresholdTokens, measurement.totalTokens + growth)
+    if (then - savings <= thresholdTokens * PRUNE_FIRST_THRESHOLD_SHARE) return
+    const range = selectCompactableRange(session, measurement, retainTokens)
+    if (range === null || isOnlyCheckpoint(session, range)) return
+    const { shadowedSeqs } = validateSurfaceRegion(session, range.start, range.end)
+    const controller = new AbortController()
+    this.aheadRunning.add(controller)
+    const summary = this.summarize(buildSummarizationInput(session, shadowedSeqs), agent, controller.signal)
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          this.ctx.logger.warn(`compaction-basic: writing a checkpoint ahead failed: ${error instanceof Error ? error.message : String(error)}`)
+          if (this.ahead.get(session)?.controller === controller) this.ahead.delete(session)
+          this.prepareAgainAt.set(session, measurement.totalTokens + thresholdTokens * PREPARE_AGAIN_SHARE)
+        }
+        return undefined
+      })
+      .finally(() => { this.aheadRunning.delete(controller) })
+    this.ahead.set(session, { seqs: [...shadowedSeqs], thresholdTokens, summary, controller })
+  }
+
+  /** The checkpoint written ahead, while the span it condenses is still there unchanged. */
+  private aheadOf(session: Session): PreparedSummary | undefined {
+    const prepared = this.ahead.get(session)
+    if (prepared === undefined || spanIsOnSurface(session, prepared.seqs)) return prepared
+    this.dropAhead(session)
+    return undefined
+  }
+
+  /** Give up a checkpoint written ahead. */
+  private dropAhead(session: Session): void {
+    this.ahead.get(session)?.controller.abort()
+    this.ahead.delete(session)
   }
 
   /**
@@ -556,11 +721,19 @@ export class BasicCompactionEngine extends CompactionEngine {
         const operationSignal = AbortSignal.any([agentSignal, signal])
         try {
           operationSignal.throwIfAborted()
-          const range = selectCompactableRange(
-            agent.session,
-            this.ctx.tokenMeter.measure(agent.session),
-            0,
-          )
+          this.dropAhead(agent.session)
+          this.prepareAgainAt.delete(agent.session)
+          const measurement = this.ctx.tokenMeter.measure(agent.session)
+          // The last exchange is what the next message is about, so it stays as it is when there is enough before it.
+          const older = measurement.surfaceTokens >= MANUAL_TAIL_FROM_TOKENS
+            ? selectCompactableRange(agent.session, measurement, MANUAL_TAIL_TOKENS)
+            : null
+          // One large step at the end can make up most of the conversation; keeping it would condense almost nothing.
+          const until = older === null ? -1 : measurement.nodes.findIndex(node => node.seq === older.end)
+          const condensed = measurement.nodes.slice(0, until + 1).reduce((sum, node) => sum + node.tokens, 0)
+          const range = older !== null && condensed >= measurement.surfaceTokens / 2
+            ? older
+            : selectCompactableRange(agent.session, measurement, 0)
           if (range === null) return null
           return await compactSurfaceRegion(
             this.regionDependencies(),

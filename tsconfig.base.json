@@ -792,6 +792,7 @@
       "@hackdevcode/dsh-tool-bash-persistent": ["./packages/shell/tool-bash-persistent/src"],
       "@hackdevcode/dsh-tool-cordis": ["./packages/extensions/tool-cordis/src"],
       "@hackdevcode/dsh-tool-document": ["./packages/document/tool-document/src"],
+      "@hackdevcode/dsh-tool-earlier-conversation": ["./packages/compaction/tool-earlier-conversation/src"],
       "@hackdevcode/dsh-tool-fs": ["./packages/fs/tool-fs/src"],
       "@hackdevcode/dsh-tool-fs-search": ["./packages/fs/tool-fs-search/src"],
       "@hackdevcode/dsh-tool-goal": ["./packages/goal/tool-goal/src"],

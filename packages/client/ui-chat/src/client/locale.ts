@@ -172,6 +172,7 @@ export const en = {
   'message.compaction': 'Context compacted',
   'message.inheritedHistory': 'Inherited history above',
   'message.compaction.running': 'Compacting context…',
+  'message.compaction.runningManual': 'Compacting context… You can keep writing; your message is sent afterwards.',
   'message.compaction.completed': 'Compacted {items} history items (~{tokens} tokens)',
   'message.compaction.open': 'View compaction summary in the sidebar',
   'message.compaction.notFound': 'Summary unavailable: the preview service is unavailable, or the summary record is missing, empty or invalid.',

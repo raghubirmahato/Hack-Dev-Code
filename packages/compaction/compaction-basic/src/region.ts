@@ -24,6 +24,11 @@ import { SessionSeq, type Session, type SessionEvent } from '@hackdevcode/dsh-se
 import type { Agent } from '@hackdevcode/dsh-agent'
 import { frameSummary } from './summarizer.ts'
 import type { SummarizationInput, SummaryResult } from './summarizer.ts'
+import { wordsOfThePerson } from './said.ts'
+
+/** A shorter span than this gets no room for the person's own words beyond those an earlier checkpoint carried. */
+const SAID_FROM_TOKENS = 4_000
+
 interface RegionDependencies {
   readonly meter: TokenMeter
   summarize(input: SummarizationInput, agent: Agent, signal?: AbortSignal): Promise<SummaryResult>
@@ -335,7 +340,7 @@ export function assertNoActiveCompaction(session: Session, stage: string): void 
 }
 
 /** Validate one requested surface-position span before asynchronous work begins. */
-function validateSurfaceRegion(session: Session, start: SessionSeq, end: SessionSeq): SurfaceSelection {
+export function validateSurfaceRegion(session: Session, start: SessionSeq, end: SessionSeq): SurfaceSelection {
   const nodes = session.surface.nodes
   const startIdx = nodes.indexOf(start)
   const endIdx = nodes.indexOf(end)
@@ -413,14 +418,24 @@ async function summarizeCompaction(
         validateSurfaceRegion(agent.session, prepared.start, prepared.end))
     }
   }
-  const checkpointMessage = createUserMessage({
-    content: frameSummary(summaryResult.summary),
+  const checkpoint = (said: string): UserMessage => createUserMessage({
+    content: frameSummary(summaryResult.summary, said),
     source: compactCheckpointSource(compactionId, sourceCommandId),
   })
+  // About an eighth of what the span costs may go to the person's own words, which are what a summary most often bends.
+  // In a short span they would cost more than they save.
+  const said = wordsOfThePerson(
+    prepared.input.messages, prepared.shadowedRouteTokenCount < SAID_FROM_TOKENS ? 0 : Math.floor(prepared.shadowedRouteTokenCount / 2),
+  )
+  let checkpointMessage = checkpoint(said)
   // The checkpoint is text-only, so its fixed-heuristic price IS its route
   // price; comparing it against the span's route price asks the real
   // question — does the replacement lower the next request's pressure.
-  const framedSummaryTokenCount = dependencies.meter.estimateMessage(checkpointMessage)
+  let framedSummaryTokenCount = dependencies.meter.estimateMessage(checkpointMessage)
+  if (said !== '' && framedSummaryTokenCount >= prepared.shadowedRouteTokenCount) {
+    checkpointMessage = checkpoint('')
+    framedSummaryTokenCount = dependencies.meter.estimateMessage(checkpointMessage)
+  }
   if (framedSummaryTokenCount >= prepared.shadowedRouteTokenCount) {
     throw new Error(
       `summary is not smaller than the shadowed content (${framedSummaryTokenCount} estimated framed tokens >= ${prepared.shadowedRouteTokenCount})`,
@@ -547,7 +562,7 @@ function completeCompaction(
  * @param shadowedSeqs - the surface-node seqs, in order, being compacted.
  * @returns the replayed conversation prefix to condense.
  */
-function buildSummarizationInput(
+export function buildSummarizationInput(
   session: Session,
   shadowedSeqs: readonly SessionSeq[],
 ): SummarizationInput {

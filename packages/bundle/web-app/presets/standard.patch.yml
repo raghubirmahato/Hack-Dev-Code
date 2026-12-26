@@ -92,6 +92,9 @@
                   thresholdChars: 8192
                   headChars: 4096
                   tailChars: 1024
+              # Exact messages and results that the two above took out of the model's view.
+              - id: tool-earlier-conversation
+                name: '@hackdevcode/dsh-tool-earlier-conversation'
           - id: delegation
             name: cordis:group
             group: true

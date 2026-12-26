@@ -5,7 +5,7 @@ import BasicCompactionEngine from '@hackdevcode/dsh-compaction-basic'
 import type { BasicCompactionConfig } from '@hackdevcode/dsh-compaction-basic'
 import { selectCompactableRange } from '@hackdevcode/dsh-compaction-basic/src/region.ts'
 import { answeredRouteProjectionDefinition } from '@hackdevcode/dsh-compaction-basic/src/answered-route.ts'
-import { frameSummary } from '@hackdevcode/dsh-compaction-basic/src/summarizer.ts'
+import { frameSummary, summarizeWithLlm } from '@hackdevcode/dsh-compaction-basic/src/summarizer.ts'
 import type { SummarizationInput, SummaryResult } from '@hackdevcode/dsh-compaction-basic/src/summarizer.ts'
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { CompactionId } from '@hackdevcode/dsh-compaction/types'
@@ -122,6 +122,16 @@ function promptInput(text: string): SummarizationInput {
   })] }
 }
 
+/** The model's next message, after which it has seen every result before it. */
+function answered(session: Session, turn: number): void {
+  session.append('step/start', { turn, step: 2 })
+  session.append('assistant/message', {
+    stream: [], turn, step: 2,
+    message: createMessage({ role: 'assistant', content: [{ type: 'text', text: 'ok' }], source: { kind: 'model', provider: MODEL, model: MODEL } }),
+  }, { surfaceOp: 'append' })
+  session.append('step/end', { turn, step: 2 })
+}
+
 /**
  * Closed two-message turns followed by one open turn for durable compaction events.
  * A `system` text puts a `system/message` at surface node 0 before turn 1's user message.
@@ -170,7 +180,7 @@ async function conversation(ctx: Context, turns = 4, text = 'fixture '.repeat(40
   return session
 }
 
-async function toolConversation(ctx: Context): Promise<Session> {
+async function toolConversation(ctx: Context, seen = true): Promise<Session> {
   const session = await createDetachedSession(ctx, { id: brandString<SessionId>('tools') })
   for (let turn = 1; turn <= 3; turn += 1) {
     const callId = brandString<ToolCallId>(`call-${turn}`)
@@ -213,6 +223,7 @@ async function toolConversation(ctx: Context): Promise<Session> {
       }),
     }, { surfaceOp: 'append' })
     session.append('step/end', { turn, step: 1 })
+    if (turn === 3 && seen) answered(session, turn)
     session.append('turn/end', { turn, reason: { kind: 'completed' } })
   }
   session.append('turn/start', { turn: 4 })
@@ -220,7 +231,7 @@ async function toolConversation(ctx: Context): Promise<Session> {
 }
 
 /** One closed routed tool step followed by an open turn for rewrite events. */
-async function oversizedToolResult(ctx: Context, chars = 3_000, withCompactablePrompt = false): Promise<Session> {
+async function oversizedToolResult(ctx: Context, chars = 3_000, withCompactablePrompt = false, seen = false): Promise<Session> {
   const session = await createDetachedSession(ctx, { id: brandString<SessionId>(`oversized-tool-${chars}`) })
   const callId = brandString<ToolCallId>('oversized')
   session.append('turn/start', { turn: 1 })
@@ -260,6 +271,7 @@ async function oversizedToolResult(ctx: Context, chars = 3_000, withCompactableP
     meta: { presentation: 'preserved' },
   }, { surfaceOp: 'append' })
   session.append('step/end', { turn: 1, step: 1 })
+  if (seen) answered(session, 1)
   session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
   session.append('turn/start', { turn: 2 })
   return session
@@ -332,12 +344,12 @@ describe('compact configuration and defaults', () => {
 
     expect(resolved).toEqual({
       thresholdRatio: 0.8,
-      maxThresholdTokens: 262_144,
-      headroomTokens: 65_536,
+      maxThresholdTokens: 400_000,
+      headroomTokens: 32_768,
       retainRatio: 0.16,
       summarizationProvider: '',
       summarizationModel: '',
-      maxTokens: 65_536,
+      maxTokens: 32_768,
       compactionRetries: 1,
       maxOverflowRetries: 1,
       modelPolicies: [],
@@ -449,12 +461,12 @@ describe('compact configuration and defaults', () => {
   })
 
   it.each([
-    [1_048_576, 256_000, 727_040, 126_812],
+    [1_048_576, 256_000, 759_808, 126_812],
     [1_000_000, 0, 800_000, 160_000],
     [1_000_000, 100_000, 800_000, 144_000],
     [1_000_000, 134_464, 800_000, 138_485],
-    [1_000_000, 256_000, 678_464, 119_040],
-  ])('reserves 64K headroom in window %i with output cap %i', (window, output, threshold, retained) => {
+    [1_000_000, 256_000, 711_232, 119_040],
+  ])('reserves 32K headroom in window %i with output cap %i', (window, output, threshold, retained) => {
     // Without the threshold ceiling, so the window fraction and the headroom decide alone.
     const policy = resolveTargetPolicy(resolveConfig({ maxThresholdTokens: window }), { provider: MODEL, model: MODEL })
 
@@ -468,11 +480,14 @@ describe('compact configuration and defaults', () => {
   it('caps the threshold of a very large window and shrinks the retained tail with it', () => {
     const policy = resolveTargetPolicy(resolveConfig({}), { provider: MODEL, model: MODEL })
     const spec = resolveCompactSpec(policy, 1_000_000, 0)
-    expect(spec.thresholdTokens).toBe(262_144)
+    expect(spec.thresholdTokens).toBe(400_000)
     // The tail keeps its 0.16 / 0.8 share of the threshold.
-    expect(spec.retainTokens).toBe(52_428)
+    expect(spec.retainTokens).toBe(80_000)
     // A small window is limited by its headroom, not the ceiling.
     expect(resolveCompactSpec(policy, 128_000, 0).thresholdTokens).toBe(96_000)
+    expect(resolveCompactSpec(policy, 65_536, 0).thresholdTokens).toBe(49_152)
+    // A 200K model with a 64K answer keeps more than half of its window for the conversation.
+    expect(resolveCompactSpec(policy, 200_000, 64_000).thresholdTokens).toBe(103_232)
     const perModel = resolveTargetPolicy(resolveConfig({
       modelPolicies: [{ provider: MODEL, model: MODEL, maxThresholdTokens: 500_000 }],
     }), { provider: MODEL, model: MODEL })
@@ -1016,7 +1031,7 @@ describe('optional model-free tool-result pruning', () => {
       thresholdRatio: 0.5,
       retainTokens: 50,
     })
-    const session = await oversizedToolResult(ctx)
+    const session = await oversizedToolResult(ctx, 3_000, false, true)
 
     expect(ctx.tokenMeter.measure(session).totalTokens).toBeGreaterThanOrEqual(500)
     expect(await compactIfNeeded(compact, session)).toBeNull()
@@ -1045,13 +1060,13 @@ describe('optional model-free tool-result pruning', () => {
   }
 
   /** Tokens of a fixture session and what pruning would free from it. */
-  async function priced(create: (ctx: Context) => Promise<Session>): Promise<{ total: number; savings: number }> {
+  async function priced(create: (ctx: Context) => Promise<Session>, keepTokens = 0): Promise<{ total: number; savings: number }> {
     const ctx = createContext(100_000)
     onTestFinished(() => ctx.fiber.dispose())
     const session = await create(ctx)
     return {
       total: ctx.tokenMeter.measure(session).totalTokens,
-      savings: new ToolResultPruner(ctx, pruneConfig).estimateSavings(session),
+      savings: new ToolResultPruner(ctx, pruneConfig).estimateSavings(session, keepTokens),
     }
   }
 
@@ -1059,7 +1074,7 @@ describe('optional model-free tool-result pruning', () => {
     session.snapshotEvents().filter(event => event.type === 'compaction/prune').length
 
   it('summarizes the unpruned surface when pruning is insufficient', async () => {
-    const { ctx, compact } = pressured(2_000)
+    const { ctx, compact } = pressured(2_050)
     const session = await toolConversation(ctx)
 
     expect(await compactIfNeeded(compact, session)).not.toBeNull()
@@ -1070,13 +1085,14 @@ describe('optional model-free tool-result pruning', () => {
   })
 
   it('prunes first only when that brings the request to 90% of the threshold', async () => {
-    const { total, savings } = await priced(toolConversation)
+    const { total, savings } = await priced(ctx => toolConversation(ctx), 50)
     const after = total - savings
     const enough = pressured(Math.ceil(after / 0.9))
     const pruned = await toolConversation(enough.ctx)
     expect(await compactIfNeeded(enough.compact, pruned)).toBeNull()
     expect(enough.compact.calls).toHaveLength(0)
-    expect(prunes(pruned)).toBe(3)
+    // The newest result is what the model is working with, so it stays whole.
+    expect(prunes(pruned)).toBe(2)
 
     // Below the threshold, but not by enough to pay for the lost prefix cache.
     const small = pressured(Math.ceil(after / 0.9) - 2)
@@ -1086,8 +1102,168 @@ describe('optional model-free tool-result pruning', () => {
     expect(prunes(summarized)).toBe(0)
   })
 
+  it('writes the checkpoint ahead near the threshold and only puts it in place when it is reached', async () => {
+    const { total } = await priced(ctx => toolConversation(ctx))
+    const at = (threshold: number) => {
+      const ctx = createContext(100_000)
+      onTestFinished(() => ctx.fiber.dispose())
+      return { ctx, compact: new TestCompactionEngine(ctx, {
+        headroomTokens: 0, maxTokens: 8192, auto: false, thresholdRatio: 0.8, maxThresholdTokens: threshold, retainTokens: 50,
+      }) }
+    }
+    const early = at(total * 2)
+    expect(await compactIfNeeded(early.compact, await toolConversation(early.ctx))).toBeNull()
+    expect(early.compact.calls).toHaveLength(0)
+
+    const { ctx, compact } = at(total + 20)
+    const session = await toolConversation(ctx)
+    expect(await compactIfNeeded(compact, session)).toBeNull()
+    expect(compact.calls).toHaveLength(1)
+    const generation = session.surface.replaceGeneration
+    // Asked again before anything changed, it does not begin a second one.
+    expect(await compactIfNeeded(compact, session)).toBeNull()
+    expect(compact.calls).toHaveLength(1)
+    expect(session.surface.replaceGeneration).toBe(generation)
+
+    const newest = session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'one more thing '.repeat(40) }], source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    const result = await compactIfNeeded(compact, session)
+    expect(result?.summary).toEqual([{ type: 'text', text: 'small checkpoint' }])
+    expect(compact.calls).toHaveLength(1)
+    // What was said meanwhile is not in the checkpoint, so it stays.
+    expect(session.surface.nodes).toContain(newest.seq)
+  })
+
+  it('begins the checkpoint earlier when the next step like the last one would reach the threshold', async () => {
+    const { total } = await priced(ctx => toolConversation(ctx))
+    const ctx = createContext(100_000)
+    onTestFinished(() => ctx.fiber.dispose())
+    const compact = new TestCompactionEngine(ctx, {
+      headroomTokens: 0, maxTokens: 8192, auto: false, thresholdRatio: 0.8, maxThresholdTokens: Math.ceil(total * 1.6), retainTokens: 50,
+    })
+    const session = await toolConversation(ctx)
+    expect(await compactIfNeeded(compact, session)).toBeNull()
+    expect(compact.calls).toHaveLength(0)
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'x'.repeat(Math.ceil(total * 0.33) * 4) }], source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    expect(await compactIfNeeded(compact, session)).toBeNull()
+    expect(compact.calls).toHaveLength(1)
+  })
+
+  it('relies on pruning ahead of the threshold only when that covers the next step too', async () => {
+    const { total, savings } = await priced(ctx => toolConversation(ctx), 50)
+    const threshold = Math.ceil(total * 1.05)
+    expect(savings).toBeGreaterThan(threshold * 0.15)
+    const steady = pressured(threshold)
+    expect(await compactIfNeeded(steady.compact, await toolConversation(steady.ctx))).toBeNull()
+    expect(steady.compact.calls).toHaveLength(0)
+
+    const growing = pressured(Math.ceil(total * 1.6))
+    const session = await toolConversation(growing.ctx)
+    expect(await compactIfNeeded(growing.compact, session)).toBeNull()
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'x'.repeat(Math.ceil(total * 0.55) * 4) }], source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    expect(await compactIfNeeded(growing.compact, session)).toBeNull()
+    expect(growing.compact.calls).toHaveLength(1)
+  })
+
+  it('writes a new checkpoint when the one written ahead failed or its span is gone', async () => {
+    const { total } = await priced(ctx => toolConversation(ctx))
+    const ctx = createContext(100_000)
+    onTestFinished(() => ctx.fiber.dispose())
+    ctx.logger.warn = (() => {}) as typeof ctx.logger.warn
+    const compact = new TestCompactionEngine(ctx, {
+      headroomTokens: 0, maxTokens: 8192, auto: false, thresholdRatio: 0.8, maxThresholdTokens: total + 20, retainTokens: 50,
+    })
+    const more = (session: Session, times = 40) => session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'one more thing '.repeat(times) }], source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    const failed = await toolConversation(ctx)
+    compact.error = new Error('provider is away')
+    expect(await compactIfNeeded(compact, failed)).toBeNull()
+    compact.error = undefined
+    await Promise.resolve()
+    // Not at once again, but the step that reaches the threshold still gets its checkpoint.
+    expect(await compactIfNeeded(compact, failed)).toBeNull()
+    expect(compact.calls).toHaveLength(1)
+    more(failed)
+    expect(await compactIfNeeded(compact, failed)).not.toBeNull()
+    expect(compact.calls).toHaveLength(2)
+
+    // Shortened meanwhile, the span is another one.
+    const changed = await toolConversation(ctx)
+    expect(await compactIfNeeded(compact, changed)).toBeNull()
+    expect(compact.calls).toHaveLength(3)
+    new ToolResultPruner(ctx, pruneConfig).pruneSession(changed)
+    more(changed, 700)
+    expect(await compactIfNeeded(compact, changed)).not.toBeNull()
+    expect(compact.calls).toHaveLength(4)
+  })
+
+  it('keeps a checkpoint that is being written when the turn is stopped, and ends it with its session', async () => {
+    const { total } = await priced(ctx => toolConversation(ctx))
+    const ctx = createContext(100_000)
+    onTestFinished(() => ctx.fiber.dispose())
+    let finish: (() => void) | undefined
+    class SlowEngine extends TestCompactionEngine {
+      override async summarize(...args: Parameters<TestCompactionEngine['summarize']>) {
+        const output = await super.summarize(...args)
+        await new Promise<void>((resolve) => { finish = resolve })
+        return output
+      }
+    }
+    const compact = new SlowEngine(ctx, {
+      headroomTokens: 0, maxTokens: 8192, auto: false, thresholdRatio: 0.8, maxThresholdTokens: total + 20, retainTokens: 50,
+    })
+    const session = await toolConversation(ctx)
+    expect(await compactIfNeeded(compact, session)).toBeNull()
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'one more thing '.repeat(40) }], source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    const stop = new AbortController()
+    const waiting = compact.compactIfNeeded(agent(session), 'pressure', stop.signal)
+    setTimeout(() => { stop.abort() }, 10)
+    await expect(waiting).rejects.toThrow()
+    expect(compact.calls[0]?.signal?.aborted).toBe(false)
+    const again = compact.compactIfNeeded(agent(session), 'pressure', SIGNAL)
+    setTimeout(() => { finish?.() }, 10)
+    expect(await again).not.toBeNull()
+    expect(compact.calls).toHaveLength(1)
+  })
+
+  it('leaves a model served on this machine alone until the threshold is reached', async () => {
+    const { total } = await priced(ctx => toolConversation(ctx))
+    const ctx = createContext(100_000)
+    onTestFinished(() => ctx.fiber.dispose())
+    const resolve = ctx.llm.resolveModelInfo.bind(ctx.llm)
+    vi.spyOn(ctx.llm, 'resolveModelInfo').mockImplementation(async (...args) => ({ ...await resolve(...args), local: true }))
+    const compact = new TestCompactionEngine(ctx, {
+      headroomTokens: 0, maxTokens: 8192, auto: false, thresholdRatio: 0.8, maxThresholdTokens: total + 20, retainTokens: 50,
+    })
+    expect(await compactIfNeeded(compact, await toolConversation(ctx))).toBeNull()
+    expect(compact.calls).toHaveLength(0)
+  })
+
+  it('never shortens a result that the model has not seen yet', async () => {
+    const { ctx, compact } = pressured(1_000)
+    const session = await toolConversation(ctx, false)
+    compact.error = new Error('summary failed')
+    await expect(compactIfNeeded(compact, session)).rejects.toThrow('summary failed')
+    expect(prunes(session)).toBe(2)
+    expect(JSON.stringify(session.deriveMessages())).toContain('result 3 '.repeat(300))
+    // Only the unseen result keeps it above the threshold, so one checkpoint is enough for now.
+    compact.error = undefined
+    compact.calls = []
+    expect(await compactIfNeeded(compact, session)).not.toBeNull()
+    expect(compact.calls).toHaveLength(1)
+    expect(JSON.stringify(session.deriveMessages())).toContain('result 3 '.repeat(300))
+  })
+
   it('falls back to a small prune when the summary fails', async () => {
-    const { total, savings } = await priced(toolConversation)
+    const { total, savings } = await priced(ctx => toolConversation(ctx))
     const { ctx, compact, warnings } = pressured(total - savings + 1)
     const session = await toolConversation(ctx)
     compact.error = new Error('summary unavailable')
@@ -1132,7 +1308,7 @@ describe('optional model-free tool-result pruning', () => {
   })
 
   it('prunes after an outage when that alone clears the threshold', async () => {
-    const { total, savings } = await priced(toolConversation)
+    const { total, savings } = await priced(ctx => toolConversation(ctx))
     const { ctx, compact } = pressured(total - savings + 1)
     const session = await toolConversation(ctx)
     compact.error = Object.assign(new Error('provider unavailable'), { code: 'SERVER' })
@@ -1142,7 +1318,7 @@ describe('optional model-free tool-result pruning', () => {
   })
 
   it('does not prune when the summary is aborted', async () => {
-    const { total, savings } = await priced(toolConversation)
+    const { total, savings } = await priced(ctx => toolConversation(ctx))
     const { ctx, compact } = pressured(total - savings + 1)
     const session = await toolConversation(ctx)
     const controller = new AbortController()
@@ -1155,9 +1331,9 @@ describe('optional model-free tool-result pruning', () => {
   })
 
   it('prunes a small gain when no range can be summarized', async () => {
-    const { total, savings } = await priced(oversizedToolResult)
-    const { ctx, compact } = pressured(total - savings + 1, { retainTokens: 0 })
-    const session = await oversizedToolResult(ctx)
+    const { total, savings } = await priced(ctx => oversizedToolResult(ctx, 3_000, false, true))
+    const { ctx, compact } = pressured(total - savings + 1, { retainTokens: total - savings })
+    const session = await oversizedToolResult(ctx, 3_000, false, true)
 
     expect(await compactIfNeeded(compact, session)).toBeNull()
     expect(compact.calls).toHaveLength(0)
@@ -1165,10 +1341,10 @@ describe('optional model-free tool-result pruning', () => {
   })
 
   it('prunes the retained tail when the summary leaves the request above the threshold', async () => {
-    const { total, savings } = await priced(ctx => oversizedToolResult(ctx, 3_000, true))
+    const { total, savings } = await priced(ctx => oversizedToolResult(ctx, 3_000, true, true))
     // The summary replaces only the prompt; the retained tool result alone exceeds the threshold.
     const { ctx, compact } = pressured(total - savings - 300)
-    const session = await oversizedToolResult(ctx, 3_000, true)
+    const session = await oversizedToolResult(ctx, 3_000, true, true)
 
     expect(await compactIfNeeded(compact, session)).not.toBeNull()
     expect(compact.calls).toHaveLength(1)
@@ -1625,6 +1801,43 @@ describe('default one-shot summarizer', () => {
     if (system !== undefined) expect(session.surface.nodes[0]).toBe(nodes[0])
   })
 
+  it('replaces a summary that is still thinking after a while by one with less reasoning', async () => {
+    const { ctx, compact } = await summarizerHarness([{ type: 'text', text: 'unused' }])
+    const efforts: (string | undefined)[] = []
+    class ThinkingAdapter extends LlmAdapter {
+      override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
+        const level = (id: string) => ({ id: brandString<ReasoningEffortId>(id), name: id })
+        return Promise.resolve({
+          provider, id: model, name: model,
+          reasoning: { efforts: [level('off'), level('high')], defaultEffort: brandString<ReasoningEffortId>('high') },
+        })
+      }
+
+      override async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+        efforts.push(options.reasoningEffort)
+        if (options.reasoningEffort !== 'off') {
+          yield { type: 'block-start', index: 0, blockType: 'reasoning' }
+          await new Promise((_resolve, reject) => { options.signal?.addEventListener('abort', () => { reject(new Error('stopped')) }) })
+        }
+        yield { type: 'block-start', index: 0, blockType: 'text' }
+        yield { type: 'text-delta', index: 0, text: 'written at once' }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      }
+    }
+    ctx.llm.registerAdapter(['thinker'], new ThinkingAdapter())
+    const session = await conversation(ctx, 1)
+    const route = { provider: 'thinker', model: 'thinker' }
+    const output = await summarizeWithLlm(ctx, compact.config, promptInput('transcript'), agent(session), route, SIGNAL, 20)
+    expect(efforts).toEqual(['high', 'off'])
+    expect(output.summary).toEqual([{ type: 'text', text: 'written at once' }])
+    // A person who cancels gets no second request.
+    const stop = new AbortController()
+    const cancelled = summarizeWithLlm(ctx, compact.config, promptInput('transcript'), agent(session), route, stop.signal, 60_000)
+    setTimeout(() => { stop.abort() }, 20)
+    await expect(cancelled).rejects.toThrow()
+    expect(efforts).toHaveLength(3)
+  })
+
   it('requires complete raw output when a subclass marks one local LLM stream call', () => {
     expectTypeOf<{
       summary: ContentBlock[]
@@ -1707,18 +1920,35 @@ describe('default one-shot summarizer', () => {
     const last = messages.at(-1)?.content[0]
     const lastText = last?.type === 'text' ? last.text : ''
     expect(lastText).toMatchInlineSnapshot(`
-      "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.
+      "You are performing a CONTEXT CHECKPOINT COMPACTION. The conversation above is about to be replaced by what you write now, and the work goes on from it alone. Whatever you leave out is lost.
 
-      Include:
-      - Current progress and key decisions made
-      - Important context, constraints, or user preferences
-      - What remains to be done (clear next steps)
-      - Any critical data, examples, or references needed to continue
+      Start writing at once. Do not plan, count or draft the checkpoint in your thinking: the time and the space for it are shared with the checkpoint itself. Go through the conversation from its beginning to its end and write each thing under its section as you come to it.
 
-      Be concise, structured, and focused on helping the next LLM seamlessly continue the work.
+      Be complete rather than short. Keep every fact that could matter later, in its exact spelling: names, paths, commands, addresses, identifiers, numbers, dates, limits, error texts, versions. Something mentioned once in passing counts as much as something discussed at length. Leave out only repetition, contents that can be read again from a file or page, and steps that led nowhere and teach nothing.
 
-      - Output only the checkpoint text: do not call any tool.
-      - If the conversation contains an earlier <compacted-summary> block, preserve facts that are still true and merge newer information into this summary instead of copying it forward.
+      Use these sections, and leave one out only when it would be empty:
+
+      ## Goal
+      What the person wants, and for whom or what. When it changed: the goal now, and what it replaced.
+      ## What the person said
+      Every instruction, wish, correction, limit, preference and answer, one line each. Mark what was withdrawn or replaced later.
+      ## Facts
+      Everything learned about the project, its systems, the people and the dates.
+      ## Done
+      Each finished piece of work: what changed, where, why it was done this way, and how it was checked.
+      ## Decisions and failed attempts
+      What was chosen over what and why; what was tried and did not work, and why.
+      ## Errors
+      Each error with its exact text, its cause, and its fix or that it is still open.
+      ## Files and places
+      Each file, folder, page, branch, account or service that matters, with its role and state.
+      ## State now
+      Exactly what was in progress at the end: the file, the place in it, the half-finished step, what is still running.
+      ## Next
+      What remains, in order, with everything promised to the person or found on the way.
+
+      Output only the checkpoint: no greeting, no comment, and do not call any tool.
+      If the conversation contains an earlier <compacted-summary> block, carry over everything in it that is still true, in the same detail, and add the newer information.
       "
     `)
   })
@@ -2191,10 +2421,10 @@ describe('model-switch pressure', () => {
 
   it.each([false, true])('requires a valid small-window policy even for short history (override: %s)', async (override) => {
     const { ctx, adapter } = harness({
-      headroomTokens: 65_536, maxTokens: 65_536,
+      headroomTokens: 32_768, maxTokens: 32_768,
       modelPolicies: override ? [{ provider: '64k', model: '64k', headroomTokens: 4_096, maxTokens: 4_096 }] : [],
     })
-    ctx.llm.registerAdapter(['64k'], new ContextAdapter(65_536))
+    ctx.llm.registerAdapter(['64k'], new ContextAdapter(32_768))
     const session = await conversation(fixtureCtx, 1, 'short')
     const selected = { provider: '64k', model: '64k', maxTokens: 4_096 }
     await expect(request(ctx, session, selected)).resolves.toEqual(selected)
@@ -2671,7 +2901,7 @@ describe('automatic listener and loader composition', () => {
       thresholdRatio: 1,
       retainTokens: 90,
     })
-    const session = await toolConversation(ctx)
+    const session = await toolConversation(ctx, false)
     const newestAssistant = session.surface.nodes.at(-2)!
     const newestResult = session.surface.nodes.at(-1)!
 

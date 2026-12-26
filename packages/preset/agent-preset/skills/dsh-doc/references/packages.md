@@ -158,6 +158,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@hackdevcode/dsh-compaction-basic` | yes | Token-meter-driven compaction policy and LLM summarization backend for the Hack Dev Code |
 | `@hackdevcode/dsh-compaction-image-offload` | no | Durable image offload for image-capable routes: replace over-budget request images with placeholders and retry |
 | `@hackdevcode/dsh-compaction-tool-result-pruner` | yes | Replay-safe model-free head/middle/tail pruning for tool-result surface nodes |
+| `@hackdevcode/dsh-tool-earlier-conversation` | no | Lets the model search and read the parts of its conversation that compaction condensed |
 
 ## computer-use
 
@@ -298,7 +299,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@hackdevcode/dsh-timeline` | yes | Replace Todo in long-running sessions with task trees, a live progress bar, and timed reports |
 | `@hackdevcode/dsh-tool-session-query` | yes | Workspace-authorized model-facing session history search, trace, and event read tools |
 | `@hackdevcode/dsh-tool-terminal` | yes | Seven model-facing persistent PTY tools with 2D screen tracking, named keys, owner isolation, and generic background-job integration |
-| `@hackdevcode/dsh-webhook` | no | Fire-and-forget webhook rule runtime that creates Workspace-backed Hack Dev Code Sessions |
+| `@hackdevcode/dsh-webhook` | yes | Fire-and-forget webhook rule runtime that creates Workspace-backed Hack Dev Code Sessions |
 | `@hackdevcode/dsh-webhook-github` | yes | Signed GitHub HTTP webhook adapter for the Hack Dev Code webhook runtime |
 
 ## extensions
@@ -428,7 +429,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 
 | Package | Config | Description |
 |---|---|---|
-| `@hackdevcode/dsh-live-talk` | no | Two-way hands-free Live talk voice control with barge-in, auto-spoken summaries, and cache-stable voice guidance |
+| `@hackdevcode/dsh-live-talk` | yes | Two-way hands-free Live talk voice control with barge-in, auto-spoken summaries, and cache-stable voice guidance |
 | `@hackdevcode/dsh-media-cache` | yes | SQLite cache keyed by content hash and pipeline version for OCR text, image descriptions, and audio transcripts |
 | `@hackdevcode/dsh-speech-to-text-openai` | yes | Opt-in cloud speech recognition through any OpenAI-compatible /audio/transcriptions provider configured in Settings -> Models |
 | `@hackdevcode/dsh-speech-to-text-whisper` | yes | Local multilingual Whisper ONNX transcription with Silero VAD v5 in a managed sherpa-onnx process |
@@ -441,6 +442,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 
 | Package | Config | Description |
 |---|---|---|
+| `@hackdevcode/dsh-brain` | yes | Long-term knowledge: studies books, pages and videos, links their concepts, and recalls what a request brings to mind |
 | `@hackdevcode/dsh-feedback-miner` | yes | Mines thumbs-down feedback, undo forks, and clusters of tool errors into persisted proposal cards with evidence for human approval |
 | `@hackdevcode/dsh-memory-store` | yes | SQLite FTS5 episodic memory, procedural playbooks with outcome counts, model tools, and fixed per-Session prompt digest |
 | `@hackdevcode/dsh-self-improve` | yes | Sandboxed worktree self-improvement runner with eval gating, automatic rollback, and review-branch enforcement |
@@ -548,6 +550,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | Package | Config | Description |
 |---|---|---|
 | `@hackdevcode/dsh-skill` | yes | Agent skill provider registry for the Hack Dev Code |
+| `@hackdevcode/dsh-skill-cinematic` | yes | Bundled video studio: 3D scenes in Blender, original sound, and editing |
 | `@hackdevcode/dsh-skill-filesystem` | yes | Local filesystem skill provider for the Hack Dev Code |
 | `@hackdevcode/dsh-skill-office` | yes | Bundled Word, PowerPoint, and Excel workflows and Office operation guidance |
 | `@hackdevcode/dsh-tool-skill` | yes | Model-facing skill loading tool for the Hack Dev Code |

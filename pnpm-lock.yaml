@@ -182,6 +182,9 @@ importers:
       '@hackdevcode/dsh-timeline':
         specifier: workspace:*
         version: link:packages/experimental/timeline
+      '@hackdevcode/dsh-tool-earlier-conversation':
+        specifier: workspace:*
+        version: link:packages/compaction/tool-earlier-conversation
       '@hackdevcode/dsh-tool-registry-native':
         specifier: workspace:*
         version: link:packages/core/tool-registry-native
@@ -3758,6 +3761,9 @@ importers:
       '@hackdevcode/dsh-tool-document':
         specifier: workspace:*
         version: link:../../document/tool-document
+      '@hackdevcode/dsh-tool-earlier-conversation':
+        specifier: workspace:*
+        version: link:../../compaction/tool-earlier-conversation
       '@hackdevcode/dsh-tool-fs':
         specifier: workspace:*
         version: link:../../fs/tool-fs
@@ -4320,6 +4326,9 @@ importers:
       '@hackdevcode/dsh-tool-document':
         specifier: workspace:*
         version: link:../../document/tool-document
+      '@hackdevcode/dsh-tool-earlier-conversation':
+        specifier: workspace:*
+        version: link:../../compaction/tool-earlier-conversation
       '@hackdevcode/dsh-tool-fs':
         specifier: workspace:*
         version: link:../../fs/tool-fs
@@ -9387,6 +9396,33 @@ importers:
       '@hackdevcode/dsh-token-meter':
         specifier: workspace:*
         version: link:../../llm/token-meter
+
+  packages/compaction/tool-earlier-conversation:
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-agent':
+        specifier: workspace:*
+        version: link:../../core/agent
+      '@hackdevcode/dsh-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
+      '@hackdevcode/dsh-compaction':
+        specifier: workspace:*
+        version: link:../compaction
+      '@hackdevcode/dsh-llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@hackdevcode/dsh-session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@hackdevcode/dsh-tool-testkit':
+        specifier: workspace:*
+        version: link:../../test-support/tool-testkit
+      '@hackdevcode/dsh-tools':
+        specifier: workspace:*
+        version: link:../../core/tools
 
   packages/computer-use/app-cast:
     dependencies:
@@ -26128,6 +26164,9 @@ importers:
       '@hackdevcode/dsh-tool-document':
         specifier: workspace:*
         version: link:../../packages/document/tool-document
+      '@hackdevcode/dsh-tool-earlier-conversation':
+        specifier: workspace:*
+        version: link:../../packages/compaction/tool-earlier-conversation
       '@hackdevcode/dsh-tool-fs':
         specifier: workspace:*
         version: link:../../packages/fs/tool-fs

@@ -362,7 +362,7 @@ describe('the shipped Web composition', () => {
       // Plan, Office, and Team tools are absent until their providers add them for this Agent;
       // the Web tools are added when its creation finds the route ready.
       expect((await toolNames(ctx, handle.agent)).filter(name => name !== 'glob' && name !== 'grep')).toEqual([
-        'apply_patch', 'ask_user_question', 'bash', 'cordis_inspect', 'create_goal', 'edit',
+        'apply_patch', 'ask_user_question', 'bash', 'cordis_inspect', 'create_goal', 'earlier_conversation', 'edit',
         'get_goal', 'job_kill', 'job_list', 'job_output', 'list_agents', 'list_subagent_models', 'plugin_manager', 'present', 'read', 'read_image',
         'schedule_create', 'schedule_edit', 'schedule_list', 'schedule_view',
         'send_message', 'skill',

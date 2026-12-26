@@ -233,6 +233,7 @@
     "@hackdevcode/dsh-timeline": "workspace:*",
     "@hackdevcode/dsh-tool-registry-native": "workspace:*",
     "@hackdevcode/dsh-tool-registry-ptc": "workspace:*",
+    "@hackdevcode/dsh-tool-earlier-conversation": "workspace:*",
     "@hackdevcode/dsh-tool-session-list": "workspace:*",
     "@hackdevcode/dsh-tool-session-query": "workspace:*",
     "@hackdevcode/dsh-tool-terminal": "workspace:*",

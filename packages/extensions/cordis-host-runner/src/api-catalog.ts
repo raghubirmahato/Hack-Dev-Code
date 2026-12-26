@@ -6875,15 +6875,15 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'pruned content, or `null` when the text is within budget.',
       },
       {
-        signature: 'estimateSavings(session: Session): number',
+        signature: 'estimateSavings(session: Session, keepTokens: number = 0): number',
         description: 'Estimate what pruneSession would free now, without changing the session.',
-        parameters: [{ name: 'session', description: 'session whose current surface is priced.' }],
+        parameters: [{ name: 'session', description: 'session whose current surface is priced.' }, { name: 'keepTokens', description: 'newest part of the conversation, in heuristic tokens, that a pass with the same value leaves alone.' }],
         returns: 'heuristic tokens the pass would remove from the next request; 0 when nothing is over budget.',
       },
       {
-        signature: 'pruneSession(session: Session): PruneResult',
+        signature: 'pruneSession(session: Session, keepTokens: number = 0): PruneResult',
         description: 'Prune every over-budget tool result from one stable current-surface snapshot. Each replacement preserves the complete event data except for `content`, cites the shadowed node so replay can recover the replacement input, and is immediately preceded by a `compaction/prune` shadow-price event pricing the shadowed node through the injected token meter, so pure consumers can subtract it without per-node state.',
-        parameters: [{ name: 'session', description: 'session whose current surface is rewritten.' }],
+        parameters: [{ name: 'session', description: 'session whose current surface is rewritten.' }, { name: 'keepTokens', description: 'newest part of the conversation, in heuristic tokens, whose results stay whole: the model is still working with them and would only have to fetch them again. Any value above zero also keeps the results that arrived after the model\'s last message, which it has not seen yet.' }],
         returns: 'landed replacements and aggregate Unicode-code-point savings.',
         throws: ['when the session rejects a replacement; replacements committed earlier in the pass remain durable.'],
       },
@@ -12277,7 +12277,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmResolvedModelInfo',
-    declaration: 'export interface LlmResolvedModelInfo extends LlmModelInfo {\n    context?: LlmModelContext;\n    defaultMaxTokens?: number;\n    reasoning?: LlmModelReasoningInfo;\n    systemPromptUpdate?: SystemPromptUpdate;\n    toolUpdate?: ToolUpdate;\n}',
+    declaration: 'export interface LlmResolvedModelInfo extends LlmModelInfo {\n    context?: LlmModelContext;\n    defaultMaxTokens?: number;\n    reasoning?: LlmModelReasoningInfo;\n    local?: true;\n    systemPromptUpdate?: SystemPromptUpdate;\n    toolUpdate?: ToolUpdate;\n}',
   },
   {
     name: 'LlmRuntime',
@@ -12508,6 +12508,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface McpConnectionStatusHandle {\n    current(): McpConnectionStatus;\n    closure(): McpCloseResult;\n    onChange(callback: (status: McpConnectionStatus) => void | Promise<void>): () => void;\n    registers(definition: ToolDefinition): boolean;\n}',
   },
   {
+    name: 'McpFurtherToolGroup',
+    declaration: 'export interface McpFurtherToolGroup {\n    name: string;\n    description: string;\n    hint?: string;\n    tools: string[];\n}',
+  },
+  {
     name: 'McpManagedServerStatus',
     declaration: 'export type McpManagedServerStatus = McpConnectionStatus | {\n    state: \'disabled\';\n} | {\n    state: \'failed\';\n    reason: \'load\';\n    lastError: string;\n} | {\n    state: \'failed\';\n    reason: \'cleanup\';\n    result: McpCloseResult;\n};',
   },
@@ -12569,7 +12573,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'McpToolGroup',
-    declaration: 'export interface McpToolGroup {\n    name: string;\n    description: string;\n    hint?: string;\n}',
+    declaration: 'export interface McpToolGroup {\n    name: string;\n    description: string;\n    hint?: string;\n    further?: McpFurtherToolGroup[];\n}',
   },
   {
     name: 'MeaningReader',

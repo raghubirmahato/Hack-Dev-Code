@@ -19,8 +19,11 @@ import type {
 /** Default request-pressure fraction for every routed model. */
 const DEFAULT_THRESHOLD_RATIO = 0.8
 
-/** Default ceiling on the pressure threshold, so a very large window still compacts while steps stay fast. */
-export const DEFAULT_MAX_THRESHOLD_TOKENS = 262_144
+/**
+ * Default ceiling on the pressure threshold, so a very large window still compacts. Up to about this size a reply was
+ * measured to start as soon as at half of it, once the provider has the conversation cached.
+ */
+export const DEFAULT_MAX_THRESHOLD_TOKENS = 400_000
 
 /** Default verbatim-tail fraction for every routed model. */
 const DEFAULT_RETAIN_RATIO = 0.16
@@ -64,8 +67,11 @@ export class TargetPressureConfigError extends Error {
   }
 }
 
-/** Headroom kept free below the window by default; scaled down for windows too small for it. */
-export const DEFAULT_HEADROOM_TOKENS = 65_536
+/**
+ * Headroom kept free below the window by default; scaled down for windows too small for it. It holds what one step can
+ * add and the longest checkpoint; twice as much made a 200K model compact at a third of its window.
+ */
+export const DEFAULT_HEADROOM_TOKENS = 32_768
 
 /**
  * Resolve and validate service defaults plus exact-target partial overrides.
@@ -190,8 +196,8 @@ export function resolveCompactSpec(
   // The default headroom suits large windows. On a small one (a 32K or 64K local or free model) it would leave no
   // pressure budget, which used to turn compaction off; keep at least three quarters of the message budget instead.
   // An explicitly configured headroom is used as given.
-  const headroomTokens = policy.headroomTokens === DEFAULT_HEADROOM_TOKENS && policy.headroomTokens > messageBudgetTokens / 2
-    ? Math.floor(messageBudgetTokens / 4)
+  const headroomTokens = policy.headroomTokens === DEFAULT_HEADROOM_TOKENS
+    ? Math.min(policy.headroomTokens, Math.floor(messageBudgetTokens / 4))
     : policy.headroomTokens
   const pressureBudgetTokens = messageBudgetTokens - headroomTokens
   if (pressureBudgetTokens <= 0) {

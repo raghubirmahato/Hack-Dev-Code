@@ -479,6 +479,7 @@ const EXPECTED_TOOLS = [
   'bash',
   'cordis_inspect',
   'create_goal',
+  'earlier_conversation',
   'edit',
   'get_goal',
   'job_kill',

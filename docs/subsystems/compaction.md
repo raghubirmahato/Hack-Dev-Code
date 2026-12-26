@@ -234,9 +234,10 @@ pruneContent(blocks: readonly ContentBlock[]): ContentBlock[] | null
 /**
  * Estimate what {@link pruneSession} would free now, without changing the session.
  * @param session - session whose current surface is priced.
+ * @param keepTokens - newest part of the conversation, in heuristic tokens, that a pass with the same value leaves alone.
  * @returns heuristic tokens the pass would remove from the next request; 0 when nothing is over budget.
  */
-estimateSavings(session: Session): number
+estimateSavings(session: Session, keepTokens: number = 0): number
 
 /**
  * Prune every over-budget tool result from one stable current-surface snapshot.
@@ -246,11 +247,14 @@ estimateSavings(session: Session): number
  * shadowed node through the injected token meter, so pure consumers can
  * subtract it without per-node state.
  * @param session - session whose current surface is rewritten.
+ * @param keepTokens - newest part of the conversation, in heuristic tokens, whose results stay whole: the model is
+ * still working with them and would only have to fetch them again. Any value above zero also keeps the results that
+ * arrived after the model's last message, which it has not seen yet.
  * @returns landed replacements and aggregate Unicode-code-point savings.
  * @throws when the session rejects a replacement; replacements committed
  * earlier in the pass remain durable.
  */
-pruneSession(session: Session): PruneResult
+pruneSession(session: Session, keepTokens: number = 0): PruneResult
 ```
 
 Types: [ContentBlock](llm-streaming.md) · [Session](session.md)

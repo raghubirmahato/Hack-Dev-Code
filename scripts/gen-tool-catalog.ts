@@ -74,6 +74,7 @@ import Lsp from '@hackdevcode/dsh-lsp'
 import * as ToolLsp from '@hackdevcode/dsh-tool-lsp'
 import * as ToolSkill from '@hackdevcode/dsh-tool-skill'
 import * as ToolSessionQuery from '@hackdevcode/dsh-tool-session-query'
+import * as ToolEarlierConversation from '@hackdevcode/dsh-tool-earlier-conversation'
 import * as ToolSessionList from '@hackdevcode/dsh-tool-session-list'
 import WorkspaceRegistry from '@hackdevcode/dsh-workspace'
 import * as ToolJobs from '@hackdevcode/dsh-tool-jobs'
@@ -648,6 +649,17 @@ const TOOL_PACKAGES: ToolPackage[] = [
       })
       await ctx.plugin(ToolSkill)
     },
+  },
+  {
+    pkg: '@hackdevcode/dsh-tool-earlier-conversation',
+    dir: 'tool-earlier-conversation',
+    source: 'packages/compaction/tool-earlier-conversation/src/index.ts',
+    requires: ['ctx.tools', 'a calling Agent, whose own Session log is read'],
+    writes: ['tool/call', 'tool/result'],
+    async mount(ctx) {
+      await ctx.plugin(ToolEarlierConversation)
+    },
+    note: 'Reads only the Session of the calling Agent. Reasoning, checkpoints, shortened copies of tool results and its own earlier lookups are never returned.',
   },
   {
     pkg: '@hackdevcode/dsh-tool-session-list',

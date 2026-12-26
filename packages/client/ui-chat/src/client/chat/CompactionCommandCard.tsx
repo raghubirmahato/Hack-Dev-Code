@@ -24,5 +24,5 @@ export function CompactionCommandCard({ node, compaction, openCompaction, t }: C
     )
   }
   if (node.outcome !== null) return <GenericCommandCard node={node} t={t} />
-  return <GenericCommandCard node={node} t={t} runningSummary={t('message.compaction.running')} />
+  return <GenericCommandCard node={node} t={t} runningSummary={t('message.compaction.runningManual')} />
 }

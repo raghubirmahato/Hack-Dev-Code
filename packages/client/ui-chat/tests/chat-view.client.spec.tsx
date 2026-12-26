@@ -5130,7 +5130,7 @@ describe('ChatView', () => {
     })
     const h = makeHarness({ nodes: [running] })
     const view = render(<h.ChatView {...h.props} />)
-    expect(view.getByText('Compacting context…')).toBeTruthy()
+    expect(view.getByText(/^Compacting context… You can keep writing/u)).toBeTruthy()
     expect(view.container.querySelector('[data-state="running"]')).not.toBeNull()
 
     act(() => {
@@ -5146,7 +5146,7 @@ describe('ChatView', () => {
       })
     })
 
-    expect(view.queryByText('Compacting context…')).toBeNull()
+    expect(view.queryByText(/^Compacting context… You can keep writing/u)).toBeNull()
     expect(view.queryByText('Context compacted')).toBeNull()
     expect(view.getByText('Compacted 16 history items (~11309 tokens)')).toBeTruthy()
     const row = view.getByRole('button', { name: /compact.*View compaction summary in the sidebar/ })

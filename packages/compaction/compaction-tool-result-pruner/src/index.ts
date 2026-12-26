@@ -127,11 +127,12 @@ export class ToolResultPruner extends Service {
   /**
    * Estimate what {@link pruneSession} would free now, without changing the session.
    * @param session - session whose current surface is priced.
+   * @param keepTokens - newest part of the conversation, in heuristic tokens, that a pass with the same value leaves alone.
    * @returns heuristic tokens the pass would remove from the next request; 0 when nothing is over budget.
    */
-  estimateSavings(session: Session): number {
+  estimateSavings(session: Session, keepTokens: number = 0): number {
     const meter = this.ctx.tokenMeter
-    return this.pruneCandidates(session).reduce((total, { original, message }) =>
+    return this.pruneCandidates(session, keepTokens).reduce((total, { original, message }) =>
       total + meter.estimateMessage(original) - meter.estimateMessage(message), 0)
   }
 
@@ -143,14 +144,17 @@ export class ToolResultPruner extends Service {
    * shadowed node through the injected token meter, so pure consumers can
    * subtract it without per-node state.
    * @param session - session whose current surface is rewritten.
+   * @param keepTokens - newest part of the conversation, in heuristic tokens, whose results stay whole: the model is
+   * still working with them and would only have to fetch them again. Any value above zero also keeps the results that
+   * arrived after the model's last message, which it has not seen yet.
    * @returns landed replacements and aggregate Unicode-code-point savings.
    * @throws when the session rejects a replacement; replacements committed
    * earlier in the pass remain durable.
    */
-  pruneSession(session: Session): PruneResult {
+  pruneSession(session: Session, keepTokens: number = 0): PruneResult {
     const pruned: PrunedEntry[] = []
     let charsRemoved = 0
-    for (const { seq, event, original, message } of this.pruneCandidates(session)) {
+    for (const { seq, event, original, message } of this.pruneCandidates(session, keepTokens)) {
       const charsBefore = this.measureContent(original.content)
       const charsAfter = this.measureContent(message.content)
       // Shadow-price protocol: the metering event and its replacement are
@@ -180,10 +184,25 @@ export class ToolResultPruner extends Service {
     return { pruned, charsRemoved }
   }
 
+  /** The surface without its newest part of the given size and without what the model has not seen yet. */
+  private olderNodes(session: Session, keepTokens: number): readonly SessionSeq[] {
+    const { nodes } = session.surface
+    if (keepTokens <= 0) return nodes
+    let end = nodes.length, left = keepTokens
+    for (const node of this.ctx.tokenMeter.measure(session).nodes.toReversed()) {
+      if (left <= 0) break
+      left -= node.heuristicTokens
+      end -= 1
+    }
+    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
+    const answered = nodes.findLastIndex(seq => session.eventAt(seq)?.type === 'assistant/message')
+    return nodes.slice(0, Math.min(end, answered + 1))
+  }
+
   /** Snapshot the over-budget tool results of the current surface, in surface order. */
-  private pruneCandidates(session: Session): PruneCandidate[] {
+  private pruneCandidates(session: Session, keepTokens: number): PruneCandidate[] {
     const candidates: PruneCandidate[] = []
-    for (const seq of session.surface.nodes) {
+    for (const seq of this.olderNodes(session, keepTokens)) {
       // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
       const event = session.eventAt(seq)
       /* v8 ignore next -- surface seqs are validated contiguous log references. */

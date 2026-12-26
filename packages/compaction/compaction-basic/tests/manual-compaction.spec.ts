@@ -245,6 +245,21 @@ function compactEvents(session: SessionInterface): SessionEvent[] {
 }
 
 describe('compactNow through the real loop', () => {
+  it.each([
+    { name: 'keeps the last exchange of a long conversation', texts: ['x'.repeat(100_000), 'y'.repeat(100_000), 'z'.repeat(44_000)], kept: 2 },
+    { name: 'condenses everything when the last step is most of it', texts: ['hello', 'x'.repeat(200_000)], kept: 1 },
+  ])('$name', async ({ texts, kept }) => {
+    const harness = await loopHarness()
+    for (const text of texts) {
+      harness.agent.followup(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }))
+      await harness.agent.whenIdle()
+    }
+    // Without the system message in front; the newest node always stays.
+    const before = harness.agent.session.surface.nodes.slice(1)
+    const result = await harness.compact.compactNow(harness.agent, SIGNAL)
+    expect(result?.shadowedSeqs).toEqual(before.slice(0, before.length - kept))
+  })
+
   it('passes logged image omissions to the summarizer without changing the original message', async () => {
     const { ctx, agent, compact } = await loopHarness()
     try {

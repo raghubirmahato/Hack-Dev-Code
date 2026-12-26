@@ -55,7 +55,7 @@ Character counts are Unicode code points, so slicing never splits an emoji pair,
 
 ### When trimming runs
 
-Trimming only runs when a compaction trigger qualifies: `dsh-compaction-basic` invokes it after pressure or overflow is confirmed. Under step pressure the backend first asks `estimateSavings()` what a pass would free and trims up front only when that is enough on its own; otherwise it summarizes the untrimmed history and keeps trimming as the fallback ([details](../compaction-basic/README.md#trimming-oversized-tool-outputs)). Below pressure nothing is trimmed, and trimming itself makes no model call.
+Trimming only runs when a compaction trigger qualifies: `dsh-compaction-basic` invokes it after pressure or overflow is confirmed. Under step pressure the backend first asks `estimateSavings()` what a pass that leaves the newest part of the conversation whole (`keepTokens`), and always the results the model has not seen yet, would free and trims up front only when that is enough on its own; otherwise it summarizes the untrimmed history and keeps trimming as the fallback ([details](../compaction-basic/README.md#trimming-oversized-tool-outputs)). Below pressure nothing is trimmed, and trimming itself makes no model call.
 
 -----
 

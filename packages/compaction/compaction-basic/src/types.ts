@@ -19,10 +19,10 @@ export interface CompactionPolicyConfig {
   /**
    * Ceiling on the pressure threshold in tokens, whatever the window. A long session on a 1M-token model would
    * otherwise send up to ~800K tokens with every request before compacting, which makes each step slow. Positive
-   * integer; defaults to `262144`. The retained tail shrinks in proportion when the ceiling applies.
+   * integer; defaults to `400000`. The retained tail shrinks in proportion when the ceiling applies.
    */
   maxThresholdTokens?: number
-  /** Additional pressure headroom beyond the routed output reservation. Non-negative integer; defaults to `65536`. */
+  /** Additional pressure headroom beyond the routed output reservation. Non-negative integer; defaults to `32768`. */
   headroomTokens?: number
   /** Recent context retained as a fraction of context window minus reserved output tokens. Defaults to `0.16`. */
   retainRatio?: number

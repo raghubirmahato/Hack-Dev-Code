@@ -44,6 +44,7 @@ This table connects model-visible tool names to the plugin package and service s
 | `@hackdevcode/dsh-tool-lsp` | `lsp` | `ctx.workingDirectory`, `ctx.tools`, `ctx.lsp`, `ctx.systemPrompt` | `tool/call`, `tool/result` | - | The lsp tool keeps provider selection and language-server subprocesses behind ctx.lsp, so its model-visible schema stays stable across providers. Requires a registered provider (e.g. `@hackdevcode/dsh-lsp-stdio`) at runtime; without one, a query returns the structured `LSP_UNAVAILABLE` error rather than changing the schema. |
 | `@hackdevcode/dsh-tool-hackdev` | `hackdev`, `hackdev_review`, `hackdev_roundtable`, `hackdev_swarm` | `ctx.tools`, `ctx.workflowEngine`, `ctx.subagents`, `ctx.systemPrompt`, `ctx.agents`, `a calling Agent (exec.agent parents every pipeline child)` | `tool/call`, `tool/result`, `workflow and child session events during execution` | - | Two fixed pipelines (hackdev and hackdev_review) run a planning council, parallel builders with shared memory and three review gates over the workflow seam; the model selects only the mission text and optional caps within deployment ceilings. |
 | `@hackdevcode/dsh-tool-skill` | `skill` | `ctx.workingDirectory`, `ctx.tools`, `ctx.agents`, `ctx.skills` | `tool/call`, `tool/result`, `user/message replacement catalogs via agent.inject()` | - | - |
+| `@hackdevcode/dsh-tool-earlier-conversation` | `earlier_conversation` | `ctx.tools`, `a calling Agent, whose own Session log is read` | `tool/call`, `tool/result` | - | Reads only the Session of the calling Agent. Reasoning, checkpoints, shortened copies of tool results and its own earlier lookups are never returned. |
 | `@hackdevcode/dsh-tool-session-list` | `list_session`, `list_workspace` | `ctx.tools`, `ctx.sessions`, `ctx.sessionQuery`, `ctx.workspaceRegistry`, `ctx.sessionProjections` | `tool/call`, `tool/result` | - | Opt-in access to all Workspace and Session list metadata in the mounted runtime. Cold titles and activity use the optional projection cache; absent values become null titles and creation-time recency. No Agent is activated. |
 | `@hackdevcode/dsh-tool-session-query` | `session_event_read`, `session_event_search`, `session_event_trace`, `session_search`, `session_trace` | `ctx.tools`, `ctx.systemPrompt`, `ctx.sessionQuery`, `ctx.agents`, `a calling Agent for workspace authority` | `tool/call`, `tool/result` | - | The five read-only tools hide provider cursors and authorize every result from the immutable calling agent session. The package is opt-in; compositions that need enforced deadlines or bounded inline output also mount the generic timeout or spill policies. |
 | `@hackdevcode/dsh-experimental-tool-subagent-oar` | `subagent_oar` | `ctx.tools`, `ctx.subagents` | `tool/call`, `tool/result`, `parent subagent catalog and completion notices` | - | The subagent_oar tool selects among configured aliases for external providers. This catalog shows Codex and Claude Code aliases; each deployment chooses its providers. Native model and permission settings belong to the selected provider configuration. |
@@ -2612,6 +2613,42 @@ Load the full instructions for a skill. Call it before acting on a task that nam
 ```
 
 Source: [`packages/skill/tool-skill/src/index.ts`](../packages/skill/tool-skill/src/index.ts)
+
+<a id="hackdevcodedsh-tool-earlier-conversation"></a>
+
+## `@hackdevcode/dsh-tool-earlier-conversation`
+
+### `earlier_conversation`
+
+Look up exact earlier messages, tool calls and tool results of this conversation that are no longer in view, because they were condensed into a <compacted-summary> or cut at "[... tool result middle pruned ...]". Give "query" to search, or "item" to read one of the found items in full.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "query": {
+      "type": "string",
+      "description": "A few telling words, such as a file name, an error code or a phrase in quotes. Items with more of them come first."
+    },
+    "skip": {
+      "type": "integer",
+      "description": "With \"query\": how many of the best items to pass over, to see the next ones."
+    },
+    "item": {
+      "type": "integer",
+      "description": "The number of a found item to read."
+    },
+    "from": {
+      "type": "integer",
+      "description": "With \"item\": the character to go on reading from. 0 by default."
+    }
+  }
+}
+```
+
+Source: [`packages/compaction/tool-earlier-conversation/src/index.ts`](../packages/compaction/tool-earlier-conversation/src/index.ts)
+
+Reads only the Session of the calling Agent. Reasoning, checkpoints, shortened copies of tool results and its own earlier lookups are never returned.
 
 <a id="hackdevcodedsh-tool-session-list"></a>
 

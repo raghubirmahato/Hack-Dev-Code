@@ -72,6 +72,7 @@
     "@hackdevcode/dsh-tool-bash-persistent": "workspace:*",
     "@hackdevcode/dsh-tool-cordis": "workspace:*",
     "@hackdevcode/dsh-tool-document": "workspace:*",
+    "@hackdevcode/dsh-tool-earlier-conversation": "workspace:*",
     "@hackdevcode/dsh-tool-fs": "workspace:*",
     "@hackdevcode/dsh-tool-fs-search": "workspace:*",
     "@hackdevcode/dsh-tool-goal": "workspace:*",

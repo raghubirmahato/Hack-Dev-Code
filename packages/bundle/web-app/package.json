@@ -166,6 +166,7 @@
     "@hackdevcode/dsh-command-goal": "workspace:*",
     "@hackdevcode/dsh-compaction-basic": "workspace:*",
     "@hackdevcode/dsh-compaction-tool-result-pruner": "workspace:*",
+    "@hackdevcode/dsh-tool-earlier-conversation": "workspace:*",
     "@hackdevcode/dsh-computer-use": "workspace:*",
     "@hackdevcode/dsh-computer-use-cua-driver-native": "workspace:*",
     "@hackdevcode/dsh-cordis-client-runner": "workspace:*",

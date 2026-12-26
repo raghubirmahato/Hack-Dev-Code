@@ -1220,10 +1220,10 @@ export interface CompactionPolicyConfig {
   /**
    * Ceiling on the pressure threshold in tokens, whatever the window. A long session on a 1M-token model would
    * otherwise send up to ~800K tokens with every request before compacting, which makes each step slow. Positive
-   * integer; defaults to `262144`. The retained tail shrinks in proportion when the ceiling applies.
+   * integer; defaults to `400000`. The retained tail shrinks in proportion when the ceiling applies.
    */
   maxThresholdTokens?: number
-  /** Additional pressure headroom beyond the routed output reservation. Non-negative integer; defaults to `65536`. */
+  /** Additional pressure headroom beyond the routed output reservation. Non-negative integer; defaults to `32768`. */
   headroomTokens?: number
   /** Recent context retained as a fraction of context window minus reserved output tokens. Defaults to `0.16`. */
   retainRatio?: number
@@ -8122,6 +8122,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@hackdevcode/dsh-subprocess-ssh` | `ssh` | [`packages/ssh/subprocess-ssh/src/index.ts`](../packages/ssh/subprocess-ssh/src/index.ts) |
 | `@hackdevcode/dsh-terminal` | — | [`packages/terminal/terminal/src/index.ts`](../packages/terminal/terminal/src/index.ts) |
 | `@hackdevcode/dsh-tool-cordis` | `tools` · `cordisInspect` | [`packages/extensions/tool-cordis/src/index.ts`](../packages/extensions/tool-cordis/src/index.ts) |
+| `@hackdevcode/dsh-tool-earlier-conversation` | `tools` | [`packages/compaction/tool-earlier-conversation/src/index.ts`](../packages/compaction/tool-earlier-conversation/src/index.ts) |
 | `@hackdevcode/dsh-tool-schedule` | `tools` · `systemPrompt` | [`packages/schedule/tool-schedule/src/index.ts`](../packages/schedule/tool-schedule/src/index.ts) |
 | `@hackdevcode/dsh-tool-session-control` | `tools` · `sessionController` · `workspaceRegistry` | [`packages/session/tool-session-control/src/index.ts`](../packages/session/tool-session-control/src/index.ts) |
 | `@hackdevcode/dsh-tool-session-list` | `tools` · `sessions` · `sessionQuery` · `workspaceRegistry` · `sessionProjections` | [`packages/session-query/tool-session-list/src/index.ts`](../packages/session-query/tool-session-list/src/index.ts) |
