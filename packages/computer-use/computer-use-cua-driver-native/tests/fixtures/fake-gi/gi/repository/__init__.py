@@ -105,6 +105,7 @@ class StateType:
     EXPANDED = _Enum('expanded', 5)
     SELECTED = _Enum('selected', 6)
     EDITABLE = _Enum('editable', 7)
+    ACTIVE = _Enum('active', 8)
     SHOWING = _Enum('showing', 40)
 
 

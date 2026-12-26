@@ -331,20 +331,32 @@ def children_of(node):
     return kids
 
 def pick(frames, title):
-    """The window with this title among an app's windows, else its first."""
+    """
+    The window with this title among an app's windows. A question box has no title, or the desktop shows the app's name
+    for it, so without one it is the window of this size, or the one in use, never just the main window behind it.
+    """
     named = [f for f in frames if (f.get_name() or '') == title]
     if not named and title:
         # Chrome adds the profile's name to the title it tells accessibility.
         named = [f for f in frames if f.get_name() and (f.get_name().startswith(title) or title.startswith(f.get_name()))]
-    if len(named) > 1 and RECTS is not None:
+    pool = named or frames
+    if len(pool) > 1 and RECTS is not None:
         # A question of a program is often titled like its main window; their sizes tell them apart.
         def misfit(f):
             try:
                 return abs(extents(f, Atspi.CoordType.WINDOW).width - RECTS[2])
             except Exception:
                 return 1 << 20
-        named.sort(key=misfit)
-    return (named or frames or [None])[0]
+        pool.sort(key=misfit)
+    elif len(pool) > 1 and not named:
+        def idle(f):
+            try:
+                states = States(BUS.one((f.ref, ACC, 'GetState', None))) if isinstance(f, Node) else f.get_state_set()
+                return not states.contains(Atspi.StateType.ACTIVE)
+            except Exception:
+                return True
+        pool.sort(key=idle)
+    return (pool or [None])[0]
 
 def set_origin(frame):
     """Whether this toolkit counts from the frame or from the buffer shows in the size it reports for the window."""
@@ -839,8 +851,9 @@ main()
 /** What {@link ATSPI_CONTROLS} is asked to do. */
 export type AtspiMode = 'read' | 'find' | 'point' | 'act' | 'text'
 
-/** The script as it is sent, without its comments and empty lines: a command line has a limited length. */
+/** The script as it is sent, with small indents and without comments and empty lines: a command line has a limited length. */
 const CONTROLS_CODE = ATSPI_CONTROLS.replace(/^[ \t]*#.*\n/gmu, '').replace(/^[ \t]*"""[^"]*"""\n/gmu, '').replace(/\n{2,}/gu, '\n')
+  .replace(/^(?: {4})+/gmu, indent => ' '.repeat(indent.length / 4))
 
 /**
  * Arguments for `python3 -c ATSPI_CONTROLS` in one mode.

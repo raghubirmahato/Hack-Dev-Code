@@ -114,6 +114,25 @@ describe.skipIf(PYTHON === undefined)('AT-SPI controls script', () => {
     expect(found[1]).toBe('~[72] MenuItem "Filetype 70"')
   })
 
+  it.each([false, true])('reads a question box without a title of its own, not the main window behind it (direct %s)', async (direct) => {
+    const shown = ['sensitive', 'showing']
+    const button = (name: string) => ({ name, role: 'push button', states: shown, box: [0, 0, 100, 20] })
+    writeFileSync(treeFile, JSON.stringify([{ pid: 50, children: [
+      { name: 'backup.zip', role: 'frame', states: shown, box: [0, 0, 748, 681], children: [button('Extract')] },
+      { name: 'Question', role: 'alert', states: [...shown, 'active'], box: [0, 0, 208, 136], children: [button('Create Folder')] },
+    ] }]))
+    // The desktop shows the program's name, or nothing, as the title of such a box.
+    for (const title of ['Engrampa', '']) {
+      const byState = await python(atspiArgs('read', 50, title), direct)
+      expect(byState).toContain('Create Folder')
+      expect(byState).not.toContain('Extract')
+      // On Wayland the size of the window is known, also when it is not the one in use.
+      expect(await python([...atspiArgs('read', 50, title), '\u0001866,396,186,855,385'], direct)).toContain('Create Folder')
+      expect(await python([...atspiArgs('read', 50, title), '\u0001609,137,700,585,113'], direct)).toContain('Extract')
+    }
+    expect(await python(atspiArgs('read', 50, 'backup.zip'), direct)).toContain('Extract')
+  })
+
   it.each([false, true])('gives no point for a panel whose size is whatever was in memory (direct %s)', async (direct) => {
     // Like GNOME's Papers: its closed side panel reports other numbers at every read, so the window never seemed still.
     const shown = ['sensitive', 'showing']

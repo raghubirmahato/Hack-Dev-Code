@@ -177,8 +177,8 @@ export interface RelayOptions {
   readonly asksPerson?: () => boolean
   /** Called when the relay closes. */
   readonly onClose?: () => void
-  /** Test seam: how long a tab and a page may stay silent before they are left out, in milliseconds. */
-  readonly patience?: { readonly tab: number; readonly page: number }
+  /** Test seam: how long a tab may take to report its page before it is left out, in milliseconds. */
+  readonly tabPatienceMs?: number
 }
 
 /** One in-flight client command awaiting a response from upstream Chrome. */
@@ -192,16 +192,13 @@ interface PendingCommand {
   readonly creation?: TabCreation
   /** The session the command went to, when not the browser itself. */
   readonly on?: string
-  /** Runs out when a page does not answer what it should answer at once. */
-  readonly silence?: ReturnType<typeof setTimeout>
 }
 
 /** One attached target, as reported to its client. */
 interface Attachment {
   readonly targetId: string
   readonly type: string
-  /** The session of the tab that holds it. */
-  readonly parent: string | undefined
+  readonly info: TargetInfo | undefined
   /** For a tab: whether Chrome reported the page in it. */
   filled: boolean
 }
@@ -231,12 +228,6 @@ const TAB_ATTACH_GRACE_MS = 1_000
 
 /** How long a tab whose attachment Chrome confirmed has to report the page in it, which comes at once unless it hangs. */
 const SILENT_TAB_MS = 2_000
-
-/** How long a page of the person has to answer what every page answers at once; one that is only busy gets this much. */
-const SILENT_PAGE_MS = 8_000
-
-/** What a page that does not hang answers at once. */
-const ANSWERED_AT_ONCE: ReadonlySet<string> = new Set(['Page.enable', 'Page.getFrameTree', 'Runtime.enable', 'Network.enable'])
 
 /** The endpoint of the running Chrome whose person said no; a Chrome started anew has another one. */
 export interface ChromeRefusal {
@@ -293,6 +284,8 @@ export class CdpRelay {
   private readonly offers = new Map<string, ClientState[]>()
   /** What each attached session is attached to. */
   private readonly attachments = new Map<string, Attachment>()
+  /** Tabs left out because they hang, by their session, which stays attached so that Chrome tells when they come back. */
+  private readonly silent = new Map<string, { readonly client: ClientState; readonly tab: Attachment }>()
   /** Recently disposed context ids so late Target.attachedToTarget events are never handed to another client. */
   private readonly disposedContexts = new Set<string>()
   /** The secret path segment a client must present. */
@@ -566,6 +559,8 @@ export class CdpRelay {
       this.disposedContexts.clear()
       this.sharedSessions.clear()
       this.offers.clear()
+      this.attachments.clear()
+      this.silent.clear()
       for (const state of [...this.clients.values()]) {
         state.released = true
         state.queued.length = 0
@@ -732,10 +727,6 @@ export class CdpRelay {
         : undefined
       if (creation !== undefined) this.creations.push(creation)
       const on = message.sessionId
-      const silence = on !== undefined && this.sharedSessions.has(on) && ANSWERED_AT_ONCE.has(message.method ?? '')
-        ? setTimeout(() => { this.leaveOut(on) }, this.options.patience?.page ?? SILENT_PAGE_MS)
-        : undefined
-      silence?.unref()
       this.pending.set(id, {
         client: state,
         id: message.id,
@@ -745,7 +736,6 @@ export class CdpRelay {
         ...browserContextId === undefined ? {} : { browserContextId },
         ...creation === undefined ? {} : { creation },
         ...on === undefined ? {} : { on },
-        ...silence === undefined ? {} : { silence },
       })
       message.id = id
     }
@@ -809,13 +799,12 @@ export class CdpRelay {
     const owner = this.pending.get(upstreamId)
     this.pending.delete(upstreamId)
     if (owner === undefined) return
-    clearTimeout(owner.silence)
     if (owner.method === 'Target.setAutoAttach' && owner.on !== undefined && this.attachments.get(owner.on)?.type === 'tab') {
       // Chrome reports the page of a tab before it confirms this, or right after.
       const tab = owner.on
       setTimeout(() => {
         if (this.attachments.get(tab)?.filled === false) this.leaveOut(tab)
-      }, this.options.patience?.tab ?? SILENT_TAB_MS).unref()
+      }, this.options.tabPatienceMs ?? SILENT_TAB_MS).unref()
     }
     if (owner.creation !== undefined) {
       if (message.error === undefined) owner.creation.answeredAt = Date.now()
@@ -894,6 +883,18 @@ export class CdpRelay {
         this.free(attachedSessionId, message.params.waitingForDebugger === true)
         return
       }
+      const back = message.sessionId === undefined ? undefined : this.silent.get(message.sessionId)
+      if (back !== undefined && message.sessionId !== undefined) {
+        // The tab no longer hangs: its client gets it as a new one.
+        this.silent.delete(message.sessionId)
+        this.free(attachedSessionId, message.params.waitingForDebugger === true)
+        this.send('Target.detachFromTarget', { sessionId: message.sessionId })
+        if (back.client.released) return
+        this.sendToClient(back.client, JSON.stringify({ method: 'Target.targetCreated', params: { targetInfo: { ...back.tab.info, attached: false } } }))
+        back.client.offered.delete(back.tab.targetId)
+        void this.offer(back.tab.targetId, back.client)
+        return
+      }
       let owner: ClientState | undefined = typeof message.sessionId === 'string'
         ? this.sessionOwner.get(message.sessionId)
         : undefined
@@ -939,7 +940,7 @@ export class CdpRelay {
       owner.sessions.add(attachedSessionId)
       this.sessionOwner.set(attachedSessionId, owner)
       if (typeof targetId === 'string') {
-        this.attachments.set(attachedSessionId, { targetId, type: targetInfo?.type ?? '', parent: message.sessionId, filled: false })
+        this.attachments.set(attachedSessionId, { targetId, type: targetInfo?.type ?? '', info: targetInfo, filled: false })
       }
       const holder = message.sessionId === undefined ? undefined : this.attachments.get(message.sessionId)
       if (holder !== undefined) holder.filled = true
@@ -954,6 +955,8 @@ export class CdpRelay {
 
     if (message.method === 'Target.detachedFromTarget' && typeof message.params?.sessionId === 'string') {
       const detachedSessionId = message.params.sessionId
+      // Its client was told already.
+      if (this.silent.delete(detachedSessionId)) return
       let owner = this.sessionOwner.get(detachedSessionId)
       if (owner === undefined && typeof message.sessionId === 'string') owner = this.sessionOwner.get(message.sessionId)
       if (owner === undefined && typeof message.params.targetId === 'string') owner = this.targetOwner.get(message.params.targetId)
@@ -1096,6 +1099,11 @@ export class CdpRelay {
       this.sharedSessions.delete(sessionId)
       this.attachments.delete(sessionId)
     }
+    for (const [sessionId, { client }] of this.silent) {
+      if (client !== state) continue
+      this.silent.delete(sessionId)
+      this.send('Target.detachFromTarget', { sessionId })
+    }
     for (const browserContextId of contexts) {
       if (this.contextOwner.get(browserContextId) === state) this.contextOwner.delete(browserContextId)
     }
@@ -1140,28 +1148,21 @@ export class CdpRelay {
   }
 
   /**
-   * Take a tab that hangs away from its client: the client waits for every tab it knows before it does anything, so
-   * one that never answers would stop the work in all the others. It comes back with the next connection.
-   * @param sessionId - the client's session on the tab or page.
+   * Take a tab that hangs away from its client: the client waits for the page of every tab it knows before it does
+   * anything, so one that never reports it would stop the work in all the others.
+   * @param sessionId - the client's session on the tab.
    */
   private leaveOut(sessionId: string): void {
-    const client = this.sessionOwner.get(sessionId), attached = this.attachments.get(sessionId)
-    if (client === undefined || attached === undefined || client.released) return
-    for (const [id, command] of this.pending) {
-      if (command.on !== sessionId) continue
-      clearTimeout(command.silence)
-      this.pending.delete(id)
-    }
+    const client = this.sessionOwner.get(sessionId), tab = this.attachments.get(sessionId)
+    if (client === undefined || tab === undefined || client.released) return
     client.sessions.delete(sessionId)
     this.sessionOwner.delete(sessionId)
     this.sharedSessions.delete(sessionId)
     this.attachments.delete(sessionId)
-    this.send('Target.detachFromTarget', { sessionId })
-    const { targetId, parent } = attached
+    this.silent.set(sessionId, { client, tab })
+    const { targetId } = tab
     // Told as Chrome tells that a tab was closed, which ends every wait for it.
-    this.sendToClient(client, JSON.stringify({
-      method: 'Target.detachedFromTarget', params: { sessionId, targetId }, ...parent === undefined ? {} : { sessionId: parent },
-    }))
+    this.sendToClient(client, JSON.stringify({ method: 'Target.detachedFromTarget', params: { sessionId, targetId } }))
     this.sendToClient(client, JSON.stringify({ method: 'Target.targetDestroyed', params: { targetId } }))
   }
 
