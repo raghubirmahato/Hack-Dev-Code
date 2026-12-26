@@ -3932,6 +3932,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'id', description: 'the session id.' }],
       },
       {
+        signature: 'setSite(id: string, change: SiteChange): Promise<void>',
+        description: 'Turn a website session on or off, rename it, or record whether the person is signed in.',
+        parameters: [{ name: 'id', description: 'the session id.' }, { name: 'change', description: 'what changes.' }],
+      },
+      {
         signature: 'installedApps(refresh?: boolean): Promise<InstalledAppRow[]>',
         description: 'List the apps installed on this machine (App Control).',
         parameters: [{ name: 'refresh', description: 'read the list again instead of the one kept for two minutes.' }],
@@ -3969,6 +3974,17 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: 'removeApp(id: string): Promise<void>',
         description: 'Disconnect an app and delete its server, profile and playbook.',
         parameters: [{ name: 'id', description: 'the app\'s id.' }],
+      },
+      {
+        signature: 'setAppBlocked(key: string, blocked: boolean): Promise<void>',
+        description: 'Never let agents use an app, or let them again. While it is blocked its own tools are off, it cannot be connected, and the whole-desktop tools neither open, read, picture nor operate it.',
+        parameters: [{ name: 'key', description: 'the app\'s key in the installed-app list, or that of a connected app.' }, { name: 'blocked', description: 'whether agents must not use it.' }],
+      },
+      {
+        signature: 'blockedApps(): readonly BlockedAppEntry[]',
+        description: 'The apps agents must not use, for the tools that operate the desktop.',
+        parameters: [],
+        returns: 'the blocked apps, as they stand now.',
       },
       {
         signature: 'skills(): Promise<SkillStatus[]>',
@@ -9073,7 +9089,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AppChoice',
-    declaration: 'export interface AppChoice {\n    key: string;\n    map?: boolean | undefined;\n    title?: string | undefined;\n    build?: boolean | undefined;\n}',
+    declaration: 'export interface AppChoice {\n    key: string;\n    path?: string | undefined;\n    map?: boolean | undefined;\n    title?: string | undefined;\n    build?: boolean | undefined;\n}',
   },
   {
     name: 'AppMode',
@@ -9105,7 +9121,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AppStatus',
-    declaration: 'export interface AppStatus {\n    id: string;\n    title: string;\n    key: string;\n    enabled: boolean;\n    note: string;\n    kind: string;\n    version: string;\n    publisher: string;\n    executable: string;\n    clis: string[];\n    commands: number;\n    automation: string[];\n    fileTypes: number;\n    controls: number;\n    checks: AppCheck[];\n    playbook: boolean;\n    server: string;\n    probedAt: string;\n    checking?: boolean;\n    accessibility?: {\n        api: string;\n        ready: boolean;\n        note: string;\n    };\n    probeNotes?: string[];\n    mode?: AppMode;\n    recipes?: number;\n    guide?: boolean;\n    issues?: number;\n    recentIssues?: {\n        at: string;\n        tool: string;\n        error: string;\n    }[];\n    build?: AppBuildStatus;\n    updatedTo?: string;\n}',
+    declaration: 'export interface AppStatus {\n    id: string;\n    title: string;\n    key: string;\n    enabled: boolean;\n    note: string;\n    kind: string;\n    version: string;\n    publisher: string;\n    executable: string;\n    clis: string[];\n    commands: number;\n    automation: string[];\n    fileTypes: number;\n    controls: number;\n    checks: AppCheck[];\n    playbook: boolean;\n    server: string;\n    probedAt: string;\n    checking?: boolean;\n    accessibility?: {\n        api: string;\n        ready: boolean;\n        note: string;\n    };\n    probeNotes?: string[];\n    mode?: AppMode;\n    recipes?: number;\n    guide?: boolean;\n    issues?: number;\n    recentIssues?: {\n        at: string;\n        tool: string;\n        error: string;\n    }[];\n    build?: AppBuildStatus;\n    updatedTo?: string;\n    missing?: boolean;\n    blocked?: boolean;\n    addedBy?: \'agent\';\n}',
   },
   {
     name: 'ArchiveSessionOptions',
@@ -9322,6 +9338,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'BindingOrigin',
     declaration: 'export type BindingOrigin = \'created\' | \'referenced\' | \'discovered\' | \'tracked\';',
+  },
+  {
+    name: 'BlockedAppEntry',
+    declaration: 'export interface BlockedAppEntry {\n    name: string;\n    executable?: string | undefined;\n    packageId?: string | undefined;\n}',
   },
   {
     name: 'Box',
@@ -11777,7 +11797,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'InstalledAppRow',
-    declaration: 'export interface InstalledAppRow {\n    key: string;\n    name: string;\n    kind: \'desktop\' | \'store\' | \'flatpak\' | \'snap\';\n    version: string;\n    publisher: string;\n    executable: string;\n    description: string;\n    connected: string;\n}',
+    declaration: 'export interface InstalledAppRow {\n    key: string;\n    name: string;\n    kind: \'desktop\' | \'store\' | \'flatpak\' | \'snap\';\n    version: string;\n    publisher: string;\n    executable: string;\n    description: string;\n    searchTerms: string[];\n    connected: string;\n    blocked: boolean;\n}',
   },
   {
     name: 'InstallSpecKind',
@@ -14996,16 +15016,24 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type SignInErrorCode = \'no-response\' | \'network\' | \'protocol\' | \'expired\' | \'storage\';',
   },
   {
+    name: 'SiteChange',
+    declaration: 'export interface SiteChange {\n    enabled?: boolean | undefined;\n    title?: string | undefined;\n    signedIn?: boolean | undefined;\n}',
+  },
+  {
     name: 'SiteChoice',
-    declaration: 'export interface SiteChoice {\n    url: string;\n    title?: string | undefined;\n    profile?: SiteProfileBinding | undefined;\n}',
+    declaration: 'export interface SiteChoice {\n    url: string;\n    title?: string | undefined;\n    profile?: SiteProfileBinding | undefined;\n    newAccount?: boolean | undefined;\n}',
   },
   {
     name: 'SiteProfileBinding',
     declaration: 'export type SiteProfileBinding = {\n    kind: \'chrome\';\n    directory: string;\n    name: string;\n    email?: string | undefined;\n} | {\n    kind: \'dedicated\';\n};',
   },
   {
+    name: 'SiteSignIn',
+    declaration: 'export interface SiteSignIn {\n    state: \'signed-in\' | \'needed\';\n    at: number;\n}',
+  },
+  {
     name: 'SiteStatus',
-    declaration: 'export interface SiteStatus {\n    id: string;\n    title: string;\n    url: string;\n    host: string;\n    enabled: boolean;\n    note: string;\n    playbook: boolean;\n    profile?: SiteProfileBinding | undefined;\n}',
+    declaration: 'export interface SiteStatus {\n    id: string;\n    title: string;\n    url: string;\n    host: string;\n    enabled: boolean;\n    note: string;\n    playbook: boolean;\n    profile?: SiteProfileBinding | undefined;\n    signIn?: SiteSignIn | undefined;\n}',
   },
   {
     name: 'SkillActivation',

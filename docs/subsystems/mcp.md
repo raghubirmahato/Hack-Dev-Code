@@ -308,6 +308,13 @@ setSiteProfile(id: string, profile: SiteProfileBinding): Promise<void>
 removeSite(id: string): Promise<void>
 
 /**
+ * Turn a website session on or off, rename it, or record whether the person is signed in.
+ * @param id - the session id.
+ * @param change - what changes.
+ */
+setSite(id: string, change: SiteChange): Promise<void>
+
+/**
  * List the apps installed on this machine (App Control).
  * @param refresh - read the list again instead of the one kept for two minutes.
  * @returns the apps, each with the id it is connected under, if any.
@@ -356,6 +363,20 @@ setApp(id: string, enabled: boolean): Promise<void>
  * @param id - the app's id.
  */
 removeApp(id: string): Promise<void>
+
+/**
+ * Never let agents use an app, or let them again. While it is blocked its own tools are off, it cannot be connected,
+ * and the whole-desktop tools neither open, read, picture nor operate it.
+ * @param key - the app's key in the installed-app list, or that of a connected app.
+ * @param blocked - whether agents must not use it.
+ */
+setAppBlocked(key: string, blocked: boolean): Promise<void>
+
+/**
+ * The apps agents must not use, for the tools that operate the desktop.
+ * @returns the blocked apps, as they stand now.
+ */
+blockedApps(): readonly BlockedAppEntry[]
 
 /**
  * List the built-in and directory skills.

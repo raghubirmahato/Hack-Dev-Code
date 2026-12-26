@@ -10,8 +10,8 @@
     - id: chrome
       name: '@hackdevcode/dsh-browser-use-chrome-devtools-mcp'
       config:
-        # Use the person's own Chrome (their profile and sign-ins) whenever it allows remote debugging; otherwise the
-        # signed-in website browser when one is bound to a Chrome profile, or a launched persistent browser.
+        # Use the person's own Chrome (their profile and sign-ins) whenever it allows remote debugging; otherwise a
+        # launched persistent browser. No website session is named, so none is used for unrelated work.
         mode: site
         preferRunningChrome: true
         # At start, open chrome://inspect/#remote-debugging in Chrome once when remote debugging is not allowed yet.

@@ -289,7 +289,10 @@ export interface McpDirectoryControl {
    * @param blocked - whether agents must not use it.
    */
   setAppBlocked(key: string, blocked: boolean): Promise<void>
-  /** The apps agents must not use, for the tools that operate the desktop. */
+  /**
+   * The apps agents must not use, for the tools that operate the desktop.
+   * @returns the blocked apps, as they stand now.
+   */
   blockedApps(): readonly BlockedAppEntry[]
   /**
    * List the built-in and directory skills.

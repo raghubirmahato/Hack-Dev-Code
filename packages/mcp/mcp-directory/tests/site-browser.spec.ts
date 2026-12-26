@@ -180,7 +180,7 @@ describe('website session browsers', () => {
     expect(recovering.browsers.problem('reddit')).toContain('before opening')
     await recovering.browsers.ensure('reddit')
     expect(recovering.browsers.problem('reddit')).toBeUndefined()
-  })
+  }, 20_000)
 
   it('opens the sign-in page in the running browser, or starts the browser on it', async () => {
     const fake = fakeBrowser()

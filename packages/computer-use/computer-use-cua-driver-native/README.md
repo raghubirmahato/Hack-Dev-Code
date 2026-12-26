@@ -134,6 +134,7 @@ The provider reserves the shared computer-use registration before loading native
 | [src/index.ts](src/index.ts) | Native runtime ownership, catalog validation, tool registration, and provider guidance |
 | [src/displays.ts](src/displays.ts) | Whole-desktop tools and their Windows and Linux backends |
 | [src/open-target.ts](src/open-target.ts) | Target validation for `desktop_open` (refuses exploit/script schemes, `mshta`/`.hta`, UNC paths, and non-local `file://` URLs) |
+| [src/blocked-apps.ts](src/blocked-apps.ts) | Refuses every operation on apps the person never lets agents use |
 | [src/playbook.ts](src/playbook.ts) | Named, parameterized desktop playbook validation, `{{name}}` placeholder substitution, and JSON storage under `<home>/desktop-playbooks` |
 | [src/window-bounds.ts](src/window-bounds.ts) | Pure Windows DWM visible-frame, invisible-border inset, `SetWindowPos` placement, and `PrintWindow` crop rect helpers |
 | [src/match.ts](src/match.ts) | Pure scored control-name matcher (exact, punctuation-close, prefix, whole-word, substring, fuzzy edit distance, accelerator stripping, and role bonus) |
@@ -277,6 +278,7 @@ The package preserves the upstream driver's platform and application limits.
 - **Drag checks** — the path is sampled at seven points between the ends, so a narrow window the pointer only clips can go unnoticed; the drag itself is still sent as one gesture.
 - **OCR languages** — Windows OCR uses the languages installed for the person's profile; one without the optical character recognition feature reports how to add it.
 - **Elevated windows** — controls of an app running as administrator are read from the normal session, where Windows may hide some of them; clicks still go through the administrator helper.
+- **Apps the person blocks** — apps set to **Never use** in App Control are refused by every whole-desktop tool: starting, reading, focusing, typing, clicking and any picture that would show them. A window is recognised by its program name, its package id or, for Store apps, its title, so a program that runs under an unrelated name is not recognised. While an app is blocked, the `cua_driver_native__*` tools other than the clipboard are refused, since they reach windows by number alone. A shell command can still start a blocked program.
 - **Recorded playbooks** — stored as JSON files under `<home>/desktop-playbooks/<name>.json` (resolved through `resolveDshHome()`). Playbook and parameter names accept 1 to 64 ASCII letters, digits, `-` or `_`; playbooks are capped at 30 steps, 500 description characters, and 64 KiB serialized UTF-8. Missing, oversized, or malformed playbook files are treated as absent with a clear error (and skipped during `list`). Running a playbook executes through `desktop_sequence`, so every runtime guard, reservation, `expect` check, and safe `desktop_open` check still applies to substituted values.
 
 <a id="dev-note"></a>

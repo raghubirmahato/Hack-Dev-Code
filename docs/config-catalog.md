@@ -672,7 +672,7 @@ export interface ChromeConnectConfig extends ChromeCapabilities {
 export interface ChromeSiteConfig extends ChromeCapabilities {
   /** Attach to a signed-in website session when one exists; otherwise launch with the fallback options below. */
   mode: 'site'
-  /** Website session id to attach to; omission selects the first enabled session with a Chrome profile binding. */
+  /** Website session id to attach to; without one, no website session is used. */
   site?: string
   /** Whether the fallback launched browser runs without a visible window; defaults to true. */
   headless: boolean
@@ -4076,6 +4076,8 @@ export interface Config {
   sites: Volatile<Record<string, SiteEntry>>
   /** Installed apps the person connected (App Control), by id. */
   apps: Volatile<Record<string, AppEntry>>
+  /** Apps agents must never use, by their key in the installed-app list. */
+  blockedApps: Volatile<Record<string, BlockedAppEntry>>
   /** Test seam: the OAuth flow; the MCP SDK's when unset. */
   authRunner?: AuthRunner | undefined
   /** Test seam: the Hack Dev Code home that holds skills and website profiles; resolved from the environment when unset. */
@@ -4088,6 +4090,8 @@ export interface Config {
   browserDevTools?: DevToolsCall | undefined
   /** Test seam: whether no window can be shown; true on Linux without a display when unset. */
   browserHeadless?: (() => boolean) | undefined
+  /** Test seam: whether the browser lets others drive the person's own profile folder; Chrome does not, so false when unset. */
+  browserOwnProfile?: (() => boolean) | undefined
   /** Test seam: how long a website session's browser has to start; 30 s when unset. */
   browserStartTimeoutMs?: number | undefined
   /** Test seam: lists the local Chrome profiles; Local State discovery across platform locations when unset. */
@@ -4162,6 +4166,8 @@ export interface SiteEntry {
   url: string
   /** Browser profile binding; absent entries keep the legacy dedicated isolated profile behavior. */
   profile?: SiteProfileBinding | undefined
+  /** What is known about the sign-in; absent while nobody confirmed it. */
+  signIn?: SiteSignIn | undefined
 }
 
 /** One connected app as the profile stores it. */
@@ -4172,6 +4178,20 @@ export interface AppEntry {
   title?: string | undefined
   /** The app's identity in the installed-app list. */
   key: string
+  /** The path the person added it by, for a program the installed-app list does not have. */
+  path?: string | undefined
+  /** Set when an agent connected it, so the page can say so. */
+  addedBy?: 'agent' | undefined
+}
+
+/** An app agents must not use, with what tells its windows apart. */
+export interface BlockedAppEntry {
+  /** The name the desktop shows. */
+  name: string
+  /** Path of its program, when known. */
+  executable?: string | undefined
+  /** Store, Flatpak or desktop entry id, when it has one. */
+  packageId?: string | undefined
 }
 
 /** Runs one step of the authorization flow; the MCP SDK's `auth` in production. */
@@ -4225,6 +4245,8 @@ export interface InstalledApp {
   location?: string | undefined
   /** Short description from the desktop entry. */
   description?: string | undefined
+  /** Other words people look for it by: what kind of app it is, its keywords, and its names in their language (Linux). */
+  searchTerms?: string[] | undefined
   /** Desktop categories (Linux). */
   categories?: string[] | undefined
   /** MIME types the app opens (Linux). */
@@ -4261,6 +4283,14 @@ export type SiteProfileBinding =
     /** The session uses a dedicated isolated profile folder owned by Hack Dev Code. */
     kind: 'dedicated'
   }
+
+/** Whether the person is signed in to a website, as they or an agent last saw it. */
+export interface SiteSignIn {
+  /** `needed` when an agent met the sign-in page instead of the account. */
+  state: 'signed-in' | 'needed'
+  /** Epoch milliseconds. */
+  at: number
+}
 
 /** What one step of the authorization flow needs. */
 export interface AuthStep {
