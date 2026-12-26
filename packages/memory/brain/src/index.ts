@@ -15,7 +15,7 @@ import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
 import { createUserMessage, type ContextFormed, type UserMessage } from '@hackdevcode/dsh-llm'
 import { extractTextContent } from '@hackdevcode/dsh-llm/message'
 import type { Session, SessionEvent } from '@hackdevcode/dsh-session'
-import { hasPassed, requestedText, type ProceduralPlaybook } from '@hackdevcode/dsh-memory-store'
+import { hasPassed, LESSON_NEARNESS, requestedText, type ProceduralPlaybook } from '@hackdevcode/dsh-memory-store'
 import type {} from '@hackdevcode/dsh-system-prompt'
 import { transcribeAudioFile } from '@hackdevcode/dsh-tool-audio'
 import type { ToolExecution } from '@hackdevcode/dsh-tools'
@@ -84,6 +84,8 @@ function namedThings(text: string): Set<string> {
 
 /** Words a remembered fact or playbook must share with the request. */
 const MIN_WORDS = 2
+/** How much nearer in meaning than the next one a lesson must be when it shares no telling word with the request. */
+const LESSON_STANDS_OUT = 0.1
 /** Words a playbook must share when one of them is telling, and most playbooks brought to mind by words. */
 const TELLING_WORDS = 3
 const MAX_LESSONS = 3
@@ -183,7 +185,9 @@ export class BrainService extends Service {
   constructor(ctx: Context, private readonly config: Config = {}) {
     super(ctx, 'brain')
     const path = config.dbPath?.trim() ?? ''
-    this.store = new KnowledgeStore(path === '' ? join(resolveDshHome(), 'memory', 'brain.sqlite') : path)
+    this.store = new KnowledgeStore(
+      path === '' ? join(resolveDshHome(), 'memory', 'brain.sqlite') : path, (message) => { ctx.logger('brain').warn(message) },
+    )
   }
 
   protected [Service.init](): void {
@@ -261,7 +265,10 @@ export class BrainService extends Service {
     const hours = this.config.sleepHours ?? 24
     if (hours === 0) return
     const sleep = (): void => {
-      void this.store.sleep().catch((error: unknown) => { this.ctx.logger.warn('brain: clean-up failed: %s', error) })
+      void this.store.backUp()
+        .catch((error: unknown) => { this.ctx.logger.warn('brain: no backup copy was made: %s', error) })
+        .then(() => this.store.sleep())
+        .catch((error: unknown) => { this.ctx.logger.warn('brain: clean-up failed: %s', error) })
     }
     this.ctx.effect(() => {
       const first = setTimeout(sleep, FIRST_SLEEP_MS), every = setInterval(sleep, hours * 3_600_000)
@@ -408,13 +415,19 @@ export class BrainService extends Service {
     const playbooks = await memory.listPlaybooks({ query: cue, limit: LESSON_CANDIDATES })
     const about = (book: ProceduralPlaybook): string => `${book.name} ${book.trigger}`
     const wanted = lessonWords(cue), weigh = wordWeights(stored.map(book => lessonWords(about(book))))
-    playbooks.filter(one => one.failureCount < one.successCount + 2).map((book) => {
+    const working = playbooks.filter(one => one.failureCount < one.successCount + 2)
+    const fitting = working.map((book) => {
       const shared = [...lessonWords(about(book))].filter(word => wanted.has(word)).map(weigh)
-      const fitting = fits(about(book)) || (shared.length >= TELLING_WORDS && shared.some(({ telling }) => telling))
-      return { book, fitting, weight: shared.reduce((sum, { weight }) => sum + weight, 0) }
-    }).filter(({ fitting }) => fitting)
+      const byWords = fits(about(book)) || (shared.length >= TELLING_WORDS && shared.some(({ telling }) => telling))
+      return { book, byWords, weight: shared.reduce((sum, { weight }) => sum + weight, 0) }
+    }).filter(({ byWords }) => byWords)
       .sort((a, b) => b.weight - a.weight || b.book.successCount - a.book.successCount)
-      .slice(0, MAX_LESSONS).forEach(({ book }) => { offer(book) })
+    for (const { book } of fitting.slice(0, MAX_LESSONS)) offer(book)
+    if (fitting.length > 0) return
+    // Asked in other words, the lesson nearest in meaning is the one, if it stands out: a request that is a little like
+    // several lessons is about none of them.
+    const [first, second] = working.map(book => ({ book, near: book.nearness ?? 0 })).sort((a, b) => b.near - a.near)
+    if (first !== undefined && first.near >= LESSON_NEARNESS && first.near - (second?.near ?? 0) >= LESSON_STANDS_OUT) offer(first.book)
   }
 
   /** Go on with notes an earlier process did not finish, once per process and only while a Session has a model. */

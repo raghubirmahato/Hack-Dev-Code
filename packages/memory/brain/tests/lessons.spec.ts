@@ -4,7 +4,7 @@ import { provideWorkingDirectoryFixture } from '@hackdevcode/dsh-agent-loop-test
 import LocalFileSystem from '@hackdevcode/dsh-fs-local'
 import MemoryStoreService from '@hackdevcode/dsh-memory-store'
 import type { Session } from '@hackdevcode/dsh-session'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import BrainService from '../src/index.ts'
 
 it('finds a lesson that a later task words differently, and nothing for an unrelated one', async () => {
@@ -104,6 +104,8 @@ it('brings the lesson that fits first by its telling words, and none for an unre
     'terminal-run-command-read-output': 'When a shell command must be run inside the desktop Terminal app and its printed output read.',
   }
   for (const [name, trigger] of Object.entries(lessons)) await ctx.memoryStore.upsertPlaybook({ name, trigger, steps: ['Do it'] })
+  // The table of meanings is read in the background; what it adds must not change what the words decide.
+  await vi.waitFor(async () => { expect((await ctx.memoryStore.listPlaybooks({ query: 'calculator' }))[0]?.nearness).toBeDefined() }, 10_000)
   // What worked often does not push out what fits.
   for (let run = 0; run < 6; run++) await ctx.memoryStore.recordPlaybookOutcome('files-app-create-folder-move-rename', true)
   const recalled = async (request: string): Promise<string[]> => {
@@ -136,5 +138,10 @@ it('brings the lesson that fits first by its telling words, and none for an unre
     'Write a short poem about the sea and save it in a text file on my desktop please', 'What is the weather in Kathmandu tomorrow, and should I take an umbrella?',
     'Fix the failing test in the login module and explain what the bug was', 'Open the budget spreadsheet, add a new row for rent and close the window',
   ]) expect(await recalled(request), request).toEqual([])
+  // The same job asked for without any of the lesson's words.
+  await ctx.memoryStore.upsertPlaybook({
+    name: 'resize-photos-for-web', trigger: 'When pictures must be made smaller before they go on a website', steps: ['Do it'],
+  })
+  expect(await recalled('shrink these images so the page loads quicker')).toEqual(['resize-photos-for-web'])
   await ctx.fiber.dispose()
 })

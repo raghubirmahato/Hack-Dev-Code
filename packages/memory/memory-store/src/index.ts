@@ -4,9 +4,9 @@
  * @module @hackdevcode/dsh-memory-store
  */
 
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { DatabaseSync, SQLInputValue, SQLOutputValue } from 'node:sqlite'
 import { Context, Service } from '@hackdevcode/cordis'
 import s from '@hackdevcode/schemastery'
@@ -16,6 +16,7 @@ import type {} from '@hackdevcode/dsh-tools'
 import { formatMemoryDigest, MEMORY_DIGEST_SECTION } from './digest.ts'
 import { CALL_WORDS, folderDomain, sameJob } from './lessons.ts'
 import { MemoryStoreError } from './errors.ts'
+import { backUp, dropBackups, isDamaged, restoreBackup } from './backup.ts'
 import { hasPassed, isStanding, mergeTags, PREFERENCE_TAG } from './preferences.ts'
 import { lookStore } from './looks.ts'
 import { Reflector } from './reflection.ts'
@@ -54,6 +55,8 @@ export type { MemoryStoreErrorCode }
 export { buildFts5Query, normalizeBm25Score, normalizedCosineSimilarity, normalizeTags, tokenizeSearchTerms } from './schema.ts'
 export { registerMemoryTools } from './tools.ts'
 export { answeredObject, askModel } from './ask.ts'
+export { backUp, dropBackups, isDamaged, listBackups, restoreBackup } from './backup.ts'
+export type { BackupFile, BackupKeep } from './backup.ts'
 export type { ModelQuestion } from './ask.ts'
 export { holdsSecret, requestedText } from './lessons.ts'
 export { hasPassed } from './preferences.ts'
@@ -100,6 +103,12 @@ const KEPT_OTHER_FACTS = 4
 const MOST_JUDGED = 4000
 /** A memory less near than this in meaning is unrelated. */
 const LEAST_NEARNESS = 0.2
+/**
+ * The same for a playbook that shares no word with a request; stricter, because a wrong lesson costs more than a wrong
+ * fact. Measured on 12 reworded and 15 unrelated requests, for the one lesson that stands out: 6 found, none mistaken for
+ * another, and 1 brought up for nothing.
+ */
+export const LESSON_NEARNESS = 0.35
 /** How much shared words add to what is near in meaning anyway. */
 const WORDS_SHARE = 0.25
 
@@ -259,7 +268,7 @@ function parseJsonEmbedding(raw: string | undefined): number[] | undefined {
 
 function rowToEpisode(row: SqlRow): EpisodicMemory {
   const sessionId = sqlNullableString(row, 'session_id')
-  const embedding = parseJsonEmbedding(sqlNullableString(row, 'embedding_json'))
+  const embedding = parseJsonEmbedding(sqlNullableString(row, 'embedding_json')), archivedAt = sqlNullableNumber(row, 'archived_at')
   return {
     id: sqlString(row, 'id'),
     content: sqlString(row, 'content'),
@@ -272,6 +281,7 @@ function rowToEpisode(row: SqlRow): EpisodicMemory {
     updatedAt: sqlNumber(row, 'updated_at'),
     accessedAt: sqlNumber(row, 'accessed_at'),
     accessCount: sqlNumber(row, 'access_count'),
+    ...archivedAt === undefined ? {} : { archivedAt },
   }
 }
 
@@ -294,6 +304,24 @@ function rowToPlaybook(row: SqlRow): ProceduralPlaybook {
 
 /** The playbook to keep of several: what worked most often, then in the fewest calls, then the latest. */
 const BEST_PLAYBOOK_FIRST = 'success_count - failure_count DESC, best_calls IS NULL, best_calls, updated_at DESC, id'
+
+/** The folder part of a playbook domain, or undefined for one that holds everywhere. */
+const FOLDER = 'folder:'
+
+/** The name under which a playbook is stored, and what is stored there now. */
+function nameFor(db: DatabaseSync, wanted: string, domain: string): { name: string; before?: ProceduralPlaybook } {
+  const read = db.prepare('SELECT * FROM procedural_playbooks WHERE name = ?')
+  const short = basename(domain.slice(FOLDER.length).replaceAll('\\', '/')).toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-|-$/gu, '')
+  const names = [wanted, `${wanted}-${short}`, `${wanted}-${createHash('sha256').update(domain).digest('hex').slice(0, 8)}`]
+  for (const name of names) {
+    const row = read.get(name)
+    if (row === undefined) return { name }
+    const before = rowToPlaybook(row)
+    // Between one folder and "general" a lesson may move; from one folder to another it may not.
+    if (before.domain === domain || !before.domain.startsWith(FOLDER) || !domain.startsWith(FOLDER)) return { name, before }
+  }
+  return { name: `${wanted}-${randomUUID().slice(0, 8)}` }
+}
 
 /** Drop playbooks that tell the same as a better one of their domain, which takes over how often they worked. */
 function mergePlaybooks(db: DatabaseSync): number {
@@ -372,12 +400,12 @@ export class MemoryStoreService extends Service {
     digestMaxPlaybooks: s.natural().min(0).max(100).default(8).description('Maximum procedural playbooks included in each Session fixed prompt digest.'),
     digestMaxChars: s.natural().min(100).max(20_000).default(3_600).description('Maximum character length of each Session fixed prompt digest.'),
     tidyIntervalHours: s.natural().max(24 * 30).default(24).description('Hours between automatic memory tidies (merge duplicates, drop stale entries); 0 turns them off.'),
-    staleDays: s.natural().min(1).default(180).description('Days without recall after which a low-importance memory is dropped by the tidy.'),
+    staleDays: s.natural().min(1).default(180).description('Days without recall after which the tidy sets a low-importance memory aside; a search still finds it.'),
     learnFromTasks: s.boolean().default(true).description('After a finished task that took some work, store what a later task should know as a playbook.'),
     learnPreferences: s.boolean().default(true).description('Remember lasting preferences and corrections a person states, and replace what they change.'),
     reflectAfterSeconds: s.natural().max(3600).default(45).description('Quiet seconds after which one short call looks back on a conversation for lessons and preferences; 0 looks back after every turn.'),
     lessonMinToolCalls: s.natural().min(1).default(3).description('Tool calls a task needs before a lesson is looked for.'),
-    maxEpisodes: s.natural().min(1).default(5_000).description('Most episodic memories kept; the tidy drops the least important beyond it.'),
+    maxEpisodes: s.natural().min(1).default(5_000).description('Most episodic memories that come up by themselves; the tidy sets the least important beyond it aside.'),
   })
 
   /** Path of the SQLite file backing this store. */
@@ -399,6 +427,8 @@ export class MemoryStoreService extends Service {
   private db: DatabaseSync | undefined
   private opening: Promise<DatabaseSync> | undefined
   private openEpoch = 0
+  /** Whether a damaged file was replaced in this process already. */
+  private repaired = false
   private embedder: MemoryEmbedder | undefined
   private meaning: MeaningReader | undefined
   private readonly sessionDigests = new Map<string, string>()
@@ -433,10 +463,13 @@ export class MemoryStoreService extends Service {
     // Tidy a while after start, then on the interval, so memory does not fill with copies and long-unused trivia.
     if (this.tidyIntervalHours > 0) {
       const tidy = (): void => {
-        void this.tidyMemory().then(
+        // First the copy: what the tidy does wrong can then be undone.
+        void this.backUp().catch((error: unknown) => {
+          this.ctx.logger.warn('memory-store: no backup copy was made: %s', error instanceof Error ? error.message : String(error))
+        }).then(() => this.tidyMemory()).then(
           (result) => {
             if (result.mergedDuplicates + result.droppedStale > 0) {
-              this.ctx.logger.info('memory-store: tidy merged %d duplicates and dropped %d stale memories; %d remain',
+              this.ctx.logger.info('memory-store: tidy merged %d duplicates and set %d unused memories aside; %d remain',
                 result.mergedDuplicates, result.droppedStale, result.remaining)
             }
           },
@@ -609,6 +642,10 @@ export class MemoryStoreService extends Service {
         // What is deleted is overwritten, in the table and in its search index.
         db.exec('PRAGMA secure_delete = ON;')
         db.exec(MEMORY_SCHEMA_SQL)
+        // Databases from before facts could be set aside.
+        if (!db.prepare('PRAGMA table_info(episodic_memories)').all().some(column => column['name'] === 'archived_at')) {
+          db.exec('ALTER TABLE episodic_memories ADD COLUMN archived_at INTEGER;')
+        }
         // Databases from before runs were measured.
         if (!db.prepare('PRAGMA table_info(procedural_playbooks)').all().some(column => column['name'] === 'best_calls')) {
           db.exec('ALTER TABLE procedural_playbooks ADD COLUMN best_calls INTEGER;')
@@ -629,6 +666,11 @@ export class MemoryStoreService extends Service {
           }
         }
         if (error instanceof MemoryStoreError) throw error
+        if (isDamaged(error) && !this.repaired && this.dbPath !== ':memory:') {
+          await this.useCopy()
+          this.opening = undefined
+          return this.open()
+        }
         throw new MemoryStoreError(
           `Failed to open memory store SQLite database at "${this.dbPath}": ${error instanceof Error ? error.message : String(error)}`,
           'MEMORY_DB_ERROR',
@@ -700,6 +742,8 @@ export class MemoryStoreService extends Service {
            created_at, updated_at, accessed_at, access_count
          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
          ON CONFLICT(id) DO UPDATE SET
+           -- Told again, it holds again.
+           archived_at = NULL,
            content = excluded.content,
            tags = excluded.tags,
            tags_json = excluded.tags_json,
@@ -757,7 +801,7 @@ export class MemoryStoreService extends Service {
       const ftsQuery = buildFts5Query(query)
       const candidates = new Map<string, { memory: EpisodicMemory; ftsScore: number; vectorScore?: number }>()
 
-      const whereClauses: string[] = []
+      const whereClauses: string[] = options.archived === true ? [] : ['m.archived_at IS NULL']
       const filterParams: SQLInputValue[] = []
       if (options.scope !== undefined && options.scope.trim().length > 0) {
         whereClauses.push('m.scope = ?')
@@ -873,7 +917,7 @@ export class MemoryStoreService extends Service {
       )
 
       const top = ranked.slice(0, limit)
-      if (top.length > 0) {
+      if (top.length > 0 && options.silent !== true) {
         const now = Date.now()
         runInTransaction(db, () => {
           const touchStmt = db.prepare(
@@ -902,8 +946,8 @@ export class MemoryStoreService extends Service {
    */
   async preferences(): Promise<EpisodicMemory[]> {
     return this.runDb('preferences', db => db.prepare(
-      `SELECT m.* FROM episodic_memories AS m WHERE m.importance >= 0.9
-       OR EXISTS (SELECT 1 FROM json_each(m.tags_json) WHERE value = ? OR value LIKE 'until:%')
+      `SELECT m.* FROM episodic_memories AS m WHERE m.archived_at IS NULL AND (m.importance >= 0.9
+       OR EXISTS (SELECT 1 FROM json_each(m.tags_json) WHERE value = ? OR value LIKE 'until:%'))
        ORDER BY m.updated_at DESC, m.id ASC`,
     ).all(PREFERENCE_TAG).map(rowToEpisode).filter(fact => !hasPassed(fact)))
   }
@@ -916,7 +960,8 @@ export class MemoryStoreService extends Service {
    */
   async aboutPerson(limit: number, except: ReadonlySet<string>): Promise<EpisodicMemory[]> {
     const rows = await this.runDb('aboutPerson', db => db.prepare(
-      "SELECT * FROM episodic_memories WHERE content LIKE '%user%' OR content LIKE '%person%' ORDER BY importance DESC, updated_at DESC, id ASC LIMIT 500",
+      `SELECT * FROM episodic_memories WHERE archived_at IS NULL AND (content LIKE '%user%' OR content LIKE '%person%')
+       ORDER BY importance DESC, updated_at DESC, id ASC LIMIT 500`,
     ).all().map(rowToEpisode))
     const about = /\b(?:user|person)(?:'s)?\b/iu
     return rows.filter(fact => !hasPassed(fact) && !except.has(fact.id) && about.test(fact.content)).slice(0, limit)
@@ -935,12 +980,54 @@ export class MemoryStoreService extends Service {
   }
 
   /**
+   * Set facts aside: they no longer come up by themselves, a search that asks for them still finds them, and telling
+   * one again brings it back.
+   * @param ids - ids of facts.
+   * @returns how many were set aside.
+   */
+  async archiveEpisodes(ids: readonly string[]): Promise<number> {
+    if (ids.length === 0) return 0
+    return this.runDb('archiveEpisodes', db => runInTransaction(db, () => {
+      const set = db.prepare('UPDATE episodic_memories SET archived_at = ? WHERE id = ? AND archived_at IS NULL')
+      const now = Date.now()
+      return ids.reduce((count, id) => count + Number(set.run(now, id).changes), 0)
+    }))
+  }
+
+  /**
+   * Make today's copy of the memory file, unless there is one.
+   * @param again - replace today's copy.
+   * @returns the copy's path, or undefined when nothing had to be made.
+   */
+  async backUp(again: boolean = false): Promise<string | undefined> {
+    const db = await this.open()
+    try {
+      return await backUp(db, this.dbPath, Date.now(), again)
+    } catch (error) {
+      if (!isDamaged(error) || this.repaired) throw error
+      // Copying reads every page, so damage that no search has met yet shows here.
+      this.close()
+      await this.useCopy()
+      return undefined
+    }
+  }
+
+  /** Go on with the newest good copy of a damaged file; once, so that a damaged copy starts no endless exchange. */
+  private async useCopy(): Promise<void> {
+    this.repaired = true
+    const copy = await restoreBackup(this.dbPath)
+    this.ctx.logger.warn(copy === undefined
+      ? `memory-store: the memory file was damaged and no copy exists; a new one is begun and the damaged one kept beside it (${this.dbPath})`
+      : `memory-store: the memory file was damaged; the copy of ${new Date(copy.day).toISOString().slice(0, 10)} is used (${this.dbPath})`)
+  }
+
+  /**
    * Remove facts and playbooks for good: their text is overwritten in the database file, not only unlisted.
    * @param ids - ids of facts, or names or ids of playbooks.
    * @returns which were removed and which were not stored.
    */
   async forget(ids: readonly string[]): Promise<{ removed: string[]; missing: string[] }> {
-    return this.runDb('forget', (db) => {
+    const result = await this.runDb('forget', (db) => {
       const removed: string[] = []
       const missing: string[] = []
       runInTransaction(db, () => {
@@ -955,18 +1042,24 @@ export class MemoryStoreService extends Service {
       if (removed.length > 0) db.exec('PRAGMA wal_checkpoint(TRUNCATE);')
       return { removed, missing }
     })
+    if (result.removed.length > 0) {
+      // Every copy still holds it. A new one is made at once, so that the memory is not without any.
+      await dropBackups(this.dbPath)
+      await this.backUp(true)
+    }
+    return result
   }
 
   /**
    * Tidy episodic memory: merge exact duplicates (same scope and the same text once case and spacing are ignored) into
-   * the most important, most recently used copy, then drop memories below importance 0.5 not recalled for `staleDays`,
-   * and the least important beyond `maxEpisodes`.
-   * @returns what was merged and dropped.
+   * the most important, most recently used copy, then set memories aside that are below importance 0.5 and were not
+   * recalled for `staleDays`, and the least important beyond `maxEpisodes`. Nothing but copies is deleted.
+   * @returns what was merged and set aside.
    */
   async tidyMemory(): Promise<TidyMemoryResult> {
     const mergedDuplicates = await this.runDb('tidyMemory', db => runInTransaction(db, () => {
       const rows = db.prepare(
-        'SELECT id, scope, content FROM episodic_memories ORDER BY importance DESC, accessed_at DESC, id ASC',
+        'SELECT id, scope, content FROM episodic_memories ORDER BY archived_at IS NOT NULL, importance DESC, accessed_at DESC, id ASC',
       ).all() as { id: string; scope: string; content: string }[]
       const seen = new Set<string>()
       const remove = db.prepare('DELETE FROM episodic_memories WHERE id = ?')
@@ -985,6 +1078,7 @@ export class MemoryStoreService extends Service {
       olderThanMs: this.staleDays * 86_400_000,
       minImportance: 0.5,
       maxEntries: this.maxEpisodes,
+      archive: true,
     })
     return { mergedDuplicates, droppedStale: compacted.deletedCount, remaining: compacted.remainingCount }
   }
@@ -1008,6 +1102,10 @@ export class MemoryStoreService extends Service {
       throw new MemoryStoreError('compactEpisodes maxEntries must be a non-negative integer', 'MEMORY_INVALID_ARGUMENT')
     }
 
+    // Set aside or deleted, a fact that is out of the way already is not counted again.
+    const remove = options.archive === true
+      ? `UPDATE episodic_memories SET archived_at = ${String(Date.now())} WHERE archived_at IS NULL AND`
+      : 'DELETE FROM episodic_memories WHERE archived_at IS NULL AND'
     return this.runDb('compactEpisodes', db => runInTransaction(db, () => {
       let deletedCount = 0
       const scope = options.scope !== undefined && options.scope.trim().length > 0 ? options.scope.trim() : undefined
@@ -1024,28 +1122,29 @@ export class MemoryStoreService extends Service {
           clauses.push('scope = ?')
           params.push(scope)
         }
-        const info = db.prepare(`DELETE FROM episodic_memories WHERE ${clauses.join(' AND ')}`).run(...params)
+        const info = db.prepare(`${remove} ${clauses.join(' AND ')}`).run(...params)
         deletedCount += Number(info.changes)
       }
 
       if (options.maxEntries !== undefined) {
         const countSql = scope === undefined
-          ? 'SELECT COUNT(*) AS count FROM episodic_memories'
-          : 'SELECT COUNT(*) AS count FROM episodic_memories WHERE scope = ?'
+          ? 'SELECT COUNT(*) AS count FROM episodic_memories WHERE archived_at IS NULL'
+          : 'SELECT COUNT(*) AS count FROM episodic_memories WHERE archived_at IS NULL AND scope = ?'
         const countRow = (scope === undefined
           ? db.prepare(countSql).get()
           : db.prepare(countSql).get(scope)) as { count?: number } | undefined
         const excess = (countRow?.count ?? 0) - options.maxEntries
         if (excess > 0) {
           const pruneSql = scope === undefined
-            ? `DELETE FROM episodic_memories WHERE rowid IN (
+            ? `${remove} rowid IN (
                  SELECT rowid FROM episodic_memories
+                 WHERE archived_at IS NULL
                  ORDER BY importance ASC, accessed_at ASC, id ASC
                  LIMIT ?
                )`
-            : `DELETE FROM episodic_memories WHERE rowid IN (
+            : `${remove} rowid IN (
                  SELECT rowid FROM episodic_memories
-                 WHERE scope = ?
+                 WHERE archived_at IS NULL AND scope = ?
                  ORDER BY importance ASC, accessed_at ASC, id ASC
                  LIMIT ?
                )`
@@ -1057,8 +1156,8 @@ export class MemoryStoreService extends Service {
       }
 
       const remainingRow = (scope === undefined
-        ? db.prepare('SELECT COUNT(*) AS count FROM episodic_memories').get()
-        : db.prepare('SELECT COUNT(*) AS count FROM episodic_memories WHERE scope = ?').get(scope)) as { count?: number } | undefined
+        ? db.prepare('SELECT COUNT(*) AS count FROM episodic_memories WHERE archived_at IS NULL').get()
+        : db.prepare('SELECT COUNT(*) AS count FROM episodic_memories WHERE archived_at IS NULL AND scope = ?').get(scope)) as { count?: number } | undefined
       return {
         deletedCount,
         remainingCount: remainingRow?.count ?? 0,
@@ -1083,13 +1182,15 @@ export class MemoryStoreService extends Service {
 
   /**
    * Create or update a procedural playbook keyed by unique `name`.
-   * Updating an existing playbook preserves its historical `successCount`, `failureCount`, and `createdAt`.
+   * Updating an existing playbook preserves its historical `successCount` and `createdAt`; when its steps say something
+   * else than before, the failures of the old ones no longer hide it. A lesson of one folder never replaces the one
+   * another folder has under the same name: it gets a name of its own, which the result tells.
    * @param input - playbook name, optional domain, trigger condition, and procedure steps.
    * @returns the persisted procedural playbook.
    */
   async upsertPlaybook(input: UpsertPlaybookInput): Promise<ProceduralPlaybook> {
-    const name = input.name.trim()
-    if (name.length === 0) {
+    const wanted = input.name.trim()
+    if (wanted.length === 0) {
       throw new MemoryStoreError('Playbook name must be non-empty', 'MEMORY_INVALID_ARGUMENT')
     }
     const trigger = input.trigger.trim()
@@ -1105,6 +1206,8 @@ export class MemoryStoreService extends Service {
     return this.runDb('upsertPlaybook', (db) => {
       const now = Date.now()
       const id = randomUUID()
+      const { name, before } = nameFor(db, wanted, domain)
+      const corrected = input.keepFailures !== true && before !== undefined && before.steps.join('\n') !== steps.join('\n') && !sameJob(before.steps, steps)
       db.prepare(
         `INSERT INTO procedural_playbooks (
            id, name, domain, trigger, steps_json, success_count, failure_count, last_used_at, created_at, updated_at
@@ -1115,8 +1218,10 @@ export class MemoryStoreService extends Service {
            steps_json = excluded.steps_json,
            -- The best run was one of the old steps; new ones are measured anew.
            best_calls = CASE WHEN excluded.steps_json = procedural_playbooks.steps_json THEN procedural_playbooks.best_calls ELSE NULL END,
+           failure_count = CASE WHEN ? THEN MIN(procedural_playbooks.failure_count, procedural_playbooks.success_count)
+             ELSE procedural_playbooks.failure_count END,
            updated_at = excluded.updated_at`,
-      ).run(id, name, domain, trigger, JSON.stringify(steps), now, now)
+      ).run(id, name, domain, trigger, JSON.stringify(steps), now, now, corrected ? 1 : 0)
 
       const row = db.prepare('SELECT * FROM procedural_playbooks WHERE name = ?').get(name)
       if (row === undefined) {
@@ -1166,8 +1271,16 @@ export class MemoryStoreService extends Service {
       const terms = filter.query === undefined ? [] : tellingTerms(filter.query)
       if (terms.length === 0) return playbooks.slice(0, limit)
 
+      // A lesson told in other words than the request is found by what it means.
+      const near = this.meaning?.nearness(filter.query ?? '', playbooks.map(({ name, trigger }) => `${name.replaceAll('-', ' ')}: ${trigger}`))
       return playbooks
-        .map(playbook => ({ playbook, match: playbookMatchScore(playbook, terms) }))
+        .map((playbook, index) => {
+          const nearness = near?.[index]
+          return {
+            playbook: nearness === undefined ? playbook : { ...playbook, nearness },
+            match: playbookMatchScore(playbook, terms) + (nearness === undefined || nearness < LESSON_NEARNESS ? 0 : nearness),
+          }
+        })
         .filter(entry => entry.match > 0)
         .sort((a, b) =>
           b.match - a.match
@@ -1277,7 +1390,8 @@ export class MemoryStoreService extends Service {
       // important of the others keep a little room and take what is left.
       const episodes = this.digestMaxEpisodes === 0
         ? []
-        : db.prepare('SELECT * FROM episodic_memories ORDER BY importance DESC, updated_at DESC, id ASC').all().map(rowToEpisode)
+        : db.prepare('SELECT * FROM episodic_memories WHERE archived_at IS NULL ORDER BY importance DESC, updated_at DESC, id ASC').all()
+          .map(rowToEpisode)
           .filter(episode => !hasPassed(episode))
       const rest = episodes.filter(episode => !isStanding(episode))
       const kept = Math.min(KEPT_OTHER_FACTS, rest.length, Math.floor(this.digestMaxEpisodes / 4))

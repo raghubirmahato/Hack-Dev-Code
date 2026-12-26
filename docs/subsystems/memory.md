@@ -317,6 +317,21 @@ async aboutPerson(limit: number, except: ReadonlySet<string>): Promise<EpisodicM
 async deleteEpisode(id: string): Promise<boolean>
 
 /**
+ * Set facts aside: they no longer come up by themselves, a search that asks for them still finds them, and telling
+ * one again brings it back.
+ * @param ids - ids of facts.
+ * @returns how many were set aside.
+ */
+async archiveEpisodes(ids: readonly string[]): Promise<number>
+
+/**
+ * Make today's copy of the memory file, unless there is one.
+ * @param again - replace today's copy.
+ * @returns the copy's path, or undefined when nothing had to be made.
+ */
+async backUp(again: boolean = false): Promise<string | undefined>
+
+/**
  * Remove facts and playbooks for good: their text is overwritten in the database file, not only unlisted.
  * @param ids - ids of facts, or names or ids of playbooks.
  * @returns which were removed and which were not stored.
@@ -325,9 +340,9 @@ async forget(ids: readonly string[]): Promise<{ removed: string[]; missing: stri
 
 /**
  * Tidy episodic memory: merge exact duplicates (same scope and the same text once case and spacing are ignored) into
- * the most important, most recently used copy, then drop memories below importance 0.5 not recalled for `staleDays`,
- * and the least important beyond `maxEpisodes`.
- * @returns what was merged and dropped.
+ * the most important, most recently used copy, then set memories aside that are below importance 0.5 and were not
+ * recalled for `staleDays`, and the least important beyond `maxEpisodes`. Nothing but copies is deleted.
+ * @returns what was merged and set aside.
  */
 async tidyMemory(): Promise<TidyMemoryResult>
 
@@ -348,7 +363,9 @@ async twinPlaybook(input: UpsertPlaybookInput): Promise<ProceduralPlaybook | und
 
 /**
  * Create or update a procedural playbook keyed by unique `name`.
- * Updating an existing playbook preserves its historical `successCount`, `failureCount`, and `createdAt`.
+ * Updating an existing playbook preserves its historical `successCount` and `createdAt`; when its steps say something
+ * else than before, the failures of the old ones no longer hide it. A lesson of one folder never replaces the one
+ * another folder has under the same name: it gets a name of its own, which the result tells.
  * @param input - playbook name, optional domain, trigger condition, and procedure steps.
  * @returns the persisted procedural playbook.
  */

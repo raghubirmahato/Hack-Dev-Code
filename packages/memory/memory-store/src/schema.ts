@@ -20,7 +20,9 @@ CREATE TABLE IF NOT EXISTS episodic_memories (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   accessed_at INTEGER NOT NULL,
-  access_count INTEGER NOT NULL DEFAULT 0
+  access_count INTEGER NOT NULL DEFAULT 0,
+  -- Set aside: no longer brought up by itself, still found by a search, and back at once when it is told again.
+  archived_at INTEGER
 );
 
 CREATE VIRTUAL TABLE IF NOT EXISTS episodic_memories_fts USING fts5(

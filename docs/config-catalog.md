@@ -4440,7 +4440,7 @@ export interface Config {
   digestMaxChars?: number
   /** Hours between automatic memory tidies (merge duplicates, drop stale entries); 0 turns them off. Default 24. */
   tidyIntervalHours?: number
-  /** Days without recall after which a low-importance memory is dropped by the tidy (default 180). */
+  /** Days without recall after which the tidy sets a low-importance memory aside (default 180). */
   staleDays?: number
   /** Let the Session's model store what a finished task found out as a playbook (default true). */
   learnFromTasks?: boolean
@@ -4450,7 +4450,7 @@ export interface Config {
   reflectAfterSeconds?: number
   /** Tool calls a task needs before a lesson is looked for (default 3). */
   lessonMinToolCalls?: number
-  /** Most episodic memories kept; the tidy drops the least important beyond it (default 5000). */
+  /** Most episodic memories that come up by themselves; the tidy sets the least important beyond it aside (default 5000). */
   maxEpisodes?: number
 }
 ```

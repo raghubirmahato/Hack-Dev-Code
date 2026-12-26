@@ -4176,6 +4176,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: '`true` if a row was deleted, `false` if no matching row existed.',
       },
       {
+        signature: 'async archiveEpisodes(ids: readonly string[]): Promise<number>',
+        description: 'Set facts aside: they no longer come up by themselves, a search that asks for them still finds them, and telling one again brings it back.',
+        parameters: [{ name: 'ids', description: 'ids of facts.' }],
+        returns: 'how many were set aside.',
+      },
+      {
+        signature: 'async backUp(again: boolean = false): Promise<string | undefined>',
+        description: 'Make today\'s copy of the memory file, unless there is one.',
+        parameters: [{ name: 'again', description: 'replace today\'s copy.' }],
+        returns: 'the copy\'s path, or undefined when nothing had to be made.',
+      },
+      {
         signature: 'async forget(ids: readonly string[]): Promise<{ removed: string[]; missing: string[] }>',
         description: 'Remove facts and playbooks for good: their text is overwritten in the database file, not only unlisted.',
         parameters: [{ name: 'ids', description: 'ids of facts, or names or ids of playbooks.' }],
@@ -4183,9 +4195,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async tidyMemory(): Promise<TidyMemoryResult>',
-        description: 'Tidy episodic memory: merge exact duplicates (same scope and the same text once case and spacing are ignored) into the most important, most recently used copy, then drop memories below importance 0.5 not recalled for `staleDays`, and the least important beyond `maxEpisodes`.',
+        description: 'Tidy episodic memory: merge exact duplicates (same scope and the same text once case and spacing are ignored) into the most important, most recently used copy, then set memories aside that are below importance 0.5 and were not recalled for `staleDays`, and the least important beyond `maxEpisodes`. Nothing but copies is deleted.',
         parameters: [],
-        returns: 'what was merged and dropped.',
+        returns: 'what was merged and set aside.',
       },
       {
         signature: 'async compactEpisodes(options: CompactEpisodesOptions = {}): Promise<CompactEpisodesResult>',
@@ -4201,7 +4213,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async upsertPlaybook(input: UpsertPlaybookInput): Promise<ProceduralPlaybook>',
-        description: 'Create or update a procedural playbook keyed by unique `name`. Updating an existing playbook preserves its historical `successCount`, `failureCount`, and `createdAt`.',
+        description: 'Create or update a procedural playbook keyed by unique `name`. Updating an existing playbook preserves its historical `successCount` and `createdAt`; when its steps say something else than before, the failures of the old ones no longer hide it. A lesson of one folder never replaces the one another folder has under the same name: it gets a name of its own, which the result tells.',
         parameters: [{ name: 'input', description: 'playbook name, optional domain, trigger condition, and procedure steps.' }],
         returns: 'the persisted procedural playbook.',
       },
@@ -9629,7 +9641,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'CompactEpisodesOptions',
-    declaration: 'export interface CompactEpisodesOptions {\n    readonly maxEntries?: number;\n    readonly olderThanMs?: number;\n    readonly minImportance?: number;\n    readonly scope?: string;\n}',
+    declaration: 'export interface CompactEpisodesOptions {\n    readonly maxEntries?: number;\n    readonly olderThanMs?: number;\n    readonly minImportance?: number;\n    readonly scope?: string;\n    readonly archive?: boolean;\n}',
   },
   {
     name: 'CompactEpisodesResult',
@@ -10397,7 +10409,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'EpisodicMemory',
-    declaration: 'export interface EpisodicMemory {\n    readonly id: string;\n    readonly content: string;\n    readonly tags: readonly string[];\n    readonly scope: string;\n    readonly sessionId?: string;\n    readonly importance: number;\n    readonly embedding?: readonly number[];\n    readonly createdAt: number;\n    readonly updatedAt: number;\n    readonly accessedAt: number;\n    readonly accessCount: number;\n}',
+    declaration: 'export interface EpisodicMemory {\n    readonly id: string;\n    readonly content: string;\n    readonly tags: readonly string[];\n    readonly scope: string;\n    readonly sessionId?: string;\n    readonly importance: number;\n    readonly embedding?: readonly number[];\n    readonly createdAt: number;\n    readonly updatedAt: number;\n    readonly accessedAt: number;\n    readonly accessCount: number;\n    readonly archivedAt?: number;\n}',
   },
   {
     name: 'EpisodicRecallHit',
@@ -11921,7 +11933,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'KnowledgeStore',
-    declaration: 'export class KnowledgeStore {\n    constructor(readonly path: string);\n    close(): void;\n    async add(source: Pick<StudiedSource, \'id\' | \'kind\' | \'title\' | \'location\'>, passages: readonly Passage[]): Promise<StudiedSource>;\n    async sources(): Promise<StudiedSource[]>;\n    async overview(most: number, concepts: number): Promise<{\n        id: string;\n        title: string;\n        passages: number;\n        about: string[];\n    }[]>;\n    async forget(id: string): Promise<boolean>;\n    async find(name: string): Promise<StudiedSource | undefined>;\n    async absent(questions: readonly string[], sourceId?: string): Promise<string[]>;\n    async contents(sourceId: string): Promise<{\n        passage: number;\n        heading: string;\n        locator: string;\n    }[]>;\n    async read(passageId: number, around: number): Promise<Page>;\n    async recall(question: string, limit: number, sourceId?: string, associate: boolean = true): Promise<Recalled[]>;\n    async remind(request: string, limit: number): Promise<Recalled[]>;\n    async connect(from: string, to: string): Promise<{\n        hit: Recalled;\n        via: string;\n    }[]>;\n    async reinforce(passageIds: readonly number[]): Promise<void>;\n    async sleep(): Promise<number>;\n    async addHints(hints: ReadonlyMap<number, string>): Promise<void>;\n    async learnCue(passageIds: readonly number[], request: string): Promise<void>;\n    async setNoting(sourceId: string, wanted: boolean): Promise<void>;\n    async unfinished(): Promise<strin /* …truncated — full shape in source */',
+    declaration: 'export class KnowledgeStore {\n    constructor(readonly path: string, private readonly warn: (message: string) => void = () => { });\n    close(): void;\n    async add(source: Pick<StudiedSource, \'id\' | \'kind\' | \'title\' | \'location\'>, passages: readonly Passage[]): Promise<StudiedSource>;\n    async sources(): Promise<StudiedSource[]>;\n    async overview(most: number, concepts: number): Promise<{\n        id: string;\n        title: string;\n        passages: number;\n        about: string[];\n    }[]>;\n    async forget(id: string): Promise<boolean>;\n    async backUp(): Promise<string | undefined>;\n    async find(name: string): Promise<StudiedSource | undefined>;\n    async absent(questions: readonly string[], sourceId?: string): Promise<string[]>;\n    async contents(sourceId: string): Promise<{\n        passage: number;\n        heading: string;\n        locator: string;\n    }[]>;\n    async read(passageId: number, around: number): Promise<Page>;\n    async recall(question: string, limit: number, sourceId?: string, associate: boolean = true): Promise<Recalled[]>;\n    async remind(request: string, limit: number): Promise<Recalled[]>;\n    async connect(from: string, to: string): Promise<{\n        hit: Recalled;\n        via: string;\n    }[]>;\n    async reinforce(passageIds: readonly number[]): Promise<void>;\n    async sleep(): Promise<number>;\n    async addHints(hints: ReadonlyMap<number, string>): Promise<void>;\n    async learnCue(passageIds: readonly number[], request: string): Promise<void /* …truncated — full shape in source */',
   },
   {
     name: 'KnownSubagentCatalogFields',
@@ -13241,7 +13253,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ProceduralPlaybook',
-    declaration: 'export interface ProceduralPlaybook {\n    readonly id: string;\n    readonly name: string;\n    readonly domain: string;\n    readonly trigger: string;\n    readonly steps: readonly string[];\n    readonly successCount: number;\n    readonly failureCount: number;\n    readonly bestCalls?: number;\n    readonly lastUsedAt?: number;\n    readonly createdAt: number;\n    readonly updatedAt: number;\n}',
+    declaration: 'export interface ProceduralPlaybook {\n    readonly id: string;\n    readonly name: string;\n    readonly domain: string;\n    readonly trigger: string;\n    readonly steps: readonly string[];\n    readonly successCount: number;\n    readonly failureCount: number;\n    readonly bestCalls?: number;\n    readonly lastUsedAt?: number;\n    readonly createdAt: number;\n    readonly updatedAt: number;\n    readonly nearness?: number;\n}',
   },
   {
     name: 'ProductEvent',
@@ -13493,7 +13505,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'RecallEpisodesOptions',
-    declaration: 'export interface RecallEpisodesOptions {\n    readonly limit?: number;\n    readonly scope?: string;\n    readonly tags?: readonly string[];\n    readonly minImportance?: number;\n    readonly embedding?: readonly number[];\n    readonly useVectors?: boolean;\n}',
+    declaration: 'export interface RecallEpisodesOptions {\n    readonly limit?: number;\n    readonly scope?: string;\n    readonly tags?: readonly string[];\n    readonly minImportance?: number;\n    readonly embedding?: readonly number[];\n    readonly useVectors?: boolean;\n    readonly archived?: boolean;\n    readonly silent?: boolean;\n}',
   },
   {
     name: 'RecommendationDetails',
@@ -16181,7 +16193,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'UpsertPlaybookInput',
-    declaration: 'export interface UpsertPlaybookInput {\n    readonly name: string;\n    readonly domain?: string;\n    readonly trigger: string;\n    readonly steps: readonly string[];\n}',
+    declaration: 'export interface UpsertPlaybookInput {\n    readonly name: string;\n    readonly domain?: string;\n    readonly trigger: string;\n    readonly steps: readonly string[];\n    readonly keepFailures?: boolean;\n}',
   },
   {
     name: 'UpstreamSkillSelection',

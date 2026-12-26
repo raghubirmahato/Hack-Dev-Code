@@ -252,6 +252,7 @@ export function registerMemoryTools(ctx: Context, service: MemoryStoreService): 
                 scope: { type: 'string', required: true },
                 importance: { type: 'number', required: true },
                 score: { type: 'number', required: true },
+                setAside: { type: 'string', description: 'Day on which it was set aside, because something newer replaced it or it was not needed for long.' },
               },
             },
           },
@@ -292,7 +293,8 @@ export function registerMemoryTools(ctx: Context, service: MemoryStoreService): 
           lines.push('### Episodic Memories')
           for (const item of result.episodes) {
             const tags = item.tags.length > 0 ? ` [${item.tags.join(', ')}]` : ''
-            lines.push(`- (${item.id}, score ${item.score.toFixed(2)})${tags} ${item.content}`)
+            const old = item.setAside === undefined ? '' : ` (set aside on ${item.setAside}: it may no longer hold)`
+            lines.push(`- (${item.id}, score ${item.score.toFixed(2)})${tags} ${item.content}${old}`)
           }
         }
         if (related.length > 0) {
@@ -326,6 +328,8 @@ export function registerMemoryTools(ctx: Context, service: MemoryStoreService): 
       const kind = args.kind ?? 'all'
       const episodeOptions = {
         limit,
+        // Someone asks: what was set aside may be the answer.
+        archived: true,
         ...args.scope === undefined ? {} : { scope: args.scope },
       }
       const rawEpisodes = kind === 'playbook'
@@ -338,6 +342,7 @@ export function registerMemoryTools(ctx: Context, service: MemoryStoreService): 
         scope: hit.memory.scope,
         importance: hit.memory.importance,
         score: Number(hit.score.toFixed(4)),
+        ...hit.memory.archivedAt === undefined ? {} : { setAside: new Date(hit.memory.archivedAt).toISOString().slice(0, 10) },
       }))
       const related = kind === 'playbook' || args.scope !== undefined
         ? []

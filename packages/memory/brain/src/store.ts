@@ -7,6 +7,7 @@
 import { mkdir } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { DatabaseSync, SQLOutputValue } from 'node:sqlite'
+import { backUp, dropBackups, isDamaged, restoreBackup } from '@hackdevcode/dsh-memory-store'
 import { BrainError } from './errors.ts'
 import { alike, Meaning, UNLIKE } from './meaning.ts'
 import { contentStems, contentWords, gistOf, mentionsOf, stem, type Passage } from './text.ts'
@@ -90,6 +91,9 @@ CREATE TABLE IF NOT EXISTS links (
 CREATE INDEX IF NOT EXISTS idx_links_b ON links (b, a, weight);
 `
 
+/** Copies kept of the knowledge base, which may hold whole books. */
+const KEEP = { daily: 1, weekly: 2 }
+
 /** Passages near in meaning that join those the words found. */
 const NEAR = 60
 /** Words of a passage that one direction stands for. */
@@ -163,9 +167,14 @@ export class KnowledgeStore {
   private meaning: Promise<Meaning | undefined> | undefined
   /** Directions of all passages, kept while the knowledge base stays as it is. */
   private directions: Directions | undefined
+  /** Whether a damaged file was replaced in this process already. */
+  private repaired = false
 
-  /** @param path - database file, or `:memory:`. */
-  constructor(readonly path: string) {}
+  /**
+   * @param path - database file, or `:memory:`.
+   * @param warn - tells that a damaged file was replaced.
+   */
+  constructor(readonly path: string, private readonly warn: (message: string) => void = () => {}) {}
 
   private async open(): Promise<DatabaseSync> {
     if (this.db !== undefined) return this.db
@@ -173,11 +182,25 @@ export class KnowledgeStore {
       try {
         if (this.path !== ':memory:') await mkdir(dirname(this.path), { recursive: true })
         const sqlite = await import('node:sqlite')
-        const db = new sqlite.DatabaseSync(this.path)
-        db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;')
-        db.exec(SCHEMA)
-        this.db = db
-        return db
+        const load = (): DatabaseSync => {
+          const db = new sqlite.DatabaseSync(this.path)
+          try {
+            db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;')
+            db.exec(SCHEMA)
+          } catch (error) {
+            db.close()
+            throw error
+          }
+          return db
+        }
+        try {
+          this.db = load()
+        } catch (error) {
+          if (!isDamaged(error) || this.repaired) throw error
+          await this.useCopy()
+          this.db = load()
+        }
+        return this.db
       } catch (error) {
         throw new BrainError(
           `Cannot open the knowledge base at "${this.path}": ${error instanceof Error ? error.message : String(error)}`,
@@ -292,11 +315,40 @@ export class KnowledgeStore {
    */
   async forget(id: string): Promise<boolean> {
     const db = await this.open()
-    return this.write(db, () => {
-      const gone = Number(db.prepare('DELETE FROM sources WHERE id = ?').run(id).changes) > 0
-      if (gone) this.dropOrphans(db)
-      return gone
+    const gone = this.write(db, () => {
+      const removed = Number(db.prepare('DELETE FROM sources WHERE id = ?').run(id).changes) > 0
+      if (removed) this.dropOrphans(db)
+      return removed
     })
+    if (gone) await dropBackups(this.path)
+    return gone
+  }
+
+  /**
+   * Make today's copy of the knowledge base, unless there is one or nothing was studied yet.
+   * @returns the copy's path, or undefined when nothing had to be made.
+   */
+  async backUp(): Promise<string | undefined> {
+    const db = await this.open()
+    if (int(db.prepare('SELECT COUNT(*) AS n FROM sources').get() ?? {}, 'n') === 0) return undefined
+    try {
+      return await backUp(db, this.path, Date.now(), false, KEEP)
+    } catch (error) {
+      if (!isDamaged(error) || this.repaired) throw error
+      this.close()
+      await this.useCopy()
+      return undefined
+    }
+  }
+
+  /** Go on with the newest good copy of a damaged file, once. */
+  private async useCopy(): Promise<void> {
+    this.repaired = true
+    this.directions = undefined
+    const copy = await restoreBackup(this.path)
+    this.warn(copy === undefined
+      ? `the knowledge base was damaged and no copy exists; a new one is begun and the damaged one kept beside it (${this.path})`
+      : `the knowledge base was damaged; the copy of ${new Date(copy.day).toISOString().slice(0, 10)} is used (${this.path})`)
   }
 
   private dropOrphans(db: DatabaseSync): void {

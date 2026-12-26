@@ -584,6 +584,7 @@ export class WebsitePlaybooksService extends Service {
     const encodedSteps = input.steps.map(encodeWebsiteStep)
 
     const saved = await this.ctx.memoryStore.upsertPlaybook({
+      keepFailures: true,
       name: websitePlaybookName(domain),
       domain,
       trigger,
@@ -648,6 +649,7 @@ export class WebsitePlaybooksService extends Service {
       await this.ctx.memoryStore.deletePlaybook(websitePlaybookName(domain))
     } else {
       await this.ctx.memoryStore.upsertPlaybook({
+        keepFailures: true,
         name: websitePlaybookName(domain),
         domain,
         trigger: encodeWebsiteTrigger(snapshot.title, snapshot.version),

@@ -11,6 +11,7 @@ export type MemoryStoreErrorCode =
   | 'MEMORY_NOT_FOUND'
   | 'MEMORY_VECTOR_INVALID'
   | 'MEMORY_DB_ERROR'
+  | 'MEMORY_LOOK_FAILED'
 
 /**
  * Domain error thrown when a memory store request is invalid, targets a missing

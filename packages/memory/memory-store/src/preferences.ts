@@ -61,8 +61,33 @@ const SOUNDS_LIKE = new RegExp([
   String.raw`\b(?:always|never|prefer|favou?rite|from now on|next time|in future|every time|by default|remember|keep in mind|call me)\b`,
   String.raw`\bi (?:(?:really )?(?:like|love|hate)|(?:usually |mostly |only )?(?:use|speak)|live|work|study)\b`,
   String.raw`\bi'?m (?:an?|from|called)\b|\bmy (?:name|job|timezone|company|editor|browser|language|laptop|pc)\b`,
+  // People and things of theirs, a move, and what they cannot have.
+  String.raw`\b(?:my|our) (?:wife|husband|partner|girlfriend|boyfriend|son|daughter|child|children|kids?|baby|mother|father)\b`,
+  String.raw`\b(?:my|our) (?:mom|mum|dad|parents|brother|sister|grandmother|grandfather|uncle|aunt|friend|boss|teacher|doctor)\b`,
+  String.raw`\b(?:my|our) (?:dog|cat|school|college|university|birthday|address|phone|car|bike)\b`,
+  String.raw`\b(?:i|we) (?:moved|got married)\b|\bwe live\b`,
+  String.raw`\b(?:i|we) have (?:an?|one|two|three|four) (?:son|daughter|child|kid|brother|sister|dog|cat|allergy)`,
+  String.raw`\ballerg(?:y|ic)\b|\b(?:vegetarian|vegan)\b|\bi (?:can'?t|cannot|don'?t|do not|am not allowed to) (?:eat|drink|see|hear|read)\b`,
   String.raw`\b(?:stop (?:using|doing|asking)|changed my mind|i (?:already )?told you)\b|^no,? (?:use|open|play|write)\b`,
 ].join('|'), 'imu')
+
+/**
+ * What to keep of a long message: the sentences that sound as if they should last come first, then its beginning.
+ * @param text - the message.
+ * @param max - most characters.
+ * @returns the message, or its telling parts in their order.
+ */
+export function tellingPart(text: string, max: number): string {
+  if (text.length <= max) return text
+  let left = max
+  const sentences = text.match(/[^.?!\u0964\n]+[.?!\u0964\n]*/gu) ?? [text]
+  const parts = sentences.map((part, index) => ({ part: part.trim(), index, tells: mayHoldPreference(part) }))
+  return parts.toSorted((a, b) => Number(b.tells) - Number(a.tells) || a.index - b.index).filter(({ part }) => {
+    if (part === '' || part.length + 1 > left) return false
+    left -= part.length + 1
+    return true
+  }).sort((a, b) => a.index - b.index).map(({ part }) => part).join(' ') || text.slice(0, max)
+}
 
 /** One thing to remember. */
 export interface LearnedPreference {
@@ -200,13 +225,15 @@ export function isStanding(fact: { readonly content: string; readonly tags: read
 /**
  * Read the model's answer.
  * @param answer - its answer.
- * @param known - ids that may be outdated.
- * @returns what to remember, at most four things, and the ids to forget.
+ * @param known - ids that may be named.
+ * @returns what to remember, at most four things, the ids that no longer hold, and those the person wants gone for good.
  */
 export function parsePreferences(
   answer: Readonly<Record<string, unknown>> | undefined, known: ReadonlySet<string>,
-): { remember: LearnedPreference[]; outdated: string[] } {
-  const list: unknown = answer?.['remember'], gone: unknown = answer?.['outdated']
+): { remember: LearnedPreference[]; outdated: string[]; forget: string[] } {
+  const list: unknown = answer?.['remember']
+  const ids = (value: unknown): string[] =>
+    (Array.isArray(value) ? value : []).filter((id): id is string => typeof id === 'string' && known.has(id)).slice(0, 4)
   const remember = (Array.isArray(list) ? list : []).slice(0, 4).flatMap((item: unknown) => {
     if (typeof item !== 'object' || item === null) return []
     const fact = 'fact' in item && typeof item.fact === 'string' ? item.fact.replace(/\s+/gu, ' ').trim().slice(0, 300) : ''
@@ -217,5 +244,5 @@ export function parsePreferences(
       ...until === undefined ? {} : { until },
     }]
   })
-  return { remember, outdated: (Array.isArray(gone) ? gone : []).filter((id): id is string => typeof id === 'string' && known.has(id)).slice(0, 4) }
+  return { remember, outdated: ids(answer?.['outdated']), forget: ids(answer?.['forget']) }
 }

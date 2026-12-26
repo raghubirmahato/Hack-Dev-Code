@@ -162,6 +162,7 @@ The definitions are fixed; `knowledge` joins when the first source is learned.
 
 <a id="known-limitations-and-deferred-work"></a>
 
+- **Few copies** — the knowledge base may hold whole books, so only the latest copy and one for each of two earlier weeks stay in `memory/backups`. A damaged file is replaced by the newest good one, and forgetting a source removes them all.
 - Pictures, formulas and tables drawn as images are not learned, only text and speech.
 - Word stems are English; other languages are found by exact words, by cues from use and by notes.
 - What is on screen in a video is not learned, only what is said.

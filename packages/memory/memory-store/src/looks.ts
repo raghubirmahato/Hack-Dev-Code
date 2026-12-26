@@ -26,7 +26,7 @@ const MOST_TRIES = 8
 const LEFT_BEHIND_MS = 10 * 60_000
 /** Waits after the first, second and every later failed try, so a day without a connection does not use them up. */
 const WAITS_MS = [60 * 60_000, 6 * 3_600_000, 24 * 3_600_000] as const
-/** Age after which it is no longer worth a call. */
+/** Age after which one that failed before is no longer worth a call; one never tried is, however long the computer was off. */
 const TOO_OLD_MS = 7 * 86_400_000
 
 /** Where look backs wait. */
@@ -36,7 +36,7 @@ export interface LookStore {
   /** Forget one that was done. */
   drop(id: string): Promise<void>
   /** Take the ones left behind; another program that asks at the same time gets others. */
-  claim(limit: number): Promise<{ readonly id: string; readonly look: KeptLook }[]>
+  claim(limit: number): Promise<{ readonly id: string; readonly look: KeptLook; readonly tries: number }[]>
 }
 
 /**
@@ -61,9 +61,9 @@ export function lookStore(
     claim: limit => run('claimLooks', (db) => {
       const time = now()
       // Its age counts from when it was said; the time of the last change moves with every try.
-      db.prepare("DELETE FROM pending_looks WHERE tries >= ? OR json_extract(look_json, '$.at') < ?").run(MOST_TRIES, time - TOO_OLD_MS)
+      db.prepare("DELETE FROM pending_looks WHERE tries >= ? OR (tries > 0 AND json_extract(look_json, '$.at') < ?)").run(MOST_TRIES, time - TOO_OLD_MS)
       const rows = db.prepare(
-        `SELECT id, look_json, updated_at FROM pending_looks
+        `SELECT id, look_json, tries, updated_at FROM pending_looks
          WHERE updated_at < ? - CASE tries WHEN 0 THEN ? WHEN 1 THEN ? WHEN 2 THEN ? ELSE ? END ORDER BY updated_at LIMIT ?`,
       ).all(time, LEFT_BEHIND_MS, ...WAITS_MS, limit)
       const take = db.prepare('UPDATE pending_looks SET tries = tries + 1, updated_at = ? WHERE id = ? AND updated_at = ?')
@@ -71,7 +71,7 @@ export function lookStore(
         const id = String(row['id'])
         if (Number(take.run(time, id, row['updated_at'] ?? 0).changes) !== 1) return []
         // Written by keep above, by this version or a later one that only adds fields.
-        return [{ id, look: JSON.parse(String(row['look_json'])) as KeptLook }]
+        return [{ id, look: JSON.parse(String(row['look_json'])) as KeptLook, tries: Number(row['tries']) }]
       })
     }),
   }

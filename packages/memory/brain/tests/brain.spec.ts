@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { strToU8, zipSync } from 'fflate'
 import { describe, expect, it, onTestFinished } from 'vitest'
+import { listBackups } from '@hackdevcode/dsh-memory-store'
 import { htmlSections } from '../src/html.ts'
 import { parseNotes, sectionsOf } from '../src/notes.ts'
 import { readPdf } from '../src/pdf.ts'
@@ -217,4 +218,25 @@ describe('knowledge', () => {
     expect(page.passages.map(passage => passage.heading)).toEqual(['Couplings', 'Loops', 'Lists'])
     await expect(store.read(99_999, 1)).rejects.toMatchObject({ code: 'BRAIN_NOT_FOUND' })
   })
+})
+
+it('goes on with its copy after damage, and keeps no copy of what is to be forgotten', async () => {
+  const path = join(await folder(), 'brain.sqlite'), warnings: string[] = []
+  const open = (): KnowledgeStore => {
+    const store = new KnowledgeStore(path, (message) => { warnings.push(message) })
+    onTestFinished(() => { store.close() })
+    return store
+  }
+  const first = open()
+  expect(await first.backUp()).toBeUndefined()
+  await first.add({ id: 'hand', kind: 'text', title: 'Handbook', location: '/h.md' }, passagesOf(textSections(HANDBOOK)))
+  const copy = await first.backUp()
+  expect(copy).toBeDefined()
+  first.close()
+  await writeFile(path, 'no database '.repeat(500))
+  const second = open()
+  expect((await second.sources()).map(({ title }) => title)).toEqual(['Handbook'])
+  expect(warnings.join()).toContain('was damaged; the copy of')
+  await second.forget('hand')
+  expect(await listBackups(path)).toEqual([])
 })

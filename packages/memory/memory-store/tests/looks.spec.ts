@@ -34,7 +34,7 @@ describe('look backs that wait', () => {
     // The conversation may still be running.
     expect(await looks.claim(3)).toEqual([])
     clock.now += 11 * MINUTE
-    expect(await looks.claim(3)).toEqual([{ id: 'a', look: look('first and second') }])
+    expect(await looks.claim(3)).toEqual([{ id: 'a', look: look('first and second'), tries: 0 }])
     expect(await looks.claim(3)).toEqual([])
     await looks.drop('a')
     clock.now += 11 * MINUTE

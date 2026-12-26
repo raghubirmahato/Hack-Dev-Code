@@ -34,7 +34,7 @@ export interface Config {
   digestMaxChars?: number
   /** Hours between automatic memory tidies (merge duplicates, drop stale entries); 0 turns them off. Default 24. */
   tidyIntervalHours?: number
-  /** Days without recall after which a low-importance memory is dropped by the tidy (default 180). */
+  /** Days without recall after which the tidy sets a low-importance memory aside (default 180). */
   staleDays?: number
   /** Let the Session's model store what a finished task found out as a playbook (default true). */
   learnFromTasks?: boolean
@@ -44,7 +44,7 @@ export interface Config {
   reflectAfterSeconds?: number
   /** Tool calls a task needs before a lesson is looked for (default 3). */
   lessonMinToolCalls?: number
-  /** Most episodic memories kept; the tidy drops the least important beyond it (default 5000). */
+  /** Most episodic memories that come up by themselves; the tidy sets the least important beyond it aside (default 5000). */
   maxEpisodes?: number
 }
 
@@ -52,9 +52,9 @@ export interface Config {
 export interface TidyMemoryResult {
   /** Exact duplicates merged into the copy kept, and playbooks for the same job merged into the better one. */
   readonly mergedDuplicates: number
-  /** Stale or excess memories dropped. */
+  /** Stale or excess memories set aside. */
   readonly droppedStale: number
-  /** Episodic memories left. */
+  /** Episodic memories that are not set aside. */
   readonly remaining: number
 }
 
@@ -82,6 +82,8 @@ export interface EpisodicMemory {
   readonly accessedAt: number
   /** Number of times this record has been returned by recall queries. */
   readonly accessCount: number
+  /** Unix epoch milliseconds when it was set aside, because it no longer holds or was not needed for long. */
+  readonly archivedAt?: number
 }
 
 /** Input accepted by `storeEpisode`. */
@@ -116,6 +118,10 @@ export interface RecallEpisodesOptions {
   readonly embedding?: readonly number[]
   /** Override whether vector similarity is blended into ranking; defaults to config `vectors`. */
   readonly useVectors?: boolean
+  /** Also find facts that were set aside. */
+  readonly archived?: boolean
+  /** Do not count this as a use of the facts it finds. */
+  readonly silent?: boolean
 }
 
 /** One ranked episodic recall hit. */
@@ -140,11 +146,13 @@ export interface CompactEpisodesOptions {
   readonly minImportance?: number
   /** Restrict compaction to a single scope when provided. */
   readonly scope?: string
+  /** Set the facts aside instead of deleting them. */
+  readonly archive?: boolean
 }
 
 /** Summary returned after compacting episodic memories. */
 export interface CompactEpisodesResult {
-  /** Number of episodic records removed. */
+  /** Number of episodic records removed or set aside. */
   readonly deletedCount: number
   /** Number of episodic records remaining in the targeted scope (or store). */
   readonly remainingCount: number
@@ -174,6 +182,8 @@ export interface ProceduralPlaybook {
   readonly createdAt: number
   /** Unix epoch milliseconds when the playbook was last updated. */
   readonly updatedAt: number
+  /** How near its name and trigger are to the query in meaning, from 0 to about 1, when that could be judged. */
+  readonly nearness?: number
 }
 
 /** Input accepted by `upsertPlaybook`. */
@@ -186,6 +196,8 @@ export interface UpsertPlaybookInput {
   readonly trigger: string
   /** Non-empty ordered list of procedure steps. */
   readonly steps: readonly string[]
+  /** Keep the failures of the steps before, for a caller that measures its versions itself. */
+  readonly keepFailures?: boolean
 }
 
 /** Filter accepted by `listPlaybooks`. */

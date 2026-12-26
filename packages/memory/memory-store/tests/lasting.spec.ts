@@ -1,0 +1,231 @@
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { describe, expect, it, onTestFinished } from 'vitest'
+import { Context } from '@hackdevcode/cordis'
+import { brandString } from '@hackdevcode/dsh-brand'
+import { createLiveSession, MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
+import LlmRuntime, { createUserMessage, LlmAdapter } from '@hackdevcode/dsh-llm'
+import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@hackdevcode/dsh-llm'
+import type { SessionId } from '@hackdevcode/dsh-session'
+import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
+import SessionStore from '@hackdevcode/dsh-session-store'
+import MemoryStoreService, { backUp, listBackups, type Config } from '../src/index.ts'
+import type { KeptLook, LookStore } from '../src/looks.ts'
+import { mayHoldPreference, tellingPart } from '../src/preferences.ts'
+import { Reflector } from '../src/reflection.ts'
+
+const DAY = 86_400_000
+
+async function folder(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-memory-lasting-'))
+  onTestFinished(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }))
+  return dir
+}
+
+async function store(dbPath: string, config: Config = {}): Promise<{ memory: MemoryStoreService; warnings: string[]; ctx: Context }> {
+  const ctx = new Context()
+  const warnings: string[] = []
+  ctx.logger.warn = ((message: string) => void warnings.push(message)) as typeof ctx.logger.warn
+  await ctx.plugin(MemoryStoreService, { dbPath, tidyIntervalHours: 0, learnFromTasks: false, learnPreferences: false, ...config })
+  onTestFinished(() => ctx.fiber.dispose())
+  return { memory: ctx.memoryStore, warnings, ctx }
+}
+const contents = (list: readonly { readonly content: string }[]): string[] => list.map(({ content }) => content).sort()
+
+describe('copies of the memory', () => {
+  it('are made once a day and thinned out to the latest days and one for each earlier week', async () => {
+    const dbPath = join(await folder(), 'memory.sqlite')
+    const db = new DatabaseSync(dbPath)
+    onTestFinished(() => { db.close() })
+    db.exec('CREATE TABLE facts (text TEXT)')
+    const start = Date.UTC(2026, 0, 5, 9)
+    for (let day = 0; day < 60; day += 1) expect(await backUp(db, dbPath, start + day * DAY)).toBeDefined()
+    expect(await backUp(db, dbPath, start + 59 * DAY + 1_000)).toBeUndefined()
+    const days = (await listBackups(dbPath)).map(({ day }) => Math.round((day - Date.UTC(2026, 0, 5)) / DAY))
+    expect(days.slice(0, 3)).toEqual([59, 58, 57])
+    expect(days).toHaveLength(7)
+    expect(days.at(-1)).toBeGreaterThan(25)
+    expect((await readdir(join(dbPath, '..', 'backups'))).filter(name => name.endsWith('.tmp'))).toEqual([])
+  })
+
+  it('take the place of a damaged file, which is kept', async () => {
+    const dir = await folder(), dbPath = join(dir, 'memory.sqlite')
+    const first = await store(dbPath)
+    await first.memory.storeEpisode({ content: 'The person lives in Lalitpur.', importance: 0.9 })
+    await first.memory.backUp()
+    await first.ctx.fiber.dispose()
+    await writeFile(dbPath, 'this is no database at all, only some text that is long enough to be read as a header')
+    await rm(`${dbPath}-wal`, { force: true })
+    const second = await store(dbPath)
+    expect(contents(await second.memory.preferences())).toEqual(['The person lives in Lalitpur.'])
+    expect(second.warnings.join()).toContain('was damaged')
+    expect((await readdir(dir)).some(name => name.includes('.damaged-'))).toBe(true)
+  })
+
+  it('begin anew without a copy instead of leaving the agent without a memory', async () => {
+    const dbPath = join(await folder(), 'memory.sqlite')
+    await writeFile(dbPath, 'x'.repeat(5_000))
+    const { memory, warnings } = await store(dbPath)
+    await memory.storeEpisode({ content: 'A new beginning.' })
+    expect(warnings.join()).toContain('no copy exists')
+  })
+
+  it('hold nothing that was to be forgotten for good', async () => {
+    const dbPath = join(await folder(), 'memory.sqlite')
+    const { memory } = await store(dbPath)
+    const secret = await memory.storeEpisode({ content: 'The person met Zanzibarquokka.', importance: 0.9 })
+    await memory.storeEpisode({ content: 'The person likes tea.', importance: 0.9 })
+    await memory.backUp()
+    await memory.forget([secret.id])
+    const copies = await listBackups(dbPath)
+    expect(copies).toHaveLength(1)
+    const bytes = await readFile(copies[0]!.path)
+    expect(bytes.includes('Zanzibarquokka')).toBe(false)
+    expect(bytes.includes('likes tea')).toBe(true)
+  })
+})
+
+describe('facts that are set aside', () => {
+  it('no longer come up by themselves, are found when asked for, and are back when told again', async () => {
+    const { memory } = await store(':memory:')
+    const old = await memory.storeEpisode({ content: 'The person works at Himal Bank.', importance: 0.9 })
+    expect(await memory.archiveEpisodes([old.id, 'unknown'])).toBe(1)
+    expect(await memory.preferences()).toEqual([])
+    expect(await memory.aboutPerson(5, new Set())).toEqual([])
+    expect(await memory.getSessionDigest('s1')).not.toContain('Himal Bank')
+    expect(await memory.recallEpisodes('Himal Bank')).toEqual([])
+    expect((await memory.recallEpisodes('Himal Bank', { archived: true }))[0]?.memory.archivedAt).toBeGreaterThan(0)
+    const again = await memory.storeEpisode({ content: 'The person works at Himal Bank.' })
+    expect(again).toMatchObject({ id: old.id, importance: 0.9 })
+    expect(again.archivedAt).toBeUndefined()
+    expect(contents(await memory.preferences())).toEqual(['The person works at Himal Bank.'])
+  })
+
+  it('are what the tidy makes of unused ones, so nothing is lost', async () => {
+    const { memory } = await store(':memory:', { maxEpisodes: 2, staleDays: 1 })
+    for (const [content, importance] of [['One.', 0.9], ['Two.', 0.8], ['Three.', 0.6]] as const) await memory.storeEpisode({ content, importance })
+    expect(await memory.tidyMemory()).toEqual({ mergedDuplicates: 0, droppedStale: 1, remaining: 2 })
+    expect(await memory.tidyMemory()).toEqual({ mergedDuplicates: 0, droppedStale: 0, remaining: 2 })
+    expect(await memory.recallEpisodes('three', { archived: true })).toHaveLength(1)
+  })
+})
+
+describe('lessons', () => {
+  const steps = (command: string): string[] => [`Run ${command} in the project folder and read the last lines`]
+
+  it('of two folders keep their own steps under the same name', async () => {
+    const { memory } = await store(':memory:')
+    const a = { name: 'run-tests', trigger: 'When tests are to be run', domain: 'folder:D:\\work\\Shop A' }
+    await memory.upsertPlaybook({ ...a, steps: steps('pnpm vitest run --silent') })
+    await memory.recordPlaybookOutcome('run-tests', true)
+    const other = await memory.upsertPlaybook({ ...a, domain: 'folder:/srv/blog', steps: steps('make check JOBS=4') })
+    expect(other).toMatchObject({ name: 'run-tests-blog', successCount: 0 })
+    expect(await memory.getPlaybook('run-tests')).toMatchObject({ successCount: 1, steps: steps('pnpm vitest run --silent') })
+    // Written again, each one finds its own.
+    expect((await memory.upsertPlaybook({ ...a, domain: 'folder:/srv/blog', steps: steps('make check JOBS=8') })).name).toBe('run-tests-blog')
+    // A third folder of the same name as the second one.
+    expect((await memory.upsertPlaybook({ ...a, domain: 'folder:/home/blog', steps: steps('tox') })).name).toMatch(/^run-tests-[0-9a-f]{8}$/u)
+    // From one folder to everywhere is a move, not another lesson.
+    expect(await memory.upsertPlaybook({ ...a, domain: 'general', steps: steps('pnpm vitest run --silent') })).toMatchObject({ name: 'run-tests', domain: 'general' })
+  })
+
+  it('come back once they are corrected, and not for another wording', async () => {
+    const { memory } = await store(':memory:')
+    const lesson = { name: 'deploy', trigger: 'When the shop goes online' }
+    await memory.upsertPlaybook({ ...lesson, steps: steps('scp dist server:/var/www') })
+    for (const worked of [true, false, false, false]) await memory.recordPlaybookOutcome('deploy', worked)
+    expect((await memory.upsertPlaybook({ ...lesson, steps: [...steps('scp dist server:/var/www')] })).failureCount).toBe(3)
+    expect(await memory.upsertPlaybook({ ...lesson, steps: ['Build with vite, then rsync --delete build/ himal:/srv/shop and reload nginx'] }))
+      .toMatchObject({ successCount: 1, failureCount: 1 })
+  })
+
+  it('are found by what they mean when no word is shared', async () => {
+    const { memory } = await store(':memory:')
+    await memory.upsertPlaybook({ name: 'resize-photos', trigger: 'When pictures must be smaller', steps: ['Use magick mogrify'] })
+    await memory.upsertPlaybook({ name: 'bake-bread', trigger: 'When bread is wanted', steps: ['Heat the oven'] })
+    expect(await memory.listPlaybooks({ query: 'shrink images' })).toEqual([])
+    memory.setMeaning({ nearness: (_question, texts) => texts.map(text => text.startsWith('resize photos') ? 0.6 : 0.1) })
+    expect((await memory.listPlaybooks({ query: 'shrink images' })).map(({ name, nearness }) => [name, nearness])).toEqual([['resize-photos', 0.6]])
+  })
+})
+
+describe('what sounds as if it should last', () => {
+  it.each([
+    'My daughter starts school in spring', 'we moved to Pokhara', 'I am allergic to peanuts', 'I don\'t eat pork', 'my dog is called Bruno', 'We have two kids',
+  ])('notices "%s"', (text) => { expect(mayHoldPreference(text)).toBe(true) })
+
+  it.each(['I have a bug in the parser', 'open my file and fix the test', 'the parent process moved the file'])('leaves "%s" alone', (text) => {
+    expect(mayHoldPreference(text)).toBe(false)
+  })
+
+  it('keeps the telling sentences of a long message', () => {
+    const long = `${'Look at line 14 of the log. '.repeat(60)}By the way, my wife is called Sunita. ${'And check line 15 too. '.repeat(40)}`
+    const kept = tellingPart(long, 300)
+    expect(kept.length).toBeLessThanOrEqual(300)
+    expect(kept).toContain('my wife is called Sunita')
+    expect(tellingPart('Short.', 300)).toBe('Short.')
+    expect(tellingPart('x'.repeat(500), 300)).toHaveLength(300)
+  })
+})
+
+describe('looking back', () => {
+  class Scripted extends LlmAdapter {
+    answers: string[] = []
+    readonly requests: GenerateOptions[] = []
+    override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
+      return Promise.resolve({ provider, id: model, name: model })
+    }
+
+    override async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+      this.requests.push(options)
+      yield { type: 'text-delta', index: 0, text: this.answers.shift() ?? '{}' }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    }
+  }
+
+  it('is tried again with more room after an answer that cannot be used, and sets aside or forgets what it is told to', async () => {
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
+    const model = new Scripted()
+    ctx.llm.registerAdapter(['fixture'], model)
+    await ctx.plugin(MemoryStoreService, { dbPath: ':memory:', tidyIntervalHours: 0, learnFromTasks: false, learnPreferences: false })
+    const memory = ctx.memoryStore
+    const job = await memory.storeEpisode({ content: 'The person works at Himal Bank.', importance: 0.9 })
+    const cat = await memory.storeEpisode({ content: 'The person has a cat.', importance: 0.9 })
+    const kept = new Map<string, KeptLook>()
+    let tries = 0
+    const looks: LookStore = {
+      keep: async (id, one) => { kept.set(id, one) },
+      drop: async (id) => { kept.delete(id) },
+      claim: async () => [...kept].map(([id, look]) => ({ id, look, tries: tries++ })),
+    }
+    const reflector = new Reflector(ctx, memory, { lessons: false, preferences: true, minCalls: 3, restMs: 0 }, looks)
+    onTestFinished(() => { reflector.close() })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('look') })
+    ctx.on('session/event', (from, event) => { if (from === session) reflector.observe(from, event) })
+    model.answers = ['I think the person changed jobs.', JSON.stringify({
+      remember: [{ fact: 'The person works at Everest Bank.', topic: 'job' }], outdated: [job.id.slice(0, 8)], forget: [cat.id.slice(0, 8)],
+    })]
+    session.append('turn/start', { turn: 1 })
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'I work at Everest Bank now. And forget my cat please.' }], source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    session.append('request/header', { reason: 'initial', header: { config: { provider: 'fixture', model: 'small' } } })
+    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    await reflector.settle(5_000)
+    expect(kept.size).toBe(1)
+    tries = 1
+    await reflector.takeUpLeftBehind()
+    expect(kept.size).toBe(0)
+    expect(model.requests.map(({ maxTokens }) => maxTokens)).toEqual([5_000, 10_000])
+    expect(contents(await memory.preferences())).toEqual(['The person works at Everest Bank.'])
+    const all = (await memory.recallEpisodes('person works cat bank', { archived: true })).map(({ memory: fact }) => fact)
+    expect(contents(all)).toEqual(['The person works at Everest Bank.', 'The person works at Himal Bank.'])
+  })
+})
