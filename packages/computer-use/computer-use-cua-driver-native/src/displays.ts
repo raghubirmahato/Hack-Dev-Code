@@ -3846,6 +3846,23 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
   const showsKeys = new RecentMap<number, boolean>(REMEMBERED_WINDOWS)
   /** What each task was last shown of each window, so its next look can tell what an action did. */
   const seen = new RecentMap<string, string>(REMEMBERED_WINDOWS)
+  /** The window titles each task was last told of. */
+  const titles = new RecentMap<string, ReadonlyMap<number, string>>(REMEMBERED_WINDOWS)
+  /**
+   * Other windows of the same program whose title changed since the last look. A dialog often says nothing about what
+   * it did to the document behind it, while that one's title shows that it has unsaved changes now.
+   */
+  const retitled = async (front: WindowInfo, owner: string | undefined): Promise<string> => {
+    if (owner === undefined) return ''
+    const now = (await backend.windows()).filter(window => window.pid === front.pid)
+    const before = titles.get(owner)
+    titles.set(owner, new Map([...before ?? [], ...now.map(window => [window.handle, window.title] as const)]))
+    return now.flatMap((window) => {
+      const old = before?.get(window.handle)
+      return window.handle === front.handle || old === undefined || old === window.title
+        ? [] : [`\nBehind it, the title "${old}" is now "${window.title}", so something changed in that window.`]
+    }).join('')
+  }
   /** The numbered controls and text of a window, cut to a size that fits a result. */
   const showWindow = async (window: WindowInfo, signal: AbortSignal, owner: string | undefined): Promise<string> => {
     const text = await windowText(window, signal)
@@ -3881,11 +3898,12 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
           await pause(OBSERVE_SETTLE_MS, signal)
           continue
         }
-        if (same) return `\nNow in front: ${describeWindow(window)}\n(Nothing in it has changed since the last look.)`
+        const behind = await retitled(window, owner)
+        if (same) return `\nNow in front: ${describeWindow(window)}\n(Nothing in it has changed since the last look.)${behind}`
         const news = before === undefined || after === undefined
           ? undefined
           : whatChanged(before.slice(before.indexOf('\n') + 1), after.slice(after.indexOf('\n') + 1))
-        return `\nNow in front: ${news === undefined ? shown : `${describeWindow(window)}\n${cutShown(news)}`}`
+        return `\nNow in front: ${news === undefined ? shown : `${describeWindow(window)}\n${cutShown(news)}`}${behind}`
       }
     } catch (error) {
       signal.throwIfAborted()
@@ -4449,6 +4467,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
   /** What a window that just opened shows, for the result of opening it; nothing when it cannot be read. */
   const contents = async (window: WindowInfo, signal: AbortSignal, owner: string): Promise<string> => {
     try {
+      await retitled(window, owner)
       const shown = (await showWindow(window, signal, owner)).replace(LONG_VALUE, (_all, start: string, rest: string) => `${start}… (${String(rest.length)} more characters; read the window for them)"`)
       return `\nIt shows:${shown.slice(shown.indexOf('\n'))}`
     } catch (error) {
@@ -5907,6 +5926,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     })
     const owner = ownerOf(execution)
     const done: string[] = []
+    const there = new Set((await backend.windows()).map(window => window.handle))
     for (const [index, step] of ready.entries()) {
       execution.signal.throwIfAborted()
       try {
@@ -5942,8 +5962,16 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         throw new CuaDriverError(`step ${String(index + 1)} (${step.action}) failed: ${reason}${before}`, code, { cause: error })
       }
     }
-    const front = (await backend.windows()).find(window => window.foreground)
-    return { done: `${done.join('\n')}\nForeground now: ${front === undefined ? 'the desktop or shell' : describeWindow(front)}` }
+    const inFront = async (): Promise<WindowInfo | undefined> => (await backend.windows()).find(window => window.foreground)
+    let front = await inFront()
+    /** A window that opened during the sequence and that no step has shown: the next call would only read it. */
+    const unseen = (): boolean => front !== undefined && !there.has(front.handle) && !seen.has(`${owner} ${String(front.handle)}`)
+    if (!unseen() && mayOpen(ready.at(-1))) {
+      await pause(OBSERVE_CHANGE_MS / 2, execution.signal)
+      front = await inFront()
+    }
+    const shown = front === undefined || !unseen() ? '' : await contents(front, execution.signal, owner)
+    return { done: `${done.join('\n')}\nForeground now: ${front === undefined ? 'the desktop or shell' : describeWindow(front)}${shown}` }
   }
 
   register(watched(defineTool({
@@ -6494,6 +6522,12 @@ const OBSERVE_SETTLE_MS = 300
 
 /** Key chords that menus use for commands with a dialog, such as ctrl+s, alt+f or f2; copy, paste and undo open none. */
 const OPENING_KEYS = /(?:^|\s)(?:(?:ctrl|alt|cmd|shift)\+)*(?:(?:ctrl|alt|cmd)\+(?![acvxyz](?:\s|$))\S+|f\d+)(?:\s|$)/iu
+
+/** Whether a dialog may follow a step that nobody has looked at yet. */
+function mayOpen(step: SequenceStep | undefined): boolean {
+  if (step === undefined || step.then_read === true) return false
+  return step.action === 'keys' ? OPENING_KEYS.test(step.keys ?? '') : step.action === 'element' && /^(?:click|invoke)$/u.test(step.element_action ?? '')
+}
 
 /** How long the screen gets to show an action before it is captured. */
 const SCREEN_SETTLE_MS = 500

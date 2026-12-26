@@ -726,6 +726,46 @@ describe('desktop_fill', () => {
     expect(actions.filter(action => action.startsWith('pointer'))).toEqual([expect.stringContaining('700,560')])
   })
 
+  it('tells that the window behind a dialog changed, which the dialog itself does not say', async () => {
+    const { backend } = fakeDesktop({ find: '[4] Button "Replace All" @(300,300)' })
+    const frame = { x: 0, y: 0, width: 800, height: 600, minimized: false }
+    let title = 'story.txt - Editor', matches = 40
+    backend.windows = async () => [
+      { ...frame, handle: 5, pid: 5, process: 'editor', title: 'Replace', foreground: true },
+      { ...frame, handle: 6, pid: 5, process: 'editor', title, foreground: false },
+      { ...frame, handle: 7, pid: 7, process: 'player', title: `Song ${String(matches)}`, foreground: false },
+    ]
+    backend.readText = async () => `[3] Text "${String(matches)} matches" @(200,300)\n[4] Button "Replace All" @(300,300)`
+    await mount(backend)
+    expect((await call('desktop_element', { action: 'click', name: 'Replace All', then_read: true })).text).not.toContain('Behind it')
+    backend.pointer = async () => { [title, matches] = ['*story.txt - Editor', 0] }
+    const done = await call('desktop_element', { action: 'click', name: 'Replace All', then_read: true })
+    expect(done.text).toContain('0 matches')
+    expect(done.text).toContain('the title \\"story.txt - Editor\\" is now \\"*story.txt - Editor\\"')
+    // Another program is none of its business, and a change is told once.
+    expect(done.text).not.toContain('Song')
+    expect((await call('desktop_element', { action: 'click', name: 'Replace All', then_read: true })).text).not.toContain('Behind it')
+  }, 30_000)
+
+  it('shows a dialog that the last step of a sequence opened, once', async () => {
+    const { backend } = fakeDesktop({ find: '[8] Button "Save As..." @(700,560)' })
+    const frame = { x: 0, y: 0, width: 800, height: 600, minimized: false }
+    let open = false
+    backend.windows = async () => [
+      { ...frame, handle: 6, pid: 5, process: 'editor', title: 'Untitled - Editor', foreground: !open },
+      ...open ? [{ ...frame, handle: 9, pid: 5, process: 'editor', title: 'Save As', foreground: true }] : [],
+    ]
+    backend.pointer = async () => { setTimeout(() => { open = true }, 200) }
+    backend.readText = async handle => handle === 9 ? '[4] Edit @(300,40) (focused)' : '[8] Button "Save As..." @(700,560)'
+    await mount(backend)
+    const steps = [{ action: 'element', element_action: 'click', name: 'Save As...' }]
+    const first = await call('desktop_sequence', { steps })
+    expect(first.text).toContain('Foreground now: handle 9')
+    expect(first.text).toContain('[4] Edit @(300,40) (focused)')
+    // It is there already, so nothing new has to be shown.
+    expect((await call('desktop_sequence', { steps: [{ action: 'sleep', ms: 1 }] })).text).not.toContain('It shows')
+  }, 30_000)
+
   it('never presses a control whose right-click showed nothing', async () => {
     const { backend, actions } = fakeDesktop({ find: '[8] Button "Delete all" @(700,560)' })
     await mount(backend)
