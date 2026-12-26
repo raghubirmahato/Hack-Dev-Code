@@ -5724,6 +5724,14 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     const held = clicks === undefined ? undefined : heldKeys(args.modifiers)
     let index = args.index
     let matchNote: string | undefined
+    if (index !== undefined && (args.name ?? '').trim() !== '' && action !== 'find') {
+      // Both were given: a number left over from another read would press something else than what is named.
+      const line = await controlLine(window.handle, index)
+      if (line !== undefined && rankControlMatches(parseControlLines([line]), args.name ?? '').length === 0) {
+        matchNote = `[${String(index)}] is not "${args.name ?? ''}", so it went by the name`
+        index = undefined
+      }
+    }
     /** The control's own name and type, as far as they are known. */
     let name = '', role = ''
     const note = (): void => {
@@ -5822,7 +5830,9 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         }
         index = selection.match.candidate.index
         ;({ name, role } = selection.match.candidate)
-        if (selection.match.kind !== 'exact') matchNote = formatMatchNote(selection.match, selection.runnerUp)
+        if (selection.match.kind !== 'exact') {
+          matchNote = [matchNote, formatMatchNote(selection.match, selection.runnerUp)].filter(note => note !== undefined).join('; ')
+        }
       } else {
         const shown = result.lines.map(line => line.replace(/^[=~]/u, ''))
         if (action === 'find') return `Controls of ${describeWindow(window)} matching ${JSON.stringify(query)}:\n${shown.join('\n')}`
@@ -5905,7 +5915,14 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
     if (action === 'set_value' && args.value === undefined) {
       throw new CuaDriverError('set_value needs value', 'CUA_DRIVER_INVALID_ARGUMENT')
     }
-    const out = (await backend.elementAction(window.handle, index, action as ElementPatternAction, args.value)).trim()
+    let out: string
+    try {
+      out = (await backend.elementAction(window.handle, index, action as ElementPatternAction, args.value)).trim()
+    } catch (error) {
+      // An entry of a closed menu: a click finds the way through the menu.
+      if (action !== 'invoke' || !/off screen or hidden/u.test(String(error instanceof Error ? error.message : error))) throw error
+      return withNote(await elementStep({ ...args, action: 'click', index }, signal, owner, onAttempt))
+    }
     const fallback = /^(CLICK|TYPE) (-?\d+) (-?\d+)$/u.exec(out)
     if (fallback === null) {
       if (action === 'invoke') onAttempt?.({ route: 'invoke', windowHandle: window.handle })

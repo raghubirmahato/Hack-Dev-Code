@@ -768,6 +768,43 @@ describe('desktop_fill', () => {
     expect((await call('desktop_sequence', { steps: [{ action: 'sleep', ms: 1 }] })).text).not.toContain('It shows')
   }, 30_000)
 
+  it('goes by the name when a number that came with it is another control', async () => {
+    const { backend, actions } = fakeDesktop({ find: '=[31] Button "Replace All" @(700,560)' })
+    backend.readText = async () => '[1] Button "Close" @(790,10)\n[31] Button "Replace All" @(700,560)'
+    backend.elementLine = undefined
+    backend.elementPoint = async (_handle, index) => index === 31 ? { x: 700, y: 560 } : { x: 790, y: 10 }
+    await mount(backend)
+    const wrong = await call('desktop_element', { action: 'click', name: 'Replace All', index: 1 })
+    expect(wrong.text).toContain('click on [31]')
+    expect(wrong.text).toContain('[1] is not \\"Replace All\\", so it went by the name')
+    const right = await call('desktop_element', { action: 'click', name: 'Replace All', index: 31 })
+    expect(right.text).not.toContain('went by the name')
+    expect(actions.filter(action => action.startsWith('pointer'))).toEqual([expect.stringContaining('700,560'), expect.stringContaining('700,560')])
+  }, 30_000)
+
+  it('presses an entry of a closed menu through its menu, also when asked to invoke it', async () => {
+    const { backend, actions } = fakeDesktop({ find: '=[55] MenuItem "Find and Replace..."' })
+    const menu = '[51] MenuItem "Search" @(722,260)', entry = '[55] MenuItem "Find and Replace..."'
+    let open = false
+    backend.elementAction = async () => { throw new Error('element [55] is off screen or hidden; open its menu or scroll to it first (in the closed menu Search)') }
+    backend.elementPoint = async (_handle, index) => {
+      if (index === 51) return { x: 722, y: 260 }
+      if (open) return { x: 740, y: 330 }
+      throw new Error('element [55] is off screen or hidden; scroll it into view or expand its parent first (in the closed menu Search)')
+    }
+    backend.findElements = async (_handle, query) => query.name === 'Search' ? `=${menu}` : `=${entry}${open ? ' @(740,330)' : ''}`
+    backend.readText = async () => `${menu}\n  ${entry}${open ? ' @(740,330)' : ''}`
+    const pointer = backend.pointer.bind(backend)
+    backend.pointer = async (...given) => {
+      await pointer(...given)
+      if (given[0] === 722) open = true
+    }
+    await mount(backend)
+    const result = await call('desktop_element', { action: 'invoke', name: 'Find and Replace...' })
+    expect(result.isError).toBe(false)
+    expect(actions.filter(action => action.startsWith('pointer')).at(-1)).toContain('740,330')
+  }, 30_000)
+
   it('never presses a control whose right-click showed nothing', async () => {
     const { backend, actions } = fakeDesktop({ find: '[8] Button "Delete all" @(700,560)' })
     await mount(backend)
