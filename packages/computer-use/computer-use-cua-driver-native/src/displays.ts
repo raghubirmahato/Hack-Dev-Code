@@ -25,7 +25,7 @@ import type { Chord } from './keys.ts'
 import {
   holdsWhole, formatMatchNote, LINE_BREAK, oneLine, parseControlLines, rankControlMatches, selectControlMatch, stripAccelerators,
 } from './match.ts'
-import { desktopApps, matchApps, sharedDataDirs } from './desktop-apps.ts'
+import { desktopApps, matchApps, sharedDataDirs, similarApps } from './desktop-apps.ts'
 import { menuArea, nameItems, unnamedItems, type NamedItem } from './menu-names.ts'
 import type { ControlCandidate, ScoredControlMatch } from './match.ts'
 import { elementRoutePlan, reResolveFromRead } from './heal.ts'
@@ -3166,14 +3166,16 @@ export function linuxBackend(
         await start(name)
       } catch (error) {
         // Not a command or an id: the name shown in the app menu, such as Calculator.
-        const [app, ...others] = matchApps(await desktopApps(env), name)
-        if (app !== undefined && (others.length === 0 || app.name.toLowerCase() === name.toLowerCase())) {
+        const menu = await desktopApps(env)
+        const [app, ...others] = matchApps(menu, name)
+        if (app !== undefined && (others.length === 0 || [app.name, app.ownName].some(one => one?.toLowerCase() === name.toLowerCase()))) {
           // The starter looks in the same folders, or it would not know the entry; the script splits its settings at spaces.
           const folders = sharedDataDirs(env)
           await start(app.id, folders === env['XDG_DATA_DIRS'] || /\s/u.test(folders) ? [] : [`XDG_DATA_DIRS=${folders}`])
           return `${file === undefined ? 'Started' : `Opened ${file} in`} ${app.name} (${app.id})`
         }
-        const choices = app === undefined ? '' : ` Apps like it: ${[app, ...others].slice(0, 6).map(one => `${one.name} (${one.id})`).join(', ')}.`
+        const like = app === undefined ? similarApps(menu, name) : [app, ...others].slice(0, 6)
+        const choices = like.length === 0 ? '' : ` Apps like it: ${like.map(one => `${one.name} (${one.id})`).join(', ')}.`
         throw new CuaDriverError(
           `could not start "${name}": ${String(error instanceof Error ? error.message : error)}. `
           + `Pass the app's name from the app menu, its command (with arguments) or its .desktop id.${choices}`,

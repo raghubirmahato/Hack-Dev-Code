@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { desktopApps, matchApps, parseDesktopEntry, sharedDataDirs } from '../src/desktop-apps.ts'
+import { desktopApps, matchApps, parseDesktopEntry, sharedDataDirs, similarApps } from '../src/desktop-apps.ts'
 
 const entry = (name: string, extra = ''): string => `# comment\n[Desktop Entry]\nType=Application\nName=${name}\nName[ne]=other\n${extra}\n[Desktop Action new]\nName=New Window\n`
 
@@ -31,6 +31,24 @@ describe('apps by the name in the app menu', () => {
     const all = sharedDataDirs({ XDG_DATA_DIRS: '/opt/share:/var/lib/snapd/desktop' })
     expect(all.startsWith('/opt/share:/var/lib/snapd/desktop:')).toBe(true)
     expect(all.split(':').filter(folder => folder === '/var/lib/snapd/desktop')).toHaveLength(1)
+  })
+
+  it('knows an app of Kali by its own name too, and suggests apps that share a telling word', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'hackdev-apps-'))
+    try {
+      const folder = join(root, 'applications')
+      await mkdir(folder)
+      await writeFile(join(folder, 'sqlitebrowser.desktop'), entry('sqlitebrowser'))
+      await writeFile(join(folder, 'sqlitebrowser.desktop.disabled-by-kali-menu'), entry('DB Browser for SQLite'))
+      const apps = (await desktopApps({ XDG_DATA_HOME: root, XDG_DATA_DIRS: 'none' })).filter(app => app.id === 'sqlitebrowser')
+      expect(apps).toEqual([{ id: 'sqlitebrowser', name: 'sqlitebrowser', genericName: '', ownName: 'DB Browser for SQLite' }])
+      expect(matchApps(apps, 'db browser for sqlite')).toEqual(apps)
+      expect(matchApps(apps, 'SQLite Database Editor')).toEqual([])
+      expect(similarApps(apps, 'SQLite Database Editor')).toEqual(apps)
+      expect(similarApps(apps, 'Paint')).toEqual([])
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
   })
 
   it('lets an entry of the person replace the shared one', async () => {

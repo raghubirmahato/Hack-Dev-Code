@@ -15,6 +15,8 @@ export interface DesktopApp {
   readonly name: string
   /** What kind of app it is, such as `Text Editor`. */
   readonly genericName: string
+  /** The app's own name, where the system shows its entry under another one, as Kali does. */
+  readonly ownName?: string
 }
 
 /**
@@ -45,15 +47,28 @@ export function matchApps(apps: readonly DesktopApp[], wanted: string): DesktopA
   const words = query.split(/\s+/u)
   const tiers: ((app: DesktopApp) => boolean)[] = [
     app => app.name.toLowerCase() === query,
+    app => app.ownName?.toLowerCase() === query,
     app => app.genericName.toLowerCase() === query,
     app => app.name.toLowerCase().startsWith(query),
-    app => words.every(word => `${app.name} ${app.genericName} ${app.id}`.toLowerCase().includes(word)),
+    app => words.every(word => `${app.name} ${app.ownName ?? ''} ${app.genericName} ${app.id}`.toLowerCase().includes(word)),
   ]
   for (const fits of tiers) {
     const found = apps.filter(fits)
     if (found.length > 0) return found.toSorted((a, b) => a.name.length - b.name.length || a.id.localeCompare(b.id))
   }
   return []
+}
+
+/**
+ * Apps to suggest when none has all words of a name: those that share its most telling word.
+ * @param apps - the app menu.
+ * @param wanted - the name that fits no app.
+ * @returns at most six apps, shortest name first.
+ */
+export function similarApps(apps: readonly DesktopApp[], wanted: string): DesktopApp[] {
+  const words = wanted.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(word => word.length >= 4)
+  const fits = words.map(word => matchApps(apps, word)).filter(found => found.length > 0 && found.length <= 6)
+  return fits.toSorted((a, b) => a.length - b.length)[0] ?? []
 }
 
 /**
@@ -79,6 +94,7 @@ export async function desktopApps(env: Readonly<Record<string, string | undefine
   const home = env['XDG_DATA_HOME'] ?? ''
   const roots = [home.length > 0 ? home : join(homedir(), '.local', 'share'), ...sharedDataDirs(env).split(':')]
   const apps = new Map<string, DesktopApp | undefined>()
+  const ownNames = new Map<string, string>()
   const read = async (folder: string, prefix: string): Promise<void> => {
     // Not every folder of the list exists.
     const files = await readdir(folder, { withFileTypes: true }).catch(() => [])
@@ -86,10 +102,20 @@ export async function desktopApps(env: Readonly<Record<string, string | undefine
       // An entry in a subfolder has the folder in its id: kde/okular.desktop is kde-okular.
       if (file.isDirectory() && prefix === '') await read(join(folder, file.name), `${file.name}-`)
       const name = file.name.replace(/\.desktop$/u, ''), id = `${prefix}${name}`
+      // Kali names menu entries after the command and keeps the app's own entry beside it, set aside under such a name.
+      const aside = /^(.+)\.desktop\.disabled-by-[\w-]+$/u.exec(file.name)?.[1]
+      if (aside !== undefined) {
+        const own = parseDesktopEntry(aside, await readFile(join(folder, file.name), 'utf8').catch(() => ''))
+        if (own !== undefined && !ownNames.has(`${prefix}${aside}`)) ownNames.set(`${prefix}${aside}`, own.name)
+        continue
+      }
       if (name === file.name || apps.has(id)) continue
       apps.set(id, parseDesktopEntry(id, await readFile(join(folder, file.name), 'utf8').catch(() => '')))
     }
   }
   for (const root of roots) await read(join(root, 'applications'), '')
-  return [...apps.values()].filter(app => app !== undefined)
+  return [...apps.values()].filter(app => app !== undefined).map((app) => {
+    const ownName = ownNames.get(app.id)
+    return ownName === undefined || ownName === app.name ? app : { ...app, ownName }
+  })
 }
