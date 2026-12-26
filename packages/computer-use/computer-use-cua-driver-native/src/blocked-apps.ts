@@ -118,9 +118,14 @@ export function blockedTarget(blocked: readonly BlockedApp[], target: string): B
   const text = target.trim().replace(/^"(.*)"$/u, '$1')
   const store = /^shell:appsfolder\\(.+)$/iu.exec(text)?.[1]
   return blocked.find((app) => {
-    if (store !== undefined) return packageOf(app) === plain(store.split('!')[0] ?? '')
+    if (store !== undefined) {
+      const id = plain(store.split('!')[0] ?? '')
+      return packageOf(app) === id || namesOf(app).has(id)
+    }
     if (app.executable !== undefined && app.programs?.length !== 0 && text.toLowerCase() === app.executable.toLowerCase()) return true
-    return /\.(?:exe|lnk|desktop|appimage)$/iu.test(text) && namesOf(app).has(stemOf(text))
+    // A bare word is looked up like a command, so it starts a program.
+    const starts = /\.(?:exe|lnk|desktop|appimage)$/iu.test(text) || !/[\\/:]/u.test(text)
+    return starts && namesOf(app).has(stemOf(text))
   })
 }
 

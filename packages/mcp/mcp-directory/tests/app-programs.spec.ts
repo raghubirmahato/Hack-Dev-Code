@@ -28,6 +28,9 @@ describe('the programs of an app', () => {
     await chmod(starter, 0o755)
     await symlink(starter, join(root, 'google-chrome-stable'))
     expect(programNames(app({ executable: join(root, 'google-chrome-stable') }), 'Google-chrome', 'linux')).toEqual(['google-chrome-stable', 'google-chrome', 'chrome'])
+    const python = join(root, 'notes')
+    await writeFile(python, '#!/bin/sh\nexec /usr/bin/python3 /usr/share/notes/notes.py "$@"\n')
+    expect(programNames(app({ executable: python, launch: [python] }), undefined, 'linux')).not.toContain('python3')
     expect(programNames(app({ executable: '/no/such/libreoffice', launch: ['/no/such/libreoffice', '--writer'] }), 'libreoffice-writer', 'linux')).toEqual(['libreoffice-writer'])
   })
 

@@ -54,7 +54,8 @@ export function programNames(app: InstalledApp, windowClass?: string, platform: 
     if (platform === 'linux') {
       try {
         const real = realpathSync(app.executable)
-        names.push(basename(real), ...startedBy(real))
+        // What the script runs may be the host of this app, such as python3, which runs others too.
+        names.push(basename(real), ...startedBy(real).filter(name => !HOSTS.test(name)))
       } catch (error) {
         // Gone or a dangling link: the name the menu gives stays.
         void error

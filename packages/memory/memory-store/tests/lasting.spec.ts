@@ -123,6 +123,18 @@ describe('copies of the memory', () => {
     else expect(done.kind).toBe('whole')
   })
 
+  it('are not needed when damage also made a number too large to read', async () => {
+    const dbPath = await spoiled(true)
+    const db = new DatabaseSync(dbPath)
+    db.exec('UPDATE episodic_memories SET access_count = 9223372036854775807 WHERE rowid = 3')
+    db.close()
+    const { memory } = await store(dbPath)
+    expect(await memory.backUp(true)).toBeDefined()
+    const kept = contents(await memory.preferences())
+    expect(kept.length).toBeGreaterThanOrEqual(400)
+    expect(kept).toContain('The person moved to Pokhara today.')
+  }, 30_000)
+
   it('do not bring back what was forgotten while they could not be removed', async () => {
     const dbPath = join(await folder(), 'memory.sqlite')
     const first = await store(dbPath)

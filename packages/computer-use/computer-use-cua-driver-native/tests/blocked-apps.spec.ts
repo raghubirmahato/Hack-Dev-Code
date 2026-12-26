@@ -85,7 +85,8 @@ describe('apps agents must not use', () => {
     for (const target of ['C:\\Users\\me\\Spotify Playlists\\list.txt', 'D:\\Music\\Spotify', '/home/me/Spotify', 'https://spotify.com']) {
       expect(blockedTarget([music], target), target).toBeUndefined()
     }
-    for (const target of ['C:\\Apps\\Spotify.exe', 'C:\\Users\\me\\Desktop\\Spotify.lnk', '/usr/share/applications/spotify.desktop']) {
+    for (const target of ['C:\\Apps\\Spotify.exe', 'C:\\Users\\me\\Desktop\\Spotify.lnk', '/usr/share/applications/spotify.desktop',
+      'spotify', 'shell:AppsFolder\\Spotify']) {
       expect(blockedTarget([music], target), target).toBe(music)
     }
   })

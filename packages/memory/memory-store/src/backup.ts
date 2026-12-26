@@ -254,8 +254,9 @@ function* readableRows(db: DatabaseSync, table: string): Generator<Record<string
         yield row
       }
     } catch (error) {
-      // The bad page: what lies behind it is read from the other side.
-      if (!isDamaged(error)) throw error
+      // The bad page, or a number that damage made too large to read: what lies behind it is read from the other side.
+      const unreadable = error instanceof Error && 'code' in error && error.code === 'ERR_OUT_OF_RANGE'
+      if (!unreadable && !isDamaged(error)) throw error
     }
   }
 }
