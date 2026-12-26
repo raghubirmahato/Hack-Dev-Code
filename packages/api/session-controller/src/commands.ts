@@ -101,6 +101,40 @@ function isWorkspaceRewinder(value: unknown): value is WorkspaceRewinder {
   return typeof value === 'object' && value !== null && 'restore' in value && typeof value.restore === 'function'
 }
 
+/** The part of the schedule service an undo uses; the service is optional on a Host, and its package depends on this one. */
+interface ReminderMover {
+  retargetSession(
+    from: SessionId, to: SessionId, undone: readonly { readonly startedAt: number; readonly endedAt?: number }[],
+  ): Promise<number>
+}
+
+/** Whether an optional service moves the scheduled tasks of one Session to another. */
+function isReminderMover(value: unknown): value is ReminderMover {
+  return typeof value === 'object' && value !== null && 'retargetSession' in value && typeof value.retargetSession === 'function'
+}
+
+/**
+ * When the undone turns ran. The time between them is left out: reminders delivered after the prompt open turns of
+ * their own, days apart, and a task the person adds between those is not part of what is undone.
+ * @param events - the source's stored events, indexed by seq.
+ * @param first - seq of the first undone event, which opens or joins a turn.
+ * @param running - whether the source still works, so its open turn has no end yet.
+ * @returns the periods in order, in epoch milliseconds.
+ */
+function undonePeriods(events: readonly SessionEvent[], first: number, running: boolean): { startedAt: number; endedAt?: number }[] {
+  const periods: { startedAt: number; endedAt?: number }[] = []
+  let startedAt = events[first]?.time
+  for (const event of events.slice(first)) {
+    if (event.type === 'turn/start') startedAt ??= event.time
+    if (event.type !== 'turn/end' || startedAt === undefined) continue
+    periods.push({ startedAt, endedAt: event.time })
+    startedAt = undefined
+  }
+  const last = events.at(-1)
+  if (startedAt !== undefined && last !== undefined) periods.push({ startedAt, ...running ? {} : { endedAt: last.time } })
+  return periods
+}
+
 /** A Workspace changes service that forgets a deleted Session's file checkpoints. */
 interface CheckpointForgetter {
   forget(sessionId: SessionId): Promise<number>
@@ -514,7 +548,7 @@ export class SessionCommandController {
           ...(composition.agentPreset === undefined ? {} : { agentPreset: composition.agentPreset }),
         },
       })
-      await this.ctx.agents.createFromData(child, {
+      this.agents.own(await this.ctx.agents.createFromData(child, {
         mode: 'create',
         agentOptions: this.agents.agentOptions(),
         setup: async (agentCtx, agent) => {
@@ -522,7 +556,7 @@ export class SessionCommandController {
           await composition.setup(agentCtx, agent)
           await chosen.afterPresetMount?.(agentCtx, agent)
         },
-      })
+      }))
     } catch (error) {
       throw new RemoteError('gateway/internal', `failed to fork session "${sessionId}": ${String(error)}`, {})
     }
@@ -542,7 +576,8 @@ export class SessionCommandController {
 
   /**
    * Undo the person's newest prompt by restoring workspace files to before that turn, creating a blank or forked
-   * child Session, cancelling queued inbox input, attaching the Workspace, and inheriting earlier checkpoints.
+   * child Session, cancelling queued inbox input, attaching the Workspace, inheriting earlier checkpoints, and moving
+   * the reminders the undone turns did not create.
    */
   private async undoLastPrompt(sessionId: SessionId): Promise<SessionForkValue> {
     let observed: SessionObservation
@@ -599,6 +634,7 @@ export class SessionCommandController {
       }
     }
     await this.inheritCheckpoints(sessionId, childId, source.header.cwd, undo.afterTurn)
+    await this.moveReminders(sessionId, childId, stored, undo.boundary + 1)
     return { sessionId: childId, undone: { prompt: undo.prompt, ...files } }
   }
 
@@ -624,20 +660,20 @@ export class SessionCommandController {
             : { agentPreset: composition.agentPreset }),
         },
       })
-      const handle = await this.ctx.agents.createFromData(child, {
+      const agent = this.agents.own(await this.ctx.agents.createFromData(child, {
         mode: 'create',
         agentOptions: this.agents.agentOptions(),
         setup: composition.setup,
-      })
+      }))
       if (emptyInbox) {
-        const events = await handle.agent.session.readEvents()
+        const events = await agent.session.readEvents()
         const pending = { 'next-turn': 0, 'next-step': 0 }
         for (const event of events) {
           if (event.type === 'agent/inbox/spliced') pending[event.data.target] += event.data.inserted.length - (event.data.removedCount ?? 0)
         }
         for (const target of ['next-turn', 'next-step'] as const) {
           if (pending[target] <= 0) continue
-          handle.agent.session.append('agent/inbox/spliced', {
+          agent.session.append('agent/inbox/spliced', {
             target, start: 0, removedCount: pending[target], inserted: [], outcome: 'canceled',
           })
         }
@@ -713,6 +749,32 @@ export class SessionCommandController {
       await changes.inherit(from, to, cwd, throughTurn)
     } catch (error) {
       this.ctx.logger.warn(`session undo: could not carry file checkpoints to "${to}": ${String(error)}`)
+    }
+  }
+
+  /**
+   * Move the source's reminders and recurring jobs to the new Session, because archiving the source deletes the ones
+   * left on it. Those created while an undone turn ran stay behind and go with it.
+   * @param from - the source Session.
+   * @param to - the new Session.
+   * @param stored - the source's stored events, indexed by seq.
+   * @param firstUndone - seq of the first undone event.
+   * @throws RemoteError when a reminder could not be moved, so the caller does not archive the source.
+   */
+  private async moveReminders(
+    from: SessionId, to: SessionId, stored: readonly SessionEvent[], firstUndone: number,
+  ): Promise<void> {
+    const schedule: unknown = this.ctx.get('schedule')
+    if (!isReminderMover(schedule)) return
+    const running = (this.ctx.agents.get(from)?.status ?? 'idle') !== 'idle'
+    try {
+      await schedule.retargetSession(from, to, undonePeriods(stored, firstUndone, running))
+    } catch (error) {
+      throw new RemoteError(
+        'session/undo-failed',
+        `could not move the reminders of session "${from}" to "${to}", so the original conversation was kept: ${String(error)}`,
+        { sessionId: from },
+      )
     }
   }
 

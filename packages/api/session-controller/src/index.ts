@@ -77,8 +77,8 @@ export interface Config {
   /** Positive integral milliseconds of list work before yielding between complete rows. */
   readonly listWorkSliceMs?: number
   /**
-   * Minutes a Session may sit idle, with no turn, goal or live subagent, before its Agent is released from memory;
-   * it resumes on its next use. `0` keeps every opened Session loaded. Defaults to `30`.
+   * Minutes a Session may sit idle, with no turn, queued message, background job, goal or live subagent, before its
+   * Agent is released from memory; it resumes on its next use. `0` keeps every opened Session loaded. Defaults to `30`.
    */
   readonly releaseIdleSessionsAfterMinutes?: number
 }

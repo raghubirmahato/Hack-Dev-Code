@@ -124,6 +124,16 @@ function isGoalReader(value: unknown): value is GoalReader {
   return typeof value === 'object' && value !== null && 'get' in value && typeof value.get === 'function'
 }
 
+/** The part of the optional jobs service the idle release reads, without depending on the jobs package. */
+interface JobLister {
+  list(caller: SessionId): readonly { readonly owner?: SessionId; readonly status: string }[]
+}
+
+/** Whether an optional service lists the background jobs a Session can see. */
+function isJobLister(value: unknown): value is JobLister {
+  return typeof value === 'object' && value !== null && 'list' in value && typeof value.list === 'function'
+}
+
 /**
  * What the owner of the Session list does around an idle release: take the Session's list entry before it goes, and
  * publish it again as a stored Session afterwards, so a released Session stays listed instead of looking deleted.
@@ -135,7 +145,7 @@ export interface IdleReleaseHooks {
   readonly after?: (summary: SessionSummary) => void
 }
 
-/** One Agent this controller created or resumed, kept with the handle that can release it. */
+/** One Agent this controller created or resumed, or a fork published, kept with the handle that can release it. */
 interface OwnedAgent {
   readonly handle: AgentHandle
   /** Epoch milliseconds of the Session's latest committed event. */
@@ -181,8 +191,9 @@ export class ApiSessionAgentController {
   }
 
   /**
-   * Release every owned Agent that has been idle for `idleMs`, unless it still has work: a turn running, an active
-   * goal, a live subagent, or a resume or claim in progress.
+   * Release every owned Agent that has been idle for `idleMs`, unless it still has work: a turn running, a queued
+   * message, a background job, an active goal, a live subagent, or a resume or claim in progress. Disposal would cancel
+   * the queued messages and the jobs.
    * @param idleMs - minimum time since the Session's latest event.
    * @param now - current epoch milliseconds; a test seam.
    * @returns the released Session identities.
@@ -191,6 +202,8 @@ export class ApiSessionAgentController {
     const released: SessionId[] = []
     const goalService: unknown = this.ctx.get('goals')
     const goals = isGoalReader(goalService) ? goalService : undefined
+    const jobService: unknown = this.ctx.get('jobs')
+    const jobs = isJobLister(jobService) ? jobService : undefined
     for (const [id, entry] of [...this.owned]) {
       const agent = entry.handle.agent
       if (this.ctx.agents.get(id) !== agent) {
@@ -199,6 +212,9 @@ export class ApiSessionAgentController {
       }
       if (now - entry.lastActive < idleMs || agent.status !== 'idle') continue
       if (this.resumes.has(id) || this.claims.has(id)) continue
+      if (agent.inbox.nextTurn.length > 0 || agent.inbox.nextStep.length > 0) continue
+      // The listing also holds unowned jobs, which outlive every Agent.
+      if (jobs?.list(id).some(job => job.owner === id && (job.status === 'running' || job.status === 'stopping'))) continue
       if (goals?.get(agent)?.phase === 'active') continue
       if (this.ctx.agents.list().some(other => other.session.header.parentSession === id)) continue
       this.owned.delete(id)
@@ -255,8 +271,13 @@ export class ApiSessionAgentController {
     return this.releasing.has(sessionId)
   }
 
-  /** Keep the handle of an Agent this controller created or resumed, and return its Agent. */
-  private own(handle: AgentHandle): Agent {
+  /**
+   * Keep the handle of an Agent this controller created or resumed, or a fork published, so the Session can be released
+   * when idle and closed for deletion.
+   * @param handle - the published Agent and its disposal.
+   * @returns the Agent of the handle.
+   */
+  own(handle: AgentHandle): Agent {
     this.owned.set(handle.agent.id, { handle, lastActive: Date.now() })
     return handle.agent
   }

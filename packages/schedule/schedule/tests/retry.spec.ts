@@ -8,8 +8,8 @@ import type { Agent } from '@hackdevcode/dsh-agent'
 import type { SessionId } from '@hackdevcode/dsh-session'
 import { brandString } from '@hackdevcode/dsh-brand'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { createAfterScheduleRecord } from '../src/domain.ts'
-import type { ScheduleId } from '../src/types.ts'
+import { createAfterScheduleRecord, createDailyScheduleRecord } from '../src/domain.ts'
+import type { ScheduleId, ScheduleRecord } from '../src/types.ts'
 import { nextFailure, ScheduleRuntime, type ScheduleRetryLimits } from '../src/runtime.ts'
 import type { ScheduleTask } from '../src/storage.ts'
 import { boundTask } from './harness.ts'
@@ -29,7 +29,11 @@ describe('nextFailure', () => {
   })
 })
 
-async function setup(failures: number, retry?: ScheduleRetryLimits) {
+/** A one-time reminder that came due one second ago. */
+const oneTime = (): ScheduleRecord =>
+  createAfterScheduleRecord(brandString<ScheduleId>('retry'), 'Retry me', 1, Date.now() - 2000, 'Retry me')
+
+async function setup(failures: number, retry?: ScheduleRetryLimits, createRecord = oneTime) {
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-09-16T00:00:02.000Z'))
   const ctx = new Context()
@@ -52,8 +56,7 @@ async function setup(failures: number, retry?: ScheduleRetryLimits) {
   ctx.provide('sessionController', { resolveAgent: resolve } as never)
   // Session persistence acknowledges each delivery.
   ctx.on('session/flush', () => Promise.resolve(undefined))
-  const record = createAfterScheduleRecord(brandString<ScheduleId>('retry'), 'Retry me', 1, Date.now() - 2000, 'Retry me')
-  const tasks: ScheduleTask[] = [boundTask(agent.session.id, record)]
+  const tasks: ScheduleTask[] = [boundTask(agent.session.id, createRecord())]
   const runtime = new ScheduleRuntime(ctx, () => tasks, work => work(), (task) => {
     tasks[0] = task
     return Promise.resolve()
@@ -93,6 +96,35 @@ describe('delivery retry', () => {
     await vi.advanceTimersByTimeAsync(3_600_000)
     expect(resolve).toHaveBeenCalledTimes(3)
     expect(tasks[0]?.lastFailure).toMatchObject({ attempts: 3, reason: 'target Session is not reachable' })
+  })
+
+  it('tries a dead-lettered recurring task again at its next occurrence, with its own retries', async () => {
+    const { tasks, resolve, runtime } = await setup(5, RETRY, () => createDailyScheduleRecord(
+      brandString<ScheduleId>('retry'), 'Retry me', { time: '00:00:01', time_zone: 'UTC' }, Date.now() - 2000, 'Retry me',
+    ))
+    runtime.requestDrive()
+    await vi.waitFor(() => { expect(tasks[0]?.lastFailure?.attempts).toBe(1) })
+    await vi.advanceTimersByTimeAsync(1_000)
+    await vi.waitFor(() => { expect(tasks[0]?.lastFailure?.attempts).toBe(2) })
+    await vi.advanceTimersByTimeAsync(1_500)
+    await vi.waitFor(() => { expect(tasks[0]?.lastFailure?.deadLetter).toBe(true) })
+    // Another drive the same day still tries the missed occurrence once, without starting new retries.
+    runtime.requestDrive()
+    await vi.waitFor(() => { expect(tasks[0]?.lastFailure).toMatchObject({ attempts: 4, deadLetter: true }) })
+    expect(tasks[0]?.record.scheduledAt).toBe('2026-09-16T00:00:01.000Z')
+
+    await vi.advanceTimersByTimeAsync(Date.parse('2026-09-17T00:00:00.500Z') - Date.now())
+    expect(resolve).toHaveBeenCalledTimes(4)
+    await vi.advanceTimersByTimeAsync(500)
+    await vi.waitFor(() => { expect(tasks[0]?.lastFailure?.attempts).toBe(1) })
+    expect(tasks[0]?.lastFailure?.retryAt).toBeDefined()
+    await vi.advanceTimersByTimeAsync(1_000)
+    await vi.waitFor(() => { expect(tasks[0]?.lastDelivery).toBeDefined() })
+    expect(resolve).toHaveBeenCalledTimes(6)
+    expect(tasks[0]).toMatchObject({
+      status: 'active', record: { scheduledAt: '2026-09-18T00:00:01.000Z' }, lastDelivery: { scheduledAt: '2026-09-17T00:00:01.000Z' },
+    })
+    expect(tasks[0]?.lastFailure).toBeUndefined()
   })
 
   it('without retries, leaves the failed task as stored and waits for the next drive request', async () => {

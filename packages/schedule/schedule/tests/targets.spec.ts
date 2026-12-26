@@ -154,6 +154,24 @@ it.each(['new_once', 'new'] as const)('keeps a stored %s task and reports failur
   }
 })
 
+it('waits before trying again when the failure of a retried task is not recorded', async () => {
+  const failed: ScheduleTask = {
+    ...task({ kind: 'new_once', sessionId: brandString<SessionId>('reserved'), create: {} }),
+    lastFailure: { failedAt: '2026-09-15T23:58:00.000Z', reason: 'offline', attempts: 1, retryAt: '2026-09-15T23:59:00.000Z' },
+  }
+  const tasks = [failed]
+  const retry = { attempts: 5, initialDelayMs: 60_000, maxDelayMs: 3_600_000 }
+  const test = await setup(tasks, { ...LIMITS, retry }, { sessionController: false })
+  const activate = vi.fn(async (sessionId: SessionId): Promise<Agent> => { throw new SessionPersistenceNotFoundError(sessionId) })
+  test.ctx.on('schedule/resolve-agent', activate)
+  test.runtime.requestDrive()
+  await vi.advanceTimersByTimeAsync(2_000)
+  expect(activate).toHaveBeenCalledOnce()
+  expect(tasks).toEqual([failed])
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(activate).toHaveBeenCalledTimes(2)
+})
+
 it('holds a fresh-Session task while maxConcurrentRuns runs are working, then delivers it', async () => {
   const rrule = 'DTSTART:20260916T000001Z\nRRULE:FREQ=DAILY;COUNT=1'
   const tasks = ['first', 'second'].map(id => seededTask(
@@ -172,6 +190,10 @@ it('holds a fresh-Session task while maxConcurrentRuns runs are working, then de
   test.runtime.requestDrive()
   await vi.advanceTimersByTimeAsync(1000)
   expect(test.createSession).toHaveBeenCalledOnce()
+  // The waiting task is overdue; nothing scans for it again until the run finishes.
+  const scans = vi.spyOn(tasks, 'filter')
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(scans).not.toHaveBeenCalled()
   finish()
   await vi.advanceTimersByTimeAsync(1000)
   expect(test.createSession).toHaveBeenCalledTimes(2)

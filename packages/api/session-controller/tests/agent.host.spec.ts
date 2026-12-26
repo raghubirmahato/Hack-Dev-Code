@@ -86,6 +86,7 @@ function unpublishedAgent(ctx: Context, meta: SessionHeader): Agent {
     id: meta.id,
     session: { id: meta.id, header: meta, events: [] },
     status: 'idle',
+    inbox: { nextTurn: [], nextStep: [] },
     ctx,
   } as unknown as Agent
 }
@@ -245,6 +246,36 @@ describe('ApiSession creation', () => {
 })
 
 describe('ApiSession idle Agent release', () => {
+  it('keeps a Session with a queued message or a running job of its own, and releases it once both are gone', async () => {
+    const { ctx, agents } = await harness()
+    const owned = unpublishedAgent(ctx, header('idle-work'))
+    const dispose = vi.fn(() => Promise.resolve())
+    expect(agents.own({ agent: owned, dispose })).toBe(owned)
+    vi.spyOn(ctx.agents, 'get').mockReturnValue(owned)
+    vi.spyOn(ctx.agents, 'list').mockReturnValue([owned])
+    const later = Date.now() + 31 * 60_000
+    const release = () => agents.releaseIdle(30 * 60_000, later)
+    const inbox = owned.inbox as unknown as { nextTurn: unknown[]; nextStep: unknown[] }
+
+    for (const queue of [inbox.nextTurn, inbox.nextStep]) {
+      queue.push({ id: 'queued' })
+      expect(await release()).toEqual([])
+      queue.pop()
+    }
+    let jobs: { owner?: SessionId; status: string }[] = []
+    ctx.provide('jobs' as never, { list: () => jobs } as never)
+    for (const status of ['running', 'stopping']) {
+      jobs = [{ owner: owned.id, status }]
+      expect(await release()).toEqual([])
+    }
+    expect(dispose).not.toHaveBeenCalled()
+
+    // A settled job and a running job that belongs to nobody hold no Session.
+    jobs = [{ owner: owned.id, status: 'completed' }, { status: 'running' }]
+    expect(await release()).toEqual([owned.id])
+    expect(dispose).toHaveBeenCalledOnce()
+  })
+
   it('releases an idle resumed Session after the idle time, unless it has a turn, an active goal or a live subagent', async () => {
     const { ctx, agents } = await harness()
     const meta = header('idle-release')

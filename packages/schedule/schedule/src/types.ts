@@ -527,7 +527,7 @@ export interface ScheduleDeliveryFailure {
   readonly attempts: number
   /** Canonical UTC time of the next automatic retry. */
   readonly retryAt?: string
-  /** No automatic retry is left; a change, a wake or a restart tries again. */
+  /** No automatic retry is left; a recurring task's next occurrence, a change, a wake or a restart tries again. */
   readonly deadLetter?: true
 }
 

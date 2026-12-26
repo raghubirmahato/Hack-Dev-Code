@@ -1,6 +1,6 @@
 import { Context } from '@hackdevcode/cordis'
 import AgentRegistry from '@hackdevcode/dsh-agent'
-import { createLiveSession } from '@hackdevcode/dsh-agent-loop-testkit'
+import { createLiveSession, registerTestAgent } from '@hackdevcode/dsh-agent-loop-testkit'
 import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import type { Agent, AgentHandle } from '@hackdevcode/dsh-agent'
@@ -390,6 +390,123 @@ describe('Session undo', () => {
     const forked = await controller.fork({ sessionId: source.id, undoLastPrompt: true })
     expect(forked).toEqual({ sessionId: 'undo-blank', undone: { prompt: 'work', restored: 0, removed: 0 } })
     expect(createSession.mock.calls[0]?.[0].cwd).toBe('/workspace')
+    await ctx.fiber.dispose()
+  })
+
+  /** Publish each created child as a registered idle Agent whose disposal is observed. */
+  function publishChildren(ctx: Context) {
+    const dispose = vi.fn(() => Promise.resolve())
+    vi.spyOn(ctx.agents, 'createFromData').mockImplementation(async (data: SessionData) => {
+      const events = data.snapshotEvents()
+      await data.close()
+      const session = await createLiveSession(ctx, {
+        id: data.header.id, seed: events, meta: { cwd: '/workspace', isSeeded: true }, inheritedEventCount: data.inheritedEventCount,
+      })
+      const agent = { id: session.id, session, status: 'idle', inbox: { nextTurn: [], nextStep: [] }, ctx } as unknown as Agent
+      await registerTestAgent(ctx, agent)
+      return { agent, dispose }
+    })
+    return dispose
+  }
+
+  it.each(['branch', 'undo'] as const)('lets the Session made by a %s be released when idle and deleted', async (kind) => {
+    const ctx = await baseContext()
+    ctx.provide('workspaceRegistry', { list: () => [] } as never)
+    const source = await twoTurnSession(ctx, `owned-${kind}`)
+    const dispose = publishChildren(ctx)
+    const agents = controllerAgents(ctx)
+    const controller = new SessionCommandController(ctx, agents, '/default')
+    const turnOneEnd = source.snapshotEvents().find(event => event.type === 'turn/end')!
+    const fork = () => controller.fork({
+      sessionId: source.id, ...kind === 'undo' ? { undoLastPrompt: true } : { atSeq: turnOneEnd.seq },
+    })
+
+    const idle = await fork()
+    expect(await agents.releaseIdle(30 * 60_000, Date.now() + 31 * 60_000)).toEqual([idle.sessionId])
+    expect(dispose).toHaveBeenCalledOnce()
+
+    const child = await fork()
+    const remove = vi.fn(() => Promise.resolve())
+    ctx.provide('sessionPersistence', {
+      list: () => Promise.resolve([{ header: ctx.sessions.get(child.sessionId)?.header }]), delete: remove,
+    } as never)
+    expect(await controller.delete({ sessionId: child.sessionId })).toEqual({ deleted: [child.sessionId] })
+    expect(dispose).toHaveBeenCalledTimes(2)
+    expect(remove).toHaveBeenCalledExactlyOnceWith(child.sessionId)
+    await ctx.fiber.dispose()
+  })
+
+  it('moves the reminders to the new Session, naming when the undone turn ran', async () => {
+    const ctx = await baseContext()
+    ctx.provide('workspaceRegistry', { list: () => [] } as never)
+    const retargetSession = vi.fn(() => Promise.resolve(1))
+    ctx.provide('schedule' as never, { retargetSession } as never)
+    publishChildren(ctx)
+    const createSession = vi.fn(publishedSession(ctx, SessionId('undo-reminder-blank')))
+    const controller = new SessionCommandController(ctx, controllerAgents(ctx, { createSession }), '/default')
+    const undoneTurn = (session: Session) => [{
+      startedAt: session.snapshotEvents().findLast(event => event.type === 'turn/start')!.time,
+      endedAt: session.snapshotEvents().findLast(event => event.type === 'turn/end')!.time,
+    }]
+
+    const second = await twoTurnSession(ctx, 'undo-reminder')
+    const forked = await controller.fork({ sessionId: second.id, undoLastPrompt: true })
+    expect(retargetSession).toHaveBeenLastCalledWith(second.id, forked.sessionId, undoneTurn(second))
+
+    const only = await completedSession(ctx, 'undo-reminder-only', '/workspace')
+    await controller.fork({ sessionId: only.id, undoLastPrompt: true })
+    expect(retargetSession).toHaveBeenLastCalledWith(only.id, 'undo-reminder-blank', undoneTurn(only))
+
+    // A branch leaves the source in use, so its reminders stay there.
+    await controller.fork({ sessionId: second.id })
+    expect(retargetSession).toHaveBeenCalledTimes(2)
+    await ctx.fiber.dispose()
+  })
+
+  it('names each undone turn on its own, and ends an open one at its last event unless the source still works', async () => {
+    const ctx = await baseContext()
+    ctx.provide('workspaceRegistry', { list: () => [] } as never)
+    const retargetSession = vi.fn(() => Promise.resolve(0))
+    ctx.provide('schedule' as never, { retargetSession } as never)
+    publishChildren(ctx)
+    const controller = new SessionCommandController(ctx, controllerAgents(ctx), '/default')
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(1_000)
+      const source = await twoTurnSession(ctx, 'undo-periods')
+      // A reminder delivered later opened a turn of its own, and the next one never ended.
+      vi.setSystemTime(5_000)
+      source.append('turn/start', { turn: 3 })
+      vi.setSystemTime(6_000)
+      source.append('turn/end', { turn: 3, reason: { kind: 'completed' } })
+      vi.setSystemTime(8_000)
+      source.append('turn/start', { turn: 4 })
+      vi.setSystemTime(9_000)
+
+      const ended = [{ startedAt: 1_000, endedAt: 1_000 }, { startedAt: 5_000, endedAt: 6_000 }]
+      await controller.fork({ sessionId: source.id, undoLastPrompt: true })
+      expect(retargetSession).toHaveBeenLastCalledWith(source.id, expect.any(String), [...ended, { startedAt: 8_000, endedAt: 8_000 }])
+
+      const get = ctx.agents.get.bind(ctx.agents)
+      vi.spyOn(ctx.agents, 'get').mockImplementation(id => id === source.id ? { status: 'running' } as Agent : get(id))
+      await controller.fork({ sessionId: source.id, undoLastPrompt: true })
+      expect(retargetSession).toHaveBeenLastCalledWith(source.id, expect.any(String), [...ended, { startedAt: 8_000 }])
+    } finally {
+      vi.useRealTimers()
+    }
+    await ctx.fiber.dispose()
+  })
+
+  it('fails the undo when a reminder cannot be moved, so the source is not archived with it', async () => {
+    const ctx = await baseContext()
+    ctx.provide('workspaceRegistry', { list: () => [] } as never)
+    ctx.provide('schedule' as never, { retargetSession: () => Promise.reject(new Error('disk full')) } as never)
+    publishChildren(ctx)
+    const source = await twoTurnSession(ctx, 'undo-reminder-failed')
+    const controller = new SessionCommandController(ctx, controllerAgents(ctx), '/default')
+    await expect(controller.fork({ sessionId: source.id, undoLastPrompt: true })).rejects.toMatchObject({
+      code: 'session/undo-failed', message: expect.stringContaining('disk full') as string,
+    })
     await ctx.fiber.dispose()
   })
 

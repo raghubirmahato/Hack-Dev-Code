@@ -524,6 +524,50 @@ it('stops the Host tasks of an archived Session and tells the other live involve
   expect(notices(archived)).toEqual([expect.stringContaining('change: created')])
 })
 
+it('moves the tasks of an undone Session to its successor, except those created while an undone turn ran', async () => {
+  const test = await setup()
+  const from = brandString<SessionId>('undone')
+  const to = brandString<SessionId>('successor')
+  const create = (title: string, sessionId = from) => test.service.create({
+    title, prompt: 'Prompt', timing: { kind: 'rrule', rrule: daily }, target: { kind: 'session', sessionId },
+  }, from)
+  const before = await create('Before')
+  const paused = await create('Paused')
+  await test.service.edit({ id: paused.id, action: 'update', patch: { active: false } })
+  const other = await create('Other', brandString<SessionId>('elsewhere'))
+  vi.setSystemTime('2026-09-16T00:10:00Z')
+  const startedAt = Date.now()
+  const during = await create('During')
+  vi.setSystemTime('2026-09-16T00:20:00Z')
+  const endedAt = Date.now()
+  vi.setSystemTime('2026-09-16T00:30:00Z')
+  const after = await create('After')
+  // A reminder delivered later opened another undone turn; the task added before it is not part of the undo.
+  const laterTurn = { startedAt: Date.parse('2026-09-16T00:40:00Z'), endedAt: Date.parse('2026-09-16T00:50:00Z') }
+
+  expect(await test.service.retargetSession(from, to, [{ startedAt, endedAt }, laterTurn])).toBe(3)
+  await test.ctx.parallel('workspace/session-stop', { sessionId: from })
+
+  expect(await test.service.view({ id: during.id })).toMatchObject({ code: 'schedule_not_found' })
+  expect(await test.service.view({ id: before.id })).toEqual({
+    ...before, target: { kind: 'session', sessionId: to }, involvedSessionIds: [from, to], updatedAt: '2026-09-16T00:30:00.000Z',
+  })
+  expect(await test.service.view({ id: paused.id })).toMatchObject({ status: 'paused', target: { sessionId: to } })
+  expect(await test.service.view({ id: after.id })).toMatchObject({ status: 'active', target: { sessionId: to } })
+  expect(await test.service.view({ id: other.id })).toEqual(other)
+})
+
+it('keeps every task created since the undone turn started on its Session while that turn is open', async () => {
+  const test = await setup()
+  const from = brandString<SessionId>('undone-open')
+  const startedAt = Date.now()
+  const task = await test.service.create({
+    title: 'During', prompt: 'Prompt', timing: { kind: 'rrule', rrule: daily }, target: { kind: 'session', sessionId: from },
+  }, from)
+  expect(await test.service.retargetSession(from, brandString<SessionId>('successor-open'), [{ startedAt }])).toBe(0)
+  expect(await test.service.view({ id: task.id })).toEqual(task)
+})
+
 it('commits runtime delivery through the service and exposes its receipt', async () => {
   const test = await setup()
   const target = await agentFor(test.ctx, 'delivery-target')

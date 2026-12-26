@@ -691,6 +691,44 @@ export class ScheduleService extends TypertRemoteService {
   }
 
   /**
+   * Move the tasks that deliver to one Session to the Session an undo continues in, so archiving the first does not
+   * delete them. Active and paused tasks move with their timing, failure, and delivery history; tasks created while an
+   * undone turn ran stay. Each task is its own write: a rejection can leave earlier ones moved and the rest in place.
+   * Involved Sessions receive no notice.
+   * @param from - Session being replaced.
+   * @param to - existing Session that continues it.
+   * @param undone - When each undone turn ran, in epoch milliseconds; a turn that still runs has no end.
+   * @returns the number of moved tasks.
+   */
+  async retargetSession(
+    from: SessionId, to: SessionId, undone: readonly { readonly startedAt: number; readonly endedAt?: number }[],
+  ): Promise<number> {
+    return this.serialize(async () => {
+      const tasks = (await this.getDomain()).table('tasks')
+      const target: ScheduleTarget = { kind: 'session', sessionId: to }
+      let moved = 0
+      try {
+        for (const [id, task] of tasks.entries()) {
+          if (task.status === 'ended' || task.target.kind === 'new' || task.target.sessionId !== from) continue
+          const createdAt = task.createdAt === undefined ? Number.NEGATIVE_INFINITY : Date.parse(task.createdAt)
+          if (undone.some(turn => createdAt >= turn.startedAt && createdAt <= (turn.endedAt ?? Number.POSITIVE_INFINITY))) continue
+          await tasks.put(id, {
+            ...task, target,
+            involvedSessionIds: involved(undefined, target, task.involvedSessionIds), updatedAt: revisedAt(task, Date.now()),
+          })
+          moved += 1
+        }
+      } finally {
+        if (moved > 0) {
+          this.emitChanged()
+          this.runtime?.requestDrive()
+        }
+      }
+      return moved
+    })
+  }
+
+  /**
    * Dispatch one post-commit `schedule/changed` notification, containing
    * synchronous listener failures: every call site emits only after its durable
    * task write landed, so a throwing listener must not reject the caller or

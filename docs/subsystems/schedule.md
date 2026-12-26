@@ -288,6 +288,18 @@ async history(request: ScheduleDeliveryHistoryRequest): Promise<ScheduleDelivery
  * @returns The updated task, the deletion outcome, or a non-mutating miss or conflict.
  */
 async edit( request: ScheduleEditRequest, actorSessionId?: SessionId, signal?: AbortSignal, ): Promise<ScheduleEditResult>
+
+/**
+ * Move the tasks that deliver to one Session to the Session an undo continues in, so archiving the first does not
+ * delete them. Active and paused tasks move with their timing, failure, and delivery history; tasks created while an
+ * undone turn ran stay. Each task is its own write: a rejection can leave earlier ones moved and the rest in place.
+ * Involved Sessions receive no notice.
+ * @param from - Session being replaced.
+ * @param to - existing Session that continues it.
+ * @param undone - When each undone turn ran, in epoch milliseconds; a turn that still runs has no end.
+ * @returns the number of moved tasks.
+ */
+async retargetSession( from: SessionId, to: SessionId, undone: readonly { readonly startedAt: number; readonly endedAt?: number }[], ): Promise<number>
 ```
 
 Types: [SessionId](core.md)

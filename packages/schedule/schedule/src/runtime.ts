@@ -343,16 +343,43 @@ export class ScheduleRuntime {
       for (const id of await this.deliverDue(group, session !== undefined)) failed.add(id)
     }
     if (this.stopping) return
-    // A failed task waits for its retry time; without one (retries off or spent) it waits for the next drive request.
-    const next = this.tasks().filter(task => task.status === 'active'
-      && (!failed.has(task.record.id) || task.lastFailure?.retryAt !== undefined)
-      && !this.executing.has(task.record.id))
+    const now = Date.now()
+    const next = this.tasks().filter(task => task.status === 'active' && !this.executing.has(task.record.id))
       .reduce<number | undefined>((at, task) => {
-        const retryAt = task.lastFailure?.retryAt === undefined ? Number.NEGATIVE_INFINITY : Date.parse(task.lastFailure.retryAt)
-        const target = Math.max(Date.parse(task.record.scheduledAt), this.nextAdmissionAt(task), retryAt)
+        const target = this.nextAttemptAt(task, failed.has(task.record.id), now)
+        // A due task over the run cap is woken when a run finishes; a timer in the past would only repeat this scan.
+        if (target === undefined || target <= now && this.atRunCap(task)) return at
         return at === undefined ? target : Math.min(at, target)
       }, undefined)
     this.time.arm(next)
+  }
+
+  /**
+   * When the timer must try a task next. A failed task waits for its retry time; without one (retries off or spent) a
+   * dead-lettered recurring task waits for its next occurrence and any other task for the next drive request.
+   */
+  private nextAttemptAt(task: ScheduleTask, failed: boolean, now: number): number | undefined {
+    const { record, lastFailure } = task
+    const target = Math.max(Date.parse(record.scheduledAt), this.nextAdmissionAt(task))
+    if (lastFailure?.retryAt !== undefined) {
+      const retryAt = Date.parse(lastFailure.retryAt)
+      // A failure that was not recorded leaves the earlier retry time, now past; trying again at once would only spin.
+      return Math.max(target, failed && retryAt <= now ? now + MIN_DELIVERY_INTERVAL_MS : retryAt)
+    }
+    if (!failed) return target
+    const following = lastFailure?.deadLetter === true ? this.occurrenceOf(task, now)?.nextScheduledAt : undefined
+    return following === undefined ? undefined : Math.max(target, Date.parse(following))
+  }
+
+  /** The occurrence a due recurring task is at; undefined for another task or a rule that fails, which must not stop the scan. */
+  private occurrenceOf({ record }: ScheduleTask, now: number): RecurringOccurrence | undefined {
+    if (!isRecurringScheduleRecord(record)) return undefined
+    try {
+      return resolveRecurringOccurrence(record, now)
+    } catch (error: unknown) {
+      this.ctx.logger.warn(`schedule: could not resolve the next occurrence of task "${record.id}": ${String(error)}`)
+      return undefined
+    }
   }
 
   /**
@@ -434,9 +461,15 @@ export class ScheduleRuntime {
       const retry = this.limits.retry
       if (retry !== undefined && retry.attempts > 0 && await this.sessionController() !== undefined) {
         for (const member of failed) {
+          // An occurrence that came due after the last one was dead-lettered gets its own retries.
+          const spent = member.lastFailure?.deadLetter === true ? member.lastFailure : undefined
+          const occurrence = spent === undefined ? undefined : this.occurrenceOf(member, failedAt)
+          const fresh = spent !== undefined && occurrence !== undefined
+            && Date.parse(occurrence.occurrenceAt) > Date.parse(spent.failedAt)
+          const previous = fresh ? undefined : member.lastFailure
           // The failure is shown with the task; a write that fails too leaves only the log line above.
           try {
-            await this.commit({ ...member, lastFailure: nextFailure(member.lastFailure, reason, failedAt, retry) })
+            await this.commit({ ...member, lastFailure: nextFailure(previous, reason, failedAt, retry) })
           } catch (commitError: unknown) {
             this.ctx.logger.warn(`schedule: could not record the failure of task "${member.record.id}": ${String(commitError)}`)
           }

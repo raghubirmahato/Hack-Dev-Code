@@ -288,8 +288,8 @@ export interface Config {
   /** Positive integral milliseconds of list work before yielding between complete rows. */
   readonly listWorkSliceMs?: number
   /**
-   * Minutes a Session may sit idle, with no turn, goal or live subagent, before its Agent is released from memory;
-   * it resumes on its next use. `0` keeps every opened Session loaded. Defaults to `30`.
+   * Minutes a Session may sit idle, with no turn, queued message, background job, goal or live subagent, before its
+   * Agent is released from memory; it resumes on its next use. `0` keeps every opened Session loaded. Defaults to `30`.
    */
   readonly releaseIdleSessionsAfterMinutes?: number
 }
@@ -4046,7 +4046,7 @@ export interface McpOAuthConfig {
 ## `@hackdevcode/dsh-mcp-directory`
 
 - `inject`: `tools`
-- `refs`: `OAuthClientProvider` (`@modelcontextprotocol/client`) · `Volatile` (`@hackdevcode/cosmokit`)
+- `refs`: `FetchLike` (`@modelcontextprotocol/client`) · `OAuthClientProvider` (`@modelcontextprotocol/client`) · `Volatile` (`@hackdevcode/cosmokit`)
 - `source`: [`packages/mcp/mcp-directory/src/index.ts`](../packages/mcp/mcp-directory/src/index.ts)
 
 ```ts config-catalog
@@ -4254,6 +4254,12 @@ export interface AuthStep {
   serverUrl: string
   /** The code the browser returned; absent when the flow is only starting. */
   authorizationCode?: string
+  /** Where the refused request said the server describes its authorization. */
+  resourceMetadataUrl?: URL
+  /** The scope the refused request asked for. */
+  scope?: string
+  /** Sends the flow's requests; the global `fetch` when unset. */
+  fetchFn?: FetchLike
 }
 
 /** What a launched browser reports back: settles when the process ends. */
