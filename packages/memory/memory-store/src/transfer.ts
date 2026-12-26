@@ -145,17 +145,27 @@ export function mergeLearned(
   db: DatabaseSync, learned: LearnedMemory,
   nameFor: (db: DatabaseSync, wanted: string, domain: string) => { name: string; before?: ProceduralPlaybook },
 ): BroughtIn {
-  const known = new Set(db.prepare('SELECT content, scope FROM episodic_memories').all()
-    .map(row => keyOf(String(row['content']), String(row['scope']))))
+  const known = new Map(db.prepare('SELECT id, content, scope, tags_json, importance, updated_at, archived_at FROM episodic_memories').all()
+    .map(row => [keyOf(String(row['content']), String(row['scope'])), row]))
+  const change = db.prepare('UPDATE episodic_memories SET tags = ?, tags_json = ?, importance = ?, updated_at = ?, archived_at = ? WHERE id = ?')
   const addFact = db.prepare(`INSERT INTO episodic_memories (
     id, content, tags, tags_json, scope, importance, created_at, updated_at, accessed_at, access_count, archived_at
   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`)
   let facts = 0, lessons = 0
   for (const fact of learned.facts) {
     const key = keyOf(fact.content, fact.scope)
-    if (known.has(key)) continue
-    known.add(key)
+    const here = known.get(key)
     const tags = normalizeTags(fact.tags)
+    if (here !== undefined) {
+      // Whichever memory heard of it last knows whether it still holds, and what else is known about it.
+      const last = Math.max(fact.updatedAt, fact.archivedAt ?? 0)
+      const lastHere = Math.max(Number(here['updated_at']), Number(here['archived_at'] ?? 0))
+      if (last <= lastHere || here['id'] === undefined) continue
+      change.run(tags.join(' '), JSON.stringify(tags), Math.max(fact.importance, Number(here['importance'])), fact.updatedAt, fact.archivedAt ?? null, String(here['id']))
+      facts++
+      continue
+    }
+    known.set(key, {})
     addFact.run(randomUUID(), fact.content.normalize('NFC'), tags.join(' '), JSON.stringify(tags), fact.scope, fact.importance,
       fact.createdAt, fact.updatedAt, fact.updatedAt, fact.archivedAt ?? null)
     facts++

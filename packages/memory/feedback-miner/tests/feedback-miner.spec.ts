@@ -1,4 +1,6 @@
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -15,6 +17,7 @@ import ToolRuntime, { defineTool } from '@hackdevcode/dsh-tools'
 import * as NativeToolRegistryPlugin from '@hackdevcode/dsh-tool-registry-native'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import FeedbackMinerService, { describeFix, FeedbackMinerError, liveTalkFailureSignal, normalizeErrorSignature, PITFALLS_SECTION } from '../src/index.ts'
+import { copyDaily } from '../src/safekeeping.ts'
 import type { Config } from '../src/index.ts'
 
 const tempDirs: string[] = []
@@ -56,6 +59,27 @@ afterEach(async () => {
 })
 
 describe('FeedbackMinerService', () => {
+  it('goes on with its last copy, or a new file, when its database is damaged', async () => {
+    const dbPath = await makeTempDbPath()
+    const db = new DatabaseSync(dbPath)
+    db.exec('CREATE TABLE kept (word TEXT); INSERT INTO kept VALUES (1)')
+    await copyDaily(db, dbPath)
+    db.close()
+    await writeFile(dbPath, 'no database at all '.repeat(300))
+    const ctx = await createMinerHost(dbPath)
+    expect(await ctx.feedbackMiner.listProposals()).toEqual([])
+    const again = new DatabaseSync(dbPath, { readOnly: true })
+    expect(again.prepare('SELECT COUNT(*) AS n FROM kept').get()).toEqual({ n: 1 })
+    again.close()
+    expect(existsSync(`${dbPath}.damaged`)).toBe(true)
+    await ctx.fiber.dispose()
+    const other = await makeTempDbPath()
+    await writeFile(other, 'no database at all '.repeat(300))
+    const fresh = await createMinerHost(other)
+    expect(await fresh.feedbackMiner.listProposals()).toEqual([])
+    await fresh.fiber.dispose()
+  })
+
   it('turns seeded thumbs-down feedback into a persisted proposal card that can be approved or rejected across reopen', async () => {
     const dbPath = await makeTempDbPath()
 

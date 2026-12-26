@@ -1263,7 +1263,8 @@ export class MemoryStoreService extends Service {
       const now = Date.now()
       const id = randomUUID()
       const { name, before } = nameFor(db, wanted, domain)
-      const corrected = input.keepFailures !== true && before !== undefined && before.steps.join('\n') !== steps.join('\n') && !sameJob(before.steps, steps)
+      const changed = input.keepFailures !== true && before !== undefined && before.steps.join('\n') !== steps.join('\n')
+      const corrected = changed && (input.corrects === true || !sameJob(before.steps, steps))
       db.prepare(
         `INSERT INTO procedural_playbooks (
            id, name, domain, trigger, steps_json, success_count, failure_count, last_used_at, created_at, updated_at

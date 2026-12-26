@@ -187,6 +187,14 @@ describe('knowledge', () => {
     expect(await store.sleep()).toBe(0)
   })
 
+  it('keeps what use taught about a passage when its source is studied again', async () => {
+    const store = await studied()
+    const [hit] = await store.recall('furrow lift', 1)
+    await store.learnCue([hit?.passageId ?? 0], 'how do I escape from the pump merry-go-round')
+    await store.add({ id: 'hand', kind: 'text', title: 'Handbook', location: '/h.md' }, passagesOf(textSections(HANDBOOK)))
+    expect((await store.recall('escape the merry thing', 1))[0]?.text).toBe(hit?.text)
+  })
+
   it('replaces a source studied again and forgets one completely', async () => {
     const store = await studied()
     await store.add({ id: 'hand', kind: 'text', title: 'Handbook 2', location: '/h.md' }, passagesOf(textSections('# Only\nThe quell valve opens at dawn.')))

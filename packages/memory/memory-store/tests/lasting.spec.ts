@@ -216,6 +216,25 @@ describe('facts that are set aside', () => {
 })
 
 describe('what another computer learned', () => {
+  it('tells which facts no longer hold, and which hold again', async () => {
+    const { memory } = await store(':memory:')
+    await memory.storeEpisode({ content: 'The person lives in Kathmandu.', importance: 0.9 })
+    const old = await memory.storeEpisode({ content: 'The person drinks tea.', importance: 0.5 })
+    await memory.archiveEpisodes([old.id])
+    const later = Date.now() + 60_000
+    const fact = { tags: ['home'], scope: 'global', importance: 0.7, createdAt: 1 }
+    const from = { lessons: [], facts: [
+      { ...fact, content: 'The person lives in Kathmandu.', updatedAt: 2, archivedAt: later },
+      { ...fact, content: 'The person lives in Pokhara.', updatedAt: later },
+      { ...fact, content: 'The person drinks tea.', updatedAt: later },
+    ] }
+    expect(await memory.importLearned(from)).toMatchObject({ facts: 3 })
+    const holding = contents(await memory.aboutPerson(10, new Set()))
+    expect(holding.toSorted()).toEqual(['The person drinks tea.', 'The person lives in Pokhara.'])
+    // The same file once more changes nothing.
+    expect(await memory.importLearned(from)).toMatchObject({ facts: 0 })
+  })
+
   it('never takes the place of the lesson of another folder, and keeps the better record', async () => {
     const { memory } = await store(':memory:')
     await memory.upsertPlaybook({ name: 'run-tests', trigger: 'tests', domain: 'folder:D:\\shop', steps: ['pnpm test'] })

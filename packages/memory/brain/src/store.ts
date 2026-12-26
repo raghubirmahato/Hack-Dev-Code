@@ -91,6 +91,11 @@ CREATE TABLE IF NOT EXISTS links (
 CREATE INDEX IF NOT EXISTS idx_links_b ON links (b, a, weight);
 `
 
+/** A passage without what differs from one reading of a file to the next. */
+function sameText(words: string): string {
+  return words.normalize('NFC').replace(/\s+/gu, ' ').trim()
+}
+
 /** One studied source with everything that was read in it. */
 export interface StudiedText {
   readonly id: string
@@ -280,15 +285,22 @@ export class KnowledgeStore {
     const characters = passages.reduce((sum, passage) => sum + passage.text.length, 0)
     const studiedAt = Date.now()
     this.write(db, () => {
+      // What use and notes taught about a passage stays with it when the source is studied again.
+      const learned = new Map(db.prepare("SELECT text, hints, uses, used_at FROM passages WHERE source_id = ? AND (hints <> '' OR uses > 0)").all(source.id)
+        .map(row => [sameText(text(row, 'text')), row]))
       db.prepare('DELETE FROM sources WHERE id = ?').run(source.id)
       db.prepare('INSERT INTO sources (id, kind, title, location, passages, characters, studied_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
         .run(source.id, source.kind, source.title, source.location, passages.length, characters, studiedAt)
-      const addPassage = db.prepare('INSERT INTO passages (source_id, seq, heading, locator, text) VALUES (?, ?, ?, ?, ?)')
+      const addPassage = db.prepare('INSERT INTO passages (source_id, seq, heading, locator, text, hints, uses, used_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
       const addConcept = db.prepare('INSERT INTO concepts (key, label) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET key = key RETURNING id')
       const addMention = db.prepare('INSERT OR REPLACE INTO mentions VALUES (?, ?, ?)')
       const ids = new Map<string, number>()
       for (const passage of passages) {
-        const passageId = addPassage.run(source.id, passage.seq, passage.heading, passage.locator, passage.text).lastInsertRowid
+        const kept = learned.get(sameText(passage.text))
+        const passageId = addPassage.run(
+          source.id, passage.seq, passage.heading, passage.locator, passage.text,
+          kept === undefined ? '' : text(kept, 'hints'), kept === undefined ? 0 : int(kept, 'uses'), kept?.['used_at'] ?? null,
+        ).lastInsertRowid
         for (const mention of mentionsOf(passage, rarity)) {
           let id = ids.get(mention.key)
           if (id === undefined) {

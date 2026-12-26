@@ -75,7 +75,7 @@ export interface StudyResult extends StudiedSource {
 const EVERYDAY = new Set(['package.json', 'readme.md', 'index.js', 'index.ts', 'index.html', 'main.py', 'main.js', 'main.ts', 'app.py', 'app.js', 'app.ts', 'tsconfig.json', 'test.js', 'test.py', 'config.json', 'style.css', '.env'])
 /** A name that many lessons share tells none of them apart. */
 const MAX_NAMED_LESSONS = 6
-const MAX_NAMED_SEARCH = 400
+const MAX_NAMED_SEARCH = 1_000_000
 
 /** Programs and files a text names, such as `courier.js`; the last part of a path counts. */
 function namedThings(text: string): Set<string> {
@@ -83,6 +83,9 @@ function namedThings(text: string): Set<string> {
   return new Set(names.filter(name => !EVERYDAY.has(name)))
 }
 
+/** A text this much shorter than the one studied before, of at least so many characters, is taken for an error page. */
+const FAR_SHORTER = 0.1
+const MUCH_TEXT = 5_000
 /** Words a remembered fact or playbook must share with the request. */
 const MIN_WORDS = 2
 /** Words a playbook must share when one of them is telling, and most playbooks brought to mind by words. */
@@ -503,6 +506,15 @@ export class BrainService extends Service {
     // A model often passes the file name along, which says less than the title inside.
     const chosen = options.title?.trim() ?? ''
     const title = chosen === '' || location.replaceAll('\\', '/').endsWith(`/${chosen}`) ? read.title : chosen
+    const before = (await this.store.sources()).find(one => one.id === id)
+    const characters = passages.reduce((sum, passage) => sum + passage.text.length, 0)
+    if (before !== undefined && before.characters >= MUCH_TEXT && characters < before.characters * FAR_SHORTER) {
+      throw new BrainError(
+        `"${address}" now holds only ${String(characters)} characters, while ${String(before.characters)} were studied before, so what is known of it was kept. `
+        + 'It may be a sign-in or error page. If the short text is meant, forget the source first and study it again.',
+        'BRAIN_NO_TEXT',
+      )
+    }
     const learned = await this.store.add({ id, kind: read.kind, title, location }, passages)
     this.offerLookup?.()
     const session = exec.agent?.session

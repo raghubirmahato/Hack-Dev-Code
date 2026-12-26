@@ -426,12 +426,13 @@ describe('lessons from finished tasks', () => {
   it('replaces what it noted on the way by what it knows at the end, but keeps what it knew before', async () => {
     const { ctx, adapter } = await host()
     await ctx.memoryStore.upsertPlaybook({ name: 'known-before', trigger: 'always', steps: ['old way'] })
+    let wrong = ['a-guess', 'known-before']
     const guesses = [
       { ...LESSON, name: 'a-guess', steps: ['./try.sh --fast'] }, { ...LESSON, name: 'known-before', steps: ['./other.sh --level 3'] },
     ]
     const scripted = adapter.stream.bind(adapter)
     adapter.stream = (options) => {
-      adapter.reply = JSON.stringify({ lessons: JSON.stringify(options.messages).includes('unfinished') ? guesses : [LESSON] })
+      adapter.reply = JSON.stringify(JSON.stringify(options.messages).includes('unfinished') ? { lessons: guesses } : { lessons: [LESSON], wrong })
       return scripted(options)
     }
     // A fact that the agent stored on the way changes nothing about that.
@@ -439,6 +440,35 @@ describe('lessons from finished tasks', () => {
     await ctx.memoryStore.finishLessons()
     expect(adapter.requests).toHaveLength(2)
     expect((await ctx.memoryStore.listPlaybooks()).map(({ name }) => name).toSorted()).toEqual(['deploy-script-needs-region', 'known-before'])
+    // What the end of a task says nothing about stays, and so does all that a broken-off task taught.
+    wrong = []
+    await play(ctx, [...WORK, ...WORK], { kind: 'completed' }, 50)
+    await ctx.memoryStore.finishLessons()
+    expect((await ctx.memoryStore.listPlaybooks()).map(({ name }) => name)).toContain('a-guess')
+    wrong = ['a-guess']
+    await play(ctx, WORK)
+    await ctx.memoryStore.finishLessons()
+    expect((await ctx.memoryStore.listPlaybooks()).map(({ name }) => name)).toContain('a-guess')
+  })
+
+  it('counts no run that ended with a failure', async () => {
+    const { ctx } = await host()
+    await play(ctx, WORK)
+    await ctx.memoryStore.finishLessons()
+    await play(ctx, [['bash', { command: 'REGION=kx7 ./deploy.sh --two-phase' }], ['bash', { command: './check.sh' }, 'error: not reachable']])
+    await ctx.memoryStore.finishLessons()
+    const [lesson] = await ctx.memoryStore.listPlaybooks()
+    expect(lesson).toMatchObject({ successCount: 0 })
+    expect(lesson?.bestCalls).toBeUndefined()
+  })
+
+  it('shows a lesson again once what was wrong in it is corrected, however small the change', async () => {
+    const { ctx } = await host()
+    const steps = (level: number): string[] => [`./export.sh --in a.csv --out b.csv --lang ne_NP --level ${String(level)}00 --mode x-1 --retry-2`]
+    await ctx.memoryStore.upsertPlaybook({ name: 'export', trigger: 'export', steps: steps(3) })
+    for (const _ of [1, 2]) await ctx.memoryStore.recordPlaybookOutcome('export', false)
+    expect((await ctx.memoryStore.upsertPlaybook({ name: 'export', trigger: 'export', steps: steps(4) })).failureCount).toBe(2)
+    expect((await ctx.memoryStore.upsertPlaybook({ name: 'export', trigger: 'export', steps: steps(5), corrects: true })).failureCount).toBe(0)
   })
 
   it('counts what a lesson brought by itself, and keeps the version of its best run', async () => {

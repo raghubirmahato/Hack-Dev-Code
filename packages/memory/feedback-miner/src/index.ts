@@ -15,6 +15,7 @@ import type {} from '@hackdevcode/dsh-system-prompt'
 import type {} from '@hackdevcode/dsh-tools'
 import { FeedbackMinerError } from './errors.ts'
 import { describeFix, LEARNED_FIXES_SCHEMA_SQL } from './fixes.ts'
+import { copyDaily, isDamaged, replaceDamaged } from './safekeeping.ts'
 import { registerProposalTools } from './tools.ts'
 import type { FeedbackMinerErrorCode } from './errors.ts'
 import {
@@ -341,6 +342,8 @@ export class FeedbackMinerService extends Service {
   private db: DatabaseSync | undefined
   private opening: Promise<DatabaseSync> | undefined
   private openEpoch = 0
+  /** Set once a damaged file was replaced; a second time in one process says that the disk is at fault. */
+  private replaced = false
   private lastTimestamp = 0
   private queue: Promise<void> = Promise.resolve()
   private readonly recentFeedbackEvents = new Set<string>()
@@ -561,8 +564,34 @@ export class FeedbackMinerService extends Service {
   private async open(): Promise<DatabaseSync> {
     if (this.db !== undefined) return this.db
     if (this.opening !== undefined) return this.opening
+    this.opening = this.openFile().catch(async (error: unknown) => {
+      if (!await this.replace(error)) throw error
+      return this.openFile()
+    }).finally(() => { this.opening = undefined })
+    return this.opening
+  }
+
+  /** Exchange a damaged file, once in this process. */
+  private async replace(error: unknown): Promise<boolean> {
+    if (this.replaced || this.dbPath === ':memory:' || !isDamaged(error)) return false
+    this.replaced = true
+    this.db?.close()
+    this.db = undefined
+    try {
+      const restored = await replaceDamaged(this.dbPath)
+      this.ctx.logger.warn(
+        'feedback-miner: the database "%s" was damaged and set aside; %s', this.dbPath, restored ? 'its last daily copy is used' : 'a new one was started',
+      )
+      return true
+    } catch (failed) {
+      this.ctx.logger.warn('feedback-miner: the damaged database could not be replaced: %s', failed instanceof Error ? failed.message : String(failed))
+      return false
+    }
+  }
+
+  private async openFile(): Promise<DatabaseSync> {
     const epoch = this.openEpoch
-    this.opening = (async () => {
+    return (async () => {
       let db: DatabaseSync | undefined
       try {
         if (this.dbPath !== ':memory:') {
@@ -591,6 +620,12 @@ export class FeedbackMinerService extends Service {
         if (persistedMaxTs > this.lastTimestamp) {
           this.lastTimestamp = persistedMaxTs
         }
+        if (this.dbPath !== ':memory:') {
+          await copyDaily(db, this.dbPath).catch((error: unknown) => {
+            if (isDamaged(error)) throw error
+            this.ctx.logger.warn('feedback-miner: no daily copy was made: %s', error instanceof Error ? error.message : String(error))
+          })
+        }
         if (epoch !== this.openEpoch) {
           db.close()
           throw new FeedbackMinerError('Feedback miner was closed while initializing SQLite database', 'FEEDBACK_DB_ERROR')
@@ -612,10 +647,7 @@ export class FeedbackMinerService extends Service {
           { cause: error },
         )
       }
-    })().finally(() => {
-      this.opening = undefined
-    })
-    return this.opening
+    })()
   }
 
   private async runDb<T>(operation: string, fn: (db: DatabaseSync) => T): Promise<T> {
@@ -624,6 +656,7 @@ export class FeedbackMinerService extends Service {
       return fn(db)
     } catch (error) {
       if (error instanceof FeedbackMinerError) throw error
+      if (await this.replace(error)) return this.runDb(operation, fn)
       throw new FeedbackMinerError(
         `Feedback miner SQLite failure during ${operation}: ${error instanceof Error ? error.message : String(error)}`,
         'FEEDBACK_DB_ERROR',

@@ -198,6 +198,8 @@ export interface UpsertPlaybookInput {
   readonly steps: readonly string[]
   /** Keep the failures of the steps before, for a caller that measures its versions itself. */
   readonly keepFailures?: boolean
+  /** Set when these steps correct what was found wrong in the old ones, so that their failures no longer hide it. */
+  readonly corrects?: boolean
 }
 
 /** Filter accepted by `listPlaybooks`. */

@@ -48,6 +48,20 @@ async function host(config: Config = {}): Promise<{ ctx: Context; adapter: Scrip
 }
 
 describe('preferences from what a person says', () => {
+  it('looks back on a wish in a quick chat before newer messages push it out', async () => {
+    const { ctx, adapter } = await host({ reflectAfterSeconds: 600 })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('quick') })
+    session.append('request/header', { reason: 'initial', header: { config: { provider: 'fixture', model: 'small' } } })
+    const texts = ['I am allergic to peanuts, always remember that', ...Array.from({ length: 9 }, (_, index) => `what is ${String(index)} plus 3`)]
+    for (const [index, text] of texts.entries()) {
+      session.append('turn/start', { turn: index + 1 })
+      session.append('user/message', createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }), { surfaceOp: 'append' })
+      session.append('turn/end', { turn: index + 1, reason: { kind: 'completed' } })
+    }
+    await vi.waitFor(() => { expect(adapter.requests).toHaveLength(1) })
+    expect(JSON.stringify(adapter.requests[0]?.messages)).toContain('allergic to peanuts')
+  })
+
   it('remembers one, then replaces it when the person changes their mind', async () => {
     const { ctx, adapter, say } = await host()
     adapter.reply = '{"remember": [{"fact": "The person prefers Firefox for browsing.", "topic": "Browser"}], "outdated": []}'
