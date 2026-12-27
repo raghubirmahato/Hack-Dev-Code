@@ -228,6 +228,38 @@ describe('listening like Live talk', () => {
     expect(feed(segmenter, 0.03, 800)).toHaveLength(1)
   })
 
+  it('hears one-word requests over a rumbling fan and typing', () => {
+    const segmenter = new PhraseSegmenter({ sampleRate: 48_000, minSpeechMs: 140, minSpeechThreshold: 0.003 })
+    let seed = 7
+    const noise = (): number => {
+      seed = (seed * 16_807) % 2_147_483_647
+      return seed / 1_073_741_824 - 1
+    }
+    let rumble = 0
+    let sample = 0
+    const room = (ms: number, voice: number): number => {
+      let phrases = 0
+      for (let block = 0; block < Math.round((ms * 48) / 128); block += 1) {
+        const frame = new Float32Array(128)
+        for (let index = 0; index < 128; index += 1, sample += 1) {
+          rumble = 0.98 * rumble + 0.02 * noise()
+          // A key click of 6 ms, about twice a second, and the fan's hiss on top of its rumble.
+          const click = sample % 20_000 < 288 ? 0.1 * noise() : 0
+          frame[index] = 0.5 * rumble + 0.004 * noise() + click + voice * Math.sin((2 * Math.PI * 440 * sample) / 48_000)
+        }
+        phrases += segmenter.push(frame).length
+      }
+      return phrases
+    }
+    for (let block = 0; block < 100; block += 1) segmenter.push(new Float32Array(128))
+    // The fan itself may pass for one phrase until it is learned.
+    expect(room(6_000, 0)).toBeLessThanOrEqual(1)
+    for (let request = 0; request < 3; request += 1) {
+      expect(room(500, 0.2)).toBe(0)
+      expect(room(1_500, 0)).toBe(1)
+    }
+  })
+
   it('does not take two seconds of talking without a pause for noise', () => {
     const segmenter = new PhraseSegmenter({ minSpeechMs: 140, minSpeechThreshold: 0.003 })
     feed(segmenter, 0.0005, 200)

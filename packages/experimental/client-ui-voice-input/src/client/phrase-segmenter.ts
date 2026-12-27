@@ -64,8 +64,13 @@ export interface PhraseSegmenterOptions {
 const WINDOW_MS = 20
 /** Steady sound over this long is noise: nobody talks so long without a gap between words. */
 const STEADY_NOISE_MS = 2_000
-/** Loudest to quietest moment of a noise such as a fan; speech varies far more within that time. */
-const STEADY_NOISE_RANGE = 2.5
+/**
+ * How far the louder part of a steady noise lies above its quiet part. Both are taken from the middle of the levels, so
+ * a few key clicks do not hide a fan; between the syllables of speech the level falls much further.
+ */
+const STEADY_NOISE_RANGE = 2
+/** Fans, traffic and handling noise are strongest below this frequency, where speech carries little. */
+const RUMBLE_HZ = 160
 /** How far back a phrase cut for its length looks for a quiet moment. */
 const CUT_SEARCH_MS = 3_000
 
@@ -108,6 +113,40 @@ export function resampleTo16k(samples: Float32Array, sourceSampleRate: number): 
   return output
 }
 
+/** Second-order high-pass filter that keeps its state from one block to the next. */
+class RumbleFilter {
+  private readonly b0: number
+  private readonly a1: number
+  private readonly a2: number
+  private x1 = 0
+  private x2 = 0
+  private y1 = 0
+  private y2 = 0
+
+  constructor(sampleRate: number) {
+    const omega = (2 * Math.PI * RUMBLE_HZ) / sampleRate
+    const alpha = Math.sin(omega) / Math.SQRT2
+    const a0 = 1 + alpha
+    this.b0 = (1 + Math.cos(omega)) / 2 / a0
+    this.a1 = (-2 * Math.cos(omega)) / a0
+    this.a2 = (1 - alpha) / a0
+  }
+
+  /** RMS of one block without its rumble. */
+  rms(frame: Float32Array): number {
+    let sum = 0
+    for (const x of frame) {
+      const y = this.b0 * (x - 2 * this.x1 + this.x2) - this.a1 * this.y1 - this.a2 * this.y2
+      this.x2 = this.x1
+      this.x1 = x
+      this.y2 = this.y1
+      this.y1 = y
+      sum += y * y
+    }
+    return Math.sqrt(sum / frame.length)
+  }
+}
+
 function concatFrames(frames: readonly Float32Array[]): Float32Array {
   let total = 0
   for (const frame of frames) total += frame.length
@@ -148,12 +187,16 @@ export class PhraseSegmenter {
   private readonly resumeSamples: number
   private readonly carryOver: boolean
   private readonly windowSamples: number
+  /** Judges loudness for the adaptive thresholds; a fixed threshold is compared with the raw level. */
+  private readonly filter: RumbleFilter | undefined
 
   /** Blocks collected until they fill one window. */
   private partial: Float32Array[] = []
   private partialCount = 0
   /** Sound since the pause began that is still too short to end it. */
   private burstSamples = 0
+  /** Loudness of each kept window as it was judged. */
+  private readonly levels = new WeakMap<Float32Array, number>()
   /** Loudness of the latest windows of the current phrase, for telling steady noise from speech. */
   private recentLevels: { readonly rms: number; readonly samples: number }[] = []
   private recentCount = 0
@@ -204,6 +247,7 @@ export class PhraseSegmenter {
     this.resumeSamples = Math.round((Math.max(0, options.resumeConfirmMs ?? 60) * this.sampleRate) / 1000)
     this.carryOver = options.carryOver ?? false
     this.windowSamples = Math.round((WINDOW_MS * this.sampleRate) / 1000)
+    this.filter = this.adaptive ? new RumbleFilter(this.sampleRate) : undefined
     // An early offer only helps when it comes before the pause that ends the phrase.
     const early = options.earlyPauseMs === undefined ? undefined : Math.round((options.earlyPauseMs * this.sampleRate) / 1000)
     this.earlyPauseSamples = early !== undefined && early > 0 && early < this.silenceSamples ? early : undefined
@@ -247,7 +291,8 @@ export class PhraseSegmenter {
 
   private pushWindow(copy: Float32Array): Float32Array[] {
     this.moreFollows = false
-    const rms = frameRms(copy)
+    const rms = this.filter?.rms(copy) ?? frameRms(copy)
+    this.levels.set(copy, rms)
     const emitted: Float32Array[] = []
 
     if (this.adaptive && !this.calibrated) {
@@ -356,7 +401,7 @@ export class PhraseSegmenter {
 
   /**
    * Learn a noise that began while the segmenter was already listening, such as a fan: when even the quietest moment of
-   * the last seconds counts as speech, that level is the room.
+   * the last seconds counts as speech, and the level hardly moves, that level is the room.
    */
   private trackSteadyNoise(rms: number, samples: number): void {
     if (!this.adaptive) return
@@ -368,13 +413,9 @@ export class PhraseSegmenter {
     }
     if (rms < this.noiseFloor) this.adaptNoiseFloor(rms, samples)
     if (this.recentCount < span) return
-    let quietest = Number.POSITIVE_INFINITY
-    let loudest = 0
-    for (const level of this.recentLevels) {
-      quietest = Math.min(quietest, level.rms)
-      loudest = Math.max(loudest, level.rms)
-    }
-    if (quietest >= this.continueThreshold() && loudest <= quietest * STEADY_NOISE_RANGE) this.noiseFloor = this.clampNoiseFloor(quietest)
+    const levels = this.recentLevels.map(level => level.rms).sort((left, right) => left - right)
+    const at = (share: number): number => levels[Math.floor((levels.length - 1) * share)] ?? 0
+    if (at(0.1) >= this.continueThreshold() && at(0.8) <= at(0.1) * STEADY_NOISE_RANGE) this.noiseFloor = this.clampNoiseFloor(at(0.5))
   }
 
   /** End a phrase that got too long between two words, and begin the next one with what follows. */
@@ -391,7 +432,7 @@ export class PhraseSegmenter {
     for (let index = this.activeFrames.length - 1; index > 0 && after < search; index -= 1) {
       const frame = this.activeFrames[index]
       if (frame === undefined) break
-      const level = frameRms(frame)
+      const level = this.levelOf(frame)
       if (level < quietest) {
         quietest = level
         cut = index
@@ -408,7 +449,7 @@ export class PhraseSegmenter {
     this.activeFrames = rest
     this.activeCount = rest.reduce((total, frame) => total + frame.length, 0)
     const threshold = this.continueThreshold()
-    this.speechSamples = rest.reduce((total, frame) => total + (frameRms(frame) >= threshold ? frame.length : 0), 0)
+    this.speechSamples = rest.reduce((total, frame) => total + (this.levelOf(frame) >= threshold ? frame.length : 0), 0)
     this.moreFollows = phrase !== undefined
     return phrase
   }
@@ -429,10 +470,14 @@ export class PhraseSegmenter {
     this.onSpeechStart?.()
   }
 
+  private levelOf(frame: Float32Array): number {
+    return this.levels.get(frame) ?? frameRms(frame)
+  }
+
   private activePreRollSamples(trigger: number): number {
     let samples = 0
     for (const frame of this.preRoll) {
-      if (frameRms(frame) >= trigger) samples += frame.length
+      if (this.levelOf(frame) >= trigger) samples += frame.length
     }
     return samples
   }
