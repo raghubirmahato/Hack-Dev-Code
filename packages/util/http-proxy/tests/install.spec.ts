@@ -183,19 +183,35 @@ describe('installProxyFromEnvironment', () => {
     await expect((await fetch(originUrl)).text()).resolves.toBe('DIRECT')
   })
 
-  it('installs no dispatcher and touches no environment when the user exported none', async () => {
+  it('connects directly and touches no environment when the user exported none', async () => {
     const before = getGlobalDispatcher()
     process.env.HTTP_PROXY = 'http://untouched.example'
     const { dispose, reported } = await install(env({}))
     try {
-      expect(getGlobalDispatcher()).toBe(before)
+      expect(getGlobalDispatcher()).not.toBe(before)
       expect(process.env.HTTP_PROXY).toBe('http://untouched.example')
+      await expect((await fetch(originUrl)).text()).resolves.toBe('DIRECT')
+      expect(proxied).toEqual([])
       expect(reported).toEqual([])
       expect(proxyRouteFor(new URL(proxyTarget))).toEqual({ proxied: false })
     } finally {
       await dispose()
+      expect(getGlobalDispatcher()).toBe(before)
       delete process.env.HTTP_PROXY
     }
+  })
+
+  it('does not wait for a direct request that hangs when it ends', async () => {
+    const hanging = createServer(() => { /* Never answers. */ })
+    const { port } = await listen(hanging)
+    const { dispose } = await install(env({}))
+    const request = fetch(`http://127.0.0.1:${String(port)}/`).then(() => 'answered', () => 'ended')
+    await new Promise(resolve => setTimeout(resolve, 100))
+    const started = Date.now()
+    await dispose()
+    expect(Date.now() - started).toBeLessThan(3_000)
+    expect(await request).toBe('ended')
+    await close(hanging)
   })
 
   it('keeps a scheme direct when the policy refused the proxy the user named for it', async () => {

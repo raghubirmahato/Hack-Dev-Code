@@ -9,6 +9,7 @@
 
 import { getDefaultAutoSelectFamilyAttemptTimeout, setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net'
 import type { Dispatcher, Pool } from 'undici'
+import { steadyConnections } from './connect.ts'
 import {
   isSupportedProxyUrl,
   POLICY_ENV_NAMES,
@@ -161,7 +162,9 @@ function writeProxyEnv(values: Readonly<Record<string, string | undefined>>): ()
  * @returns the dispatcher to install, owning every per-origin agent its factory created.
  */
 async function createPolicyDispatcher(policy: ProxyPolicy, options: DispatcherOptions = {}): Promise<Dispatcher> {
-  const { Agent, Pool, ProxyAgent } = await import('undici')
+  const undici = await import('undici')
+  const { Agent, Pool, ProxyAgent } = undici
+  const steady = steadyConnections(undici, options.allowH2), steadyHttp1 = steadyConnections(undici, false)
   // The HTTP/2 choice is the caller's: undici enables it by default, and a caller that cannot
   // tolerate an idle h2 session's informational `UND_ERR_INFO` error passes `allowH2: false`
   // instead of changing the process-wide default for every other outbound request.
@@ -176,7 +179,8 @@ async function createPolicyDispatcher(policy: ProxyPolicy, options: DispatcherOp
       // What undici's own default factory builds for these options, which `factory` replaces
       // wholesale. It reaches for a bare `Client` only at `connections: 1`, an option this
       // dispatcher never carries: it is constructed with undici's defaults.
-      return new Pool(origin, { ...passed, ...h2 })
+      // Node's own fetch understands HTTP/1.1 only and says so for its requests.
+      return new Pool(origin, { ...passed, ...h2, ...passed.allowH2 === false ? steadyHttp1 : steady })
     },
   })
 }
@@ -186,7 +190,8 @@ async function createPolicyDispatcher(policy: ProxyPolicy, options: DispatcherOp
  *
  * Installing replaces undici's global dispatcher, which is what Node's built-in `fetch` resolves, so
  * every caller that issues a plain `fetch()` is covered without knowing this package exists. A policy
- * that proxies nothing installs a direct dispatcher and leaves the environment untouched.
+ * that proxies nothing installs a direct dispatcher and leaves the environment untouched. Direct connections are
+ * kept while they are idle, and made in several ways at once when one gets stuck.
  *
  * A worker thread has its own dispatcher. A worker that needs the policy must receive and
  * install it explicitly. Keep proxy URLs with credentials out of model-authored programs.
@@ -201,14 +206,7 @@ async function installGlobalProxy(policy: ProxyPolicy, options: DispatcherOption
     // A direct policy mounted over an installed one must actually stop proxying. Recording the policy
     // alone would leave the previous agent as the global dispatcher, so a plain `fetch()` would keep
     // tunnelling while `proxyForUrl()` reported a direct connection — and `mode: 'off'` would be a
-    // silent no-op. With nothing installed there is nothing to displace.
-    if (previousPolicy === undefined) {
-      active = policy
-      return () => {
-        active = previousPolicy
-        return Promise.resolve()
-      }
-    }
+    // silent no-op. With nothing installed only the way connections are made changes.
     const previousInstalled = installed
     // The install underneath published its normalized policy into `process.env`, which is what a
     // spawned child copies. With no policy active there is no normalization to stand behind, so the
@@ -217,7 +215,19 @@ async function installGlobalProxy(policy: ProxyPolicy, options: DispatcherOption
     const restoreEnv = inheritedProxyEnv === undefined ? undefined : writeProxyEnv(inheritedProxyEnv)
     const undici = await import('undici')
     const previous = undici.getGlobalDispatcher()
-    const direct = new undici.Agent(h2Options(options))
+    // HTTP/2 stays off unless asked for, as in Node's own fetch, which this agent stands in for.
+    const allowH2 = options.allowH2 ?? false
+    const steady = steadyConnections(undici, allowH2)
+    const pools = new Map<string, Pool>()
+    const direct = new undici.Agent({
+      allowH2,
+      ...steady,
+      factory(origin, passed) {
+        const pool = new undici.Pool(origin, { ...passed as Pool.Options, ...steady })
+        pools.set(origin.toString(), pool)
+        return pool
+      },
+    })
     undici.setGlobalDispatcher(direct)
     active = policy
     installed = undefined
@@ -226,7 +236,10 @@ async function installGlobalProxy(policy: ProxyPolicy, options: DispatcherOption
       active = previousPolicy
       installed = previousInstalled
       restoreEnv?.()
-      await direct.close()
+      // Requests under way may finish, but one that hangs does not hold up the end of the process.
+      await Promise.race([direct.close(), new Promise((resolve) => { setTimeout(resolve, CLOSE_MS).unref() })])
+      // An agent that is closing no longer passes this on.
+      await Promise.all([...pools.values()].map(pool => pool.destroy()))
     }
   }
   const restoreEnv = applyPolicyEnv(policy)
@@ -300,6 +313,9 @@ export function proxyEnvironmentForChild(): Readonly<Record<string, string | und
   }
   return overlay
 }
+
+/** How long requests under way may take to finish when the dispatcher goes. */
+const CLOSE_MS = 1_000
 
 /** What Node gives each address of a server to answer, unless it was started with another limit. */
 const NODE_ATTEMPT_MS = 250

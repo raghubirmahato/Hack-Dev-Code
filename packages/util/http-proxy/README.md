@@ -72,6 +72,7 @@ A proxy value the package cannot use — a SOCKS or PAC URL, an unparseable stri
 | File | Holds |
 |---|---|
 | `src/policy.ts` | Resolution and bypass matching; a diagnostic names the variable, never its value. Imports no transport, so it stays loadable where undici is absent. |
+| `src/connect.ts` | How direct connections are made: kept for 25 seconds while idle, a second attempt over IPv4 after 1.2 seconds and a third after 5, and the last known address when the name server is slow. Installed with or without a proxy. |
 | `src/install.ts` | The global dispatcher, the active-policy record, the route, and the child environment. Imports undici dynamically. |
 | `src/index.ts` | The package face: five functions and two types. |
 

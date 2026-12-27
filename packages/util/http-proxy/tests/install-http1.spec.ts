@@ -6,6 +6,7 @@ const constructed = vi.hoisted(() => [] as { kind: string; options: Record<strin
 vi.mock('undici', () => {
   class StubDispatcher {
     async close(): Promise<void> {}
+    async destroy(): Promise<void> {}
   }
   class Agent extends StubDispatcher {
     constructor(options: Record<string, unknown>) {
@@ -30,6 +31,7 @@ vi.mock('undici', () => {
     Agent,
     Pool,
     ProxyAgent,
+    buildConnector: () => () => undefined,
     getGlobalDispatcher: () => dispatcher,
     setGlobalDispatcher: () => undefined,
   }
@@ -135,7 +137,7 @@ describe('HTTP/2 is opt-out, not the default', () => {
     try {
       const disposeLayered = await installProxyFromEnvironment(env({}), () => undefined, { allowH2: false })
       try {
-        expect(constructed.at(-1)).toEqual({ kind: 'Agent', options: { allowH2: false } })
+        expect(constructed.at(-1)).toMatchObject({ kind: 'Agent', options: { allowH2: false } })
       } finally {
         await disposeLayered()
       }
