@@ -40,9 +40,10 @@ it('resamples each completed live phrase from the native AudioContext rate', asy
     await b.recording.start(undefined, { onPhrase: wav => phrases.push(wav),
       segmenter: { speechThreshold: 0.01, minSpeechMs: 100, maxPhraseMs: 400, preRollMs: 0 } })
     const speech = new Float32Array(128).fill(0.2)
-    for (let i = 0; i < 138; i++) b.emitWorkletFrame(speech)
+    // Blocks of 128 samples are judged together in windows of 20 ms, which are seven blocks here.
+    for (let i = 0; i < 140; i++) b.emitWorkletFrame(speech)
     expect(phrases).toHaveLength(1)
-    expect((phrases[0]!.byteLength - 44) / 2).toBe(6408)
+    expect((phrases[0]!.byteLength - 44) / 2).toBe(6501)
     for (let i = 0; i < 50; i++) b.emitWorkletFrame(speech)
     const trailing = b.recording.flushPendingPhrase()
     expect(trailing).toBeDefined()

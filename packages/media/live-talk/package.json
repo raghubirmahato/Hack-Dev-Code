@@ -65,19 +65,20 @@
     "@hackdevcode/dsh-system-prompt": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
     "@hackdevcode/dsh-typert-protocol": "workspace:*",
+    "@hackdevcode/dsh-user-approval": "workspace:*",
     "@hackdevcode/dsh-website-playbooks": "workspace:*"
   },
   "peerDependenciesMeta": {
     "@hackdevcode/dsh-agent": {
       "optional": true
     },
-    "@hackdevcode/dsh-llm": {
-      "optional": true
-    },
     "@hackdevcode/dsh-system-prompt": {
       "optional": true
     },
     "@hackdevcode/dsh-tools": {
+      "optional": true
+    },
+    "@hackdevcode/dsh-user-approval": {
       "optional": true
     },
     "@hackdevcode/dsh-website-playbooks": {
@@ -100,6 +101,7 @@
     "@hackdevcode/dsh-tool-registry-native": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
     "@hackdevcode/dsh-typert-protocol": "workspace:*",
+    "@hackdevcode/dsh-user-approval": "workspace:*",
     "@hackdevcode/dsh-website-playbooks": "workspace:*"
   }
 }

@@ -6,7 +6,7 @@
 
 import { createHash } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -343,6 +343,88 @@ describe('local Kokoro TTS and offline voice with no DeepSeek account', () => {
     await expect(p1).rejects.toMatchObject({ name: 'AbortError' })
     const paths = await p2
     expect(await readFile(paths.model, 'utf8')).toBe('model')
+  })
+
+  it('goes on downloading after a reply gave up, and tells how far the voice is', async () => {
+    const dataRoot = await tempDir('dsh-kokoro-keep-')
+    const bytes = new TextEncoder().encode('kept-kokoro-archive')
+    const archive: PinnedKokoroArchive = {
+      name: 'kokoro-keep.tar.bz2', directory: 'kokoro-keep', url: 'https://example.invalid/kokoro-keep.tar.bz2',
+      bytes: bytes.byteLength, sha256: createHash('sha256').update(bytes).digest('hex'), license: 'Apache-2.0',
+    }
+    const arrive = Promise.withResolvers<Response>()
+    const extracted = Promise.withResolvers<undefined>()
+    let requests = 0
+    const ctx = new Context()
+    contexts.push(ctx)
+    const tts = new TextToSpeech(ctx, TextToSpeech.Config({ defaultProvider: 'kokoro-local' }))
+    KokoroTts.apply(ctx, KokoroTts.Config({ dataRoot }), {
+      archive,
+      fetchFn: () => {
+        requests += 1
+        return arrive.promise
+      },
+      extractArchive: async (_path, destination) => {
+        await writeMinimalKokoroTree(destination, archive.directory)
+        extracted.resolve(undefined)
+      },
+    })
+    const spec = tts.resolve({ text: 'Hello' })
+    const reply = new AbortController()
+    const heard = (async () => { for await (const _chunk of tts.synthesize(spec, reply.signal)) { /* nothing plays yet */ } })()
+    await expect.poll(() => tts.voiceState(spec.provider.info.id, spec.voice)).toBe('downloading')
+    reply.abort(new Error('gave no audio in time'))
+    await expect(heard).rejects.toThrow('gave no audio in time')
+    expect(tts.voiceState(spec.provider.info.id, spec.voice)).toBe('downloading')
+    arrive.resolve(new Response(Buffer.from(bytes), { status: 200 }))
+    await extracted.promise
+    await expect.poll(async () => await readdir(dataRoot)).toEqual(['kokoro-keep'])
+    expect(requests).toBe(1)
+  })
+
+  it('keeps a verified archive that could not be unpacked, and does not download it again', async () => {
+    const dataRoot = await tempDir('dsh-kokoro-full-disk-')
+    const bytes = new TextEncoder().encode('verified-kokoro-archive')
+    const archive: PinnedKokoroArchive = {
+      name: 'kokoro-full.tar.bz2', directory: 'kokoro-full', url: 'https://example.invalid/kokoro-full.tar.bz2',
+      bytes: bytes.byteLength, sha256: createHash('sha256').update(bytes).digest('hex'), license: 'Apache-2.0',
+    }
+    let requests = 0
+    const fetchFn: typeof fetch = async () => {
+      requests += 1
+      return new Response(Buffer.from(bytes), { status: 200 })
+    }
+    await expect(ensureKokoroModel(dataRoot, { archive, fetchFn, extractArchive: async () => { throw new Error('disk full') } }))
+      .rejects.toThrow('disk full')
+    await ensureKokoroModel(dataRoot, {
+      archive, fetchFn, extractArchive: (_path, destination) => writeMinimalKokoroTree(destination, archive.directory),
+    })
+    expect(requests).toBe(1)
+    expect(await readdir(dataRoot)).toEqual(['kokoro-full'])
+  })
+
+  it('goes on with an interrupted download', async () => {
+    const dataRoot = await tempDir('dsh-kokoro-resume-')
+    const bytes = new TextEncoder().encode('0123456789'.repeat(10))
+    const archive: PinnedKokoroArchive = {
+      name: 'kokoro-resume.tar.bz2', directory: 'kokoro-resume', url: 'https://example.invalid/kokoro-resume.tar.bz2',
+      bytes: bytes.byteLength, sha256: createHash('sha256').update(bytes).digest('hex'), license: 'Apache-2.0',
+    }
+    const partial = join(dataRoot, `${archive.name}.part-1-old`)
+    await writeFile(partial, bytes.subarray(0, 40))
+    await utimes(partial, new Date(0), new Date(0))
+    const ranges: (string | null)[] = []
+    const paths = await ensureKokoroModel(dataRoot, {
+      archive,
+      fetchFn: async (_input, init) => {
+        ranges.push(new Headers(init?.headers).get('range'))
+        return new Response(Buffer.from(bytes.subarray(40)), { status: 206 })
+      },
+      extractArchive: (_path, destination) => writeMinimalKokoroTree(destination, archive.directory),
+    })
+    expect(ranges).toEqual(['bytes=40-'])
+    expect(await readFile(paths.model, 'utf8')).toBe('model')
+    expect(await readdir(dataRoot)).toEqual(['kokoro-resume'])
   })
 
   it('selects local speech-to-text cleanly when no DeepSeek account is mounted', async () => {

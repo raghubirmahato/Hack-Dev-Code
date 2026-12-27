@@ -10,10 +10,12 @@ import type { Context } from '@hackdevcode/cordis'
 import z from '@hackdevcode/schemastery'
 import { brandString } from '@hackdevcode/dsh-brand'
 import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
-import { SpeechSynthesisError } from '@hackdevcode/dsh-text-to-speech'
-import type { SynthesisInput, SynthesisProviderId } from '@hackdevcode/dsh-text-to-speech/types'
+import { PreparationBackoff, SpeechSynthesisError } from '@hackdevcode/dsh-text-to-speech'
+import type { SynthesisInput, SynthesisProviderId, VoiceState } from '@hackdevcode/dsh-text-to-speech/types'
 import {
   ensurePiperVoice,
+  isPiperVoiceInstalled,
+  PIPER_VOICE_ARCHIVES,
   PIPER_VOICES,
   type EnsurePiperVoiceOptions,
   type PiperVoiceId,
@@ -206,34 +208,44 @@ function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> 
 export function apply(ctx: Context, config: Config, internals: PiperInternals = {}): void {
   const dataRoot = config.dataRoot ?? join(resolveDshHome(), 'text-to-speech', 'piper')
   const loadedByVoice = new Map<PiperVoiceId, Promise<PiperSynthesizer>>()
+  const states = new Map<string, VoiceState>()
+  const backoffs = new Map<PiperVoiceId, PreparationBackoff>()
+  // Downloads and models belong to this plugin: a reply that is cut off must not throw away what has arrived.
+  const lifetime = new AbortController()
+  ctx.effect(() => () => { lifetime.abort(new DOMException('Piper TTS unloaded', 'AbortError')) }, 'text-to-speech-piper: preparation')
 
-  const getSynthesizer = async (voice: PiperVoiceId, signal: AbortSignal): Promise<PiperSynthesizer> => {
+  const load = async (voice: PiperVoiceId): Promise<PiperSynthesizer> => {
     if (internals.synthesizer !== undefined) return internals.synthesizer
-    for (;;) {
-      signal.throwIfAborted()
-      let task = loadedByVoice.get(voice)
-      if (task === undefined) {
-        const created = ensurePiperVoice(dataRoot, voice, {
-          ...internals.archive === undefined ? {} : { archive: internals.archive },
-          ...internals.fetchFn === undefined ? {} : { fetchFn: internals.fetchFn },
-          ...internals.extractArchive === undefined ? {} : { extractArchive: internals.extractArchive },
-          signal,
-        })
-          .then(paths => createSherpaPiperSynthesizer(paths, config.threads))
-          .catch((error: unknown) => {
-            if (loadedByVoice.get(voice) === created) loadedByVoice.delete(voice)
-            throw error
-          })
-        loadedByVoice.set(voice, created)
-        task = created
-      }
-      try {
-        return await raceWithAbort(task, signal)
-      } catch (error: unknown) {
-        if (!signal.aborted && error instanceof Error && error.name === 'AbortError') continue
+    const existing = loadedByVoice.get(voice)
+    if (existing !== undefined) return await existing
+    const backoff = backoffs.get(voice) ?? new PreparationBackoff()
+    backoffs.set(voice, backoff)
+    backoff.check()
+    const task = ensurePiperVoice(dataRoot, voice, {
+      ...internals.archive === undefined ? {} : { archive: internals.archive },
+      ...internals.fetchFn === undefined ? {} : { fetchFn: internals.fetchFn },
+      ...internals.extractArchive === undefined ? {} : { extractArchive: internals.extractArchive },
+      signal: lifetime.signal,
+      onDownload: () => { states.set(voice, 'downloading') },
+    })
+      .then((paths) => {
+        states.set(voice, 'loading')
+        return createSherpaPiperSynthesizer(paths, config.threads)
+      })
+      .then((synthesizer) => {
+        states.set(voice, 'ready')
+        return synthesizer
+      })
+      .catch((error: unknown) => {
+        states.delete(voice)
+        backoff.failed()
+        if (loadedByVoice.get(voice) === task) loadedByVoice.delete(voice)
         throw error
-      }
-    }
+      })
+    loadedByVoice.set(voice, task)
+    // Every caller that waits gets the failure; without one it must not end the Host.
+    task.catch((_reportedToWaitingCallers: unknown) => undefined)
+    return await task
   }
 
   async function* synthesize(input: SynthesisInput, signal: AbortSignal): AsyncIterable<Uint8Array> {
@@ -251,7 +263,7 @@ export function apply(ctx: Context, config: Config, internals: PiperInternals = 
       )
     }
     if (input.text.trim().length === 0) return
-    const synth = await getSynthesizer(input.voice, signal)
+    const synth = await raceWithAbort(load(input.voice), signal)
     signal.throwIfAborted()
     const generated = await raceWithAbort(
       Promise.resolve(synth.generate({ text: input.text, voice: input.voice, speed: config.speed })),
@@ -279,5 +291,11 @@ export function apply(ctx: Context, config: Config, internals: PiperInternals = 
       subscribe: () => () => {},
     },
     synthesize,
+    voiceState: voice => internals.synthesizer === undefined ? states.get(voice) ?? 'loading' : 'ready',
+    prepare: async (voice, installedOnly) => {
+      if (!isPiperVoiceId(voice)) return
+      if (installedOnly && !await isPiperVoiceInstalled(dataRoot, internals.archive ?? PIPER_VOICE_ARCHIVES[voice])) return
+      await load(voice)
+    },
   }), 'text-to-speech-piper: provider')
 }

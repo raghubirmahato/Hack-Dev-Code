@@ -11,10 +11,11 @@ import type { Context } from '@hackdevcode/cordis'
 import z from '@hackdevcode/schemastery'
 import { brandString } from '@hackdevcode/dsh-brand'
 import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
-import { SpeechSynthesisError } from '@hackdevcode/dsh-text-to-speech'
-import type { SynthesisInput, SynthesisProviderId } from '@hackdevcode/dsh-text-to-speech/types'
+import { PreparationBackoff, SpeechSynthesisError } from '@hackdevcode/dsh-text-to-speech'
+import type { SynthesisInput, SynthesisProviderId, VoiceState } from '@hackdevcode/dsh-text-to-speech/types'
 import {
   ensureKokoroModel,
+  isKokoroInstalled,
   type EnsureKokoroOptions,
   type VerifiedKokoroModelPaths,
 } from './assets.ts'
@@ -215,33 +216,41 @@ function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> 
 export function apply(ctx: Context, config: Config, internals: KokoroInternals = {}): void {
   const dataRoot = config.dataRoot ?? join(resolveDshHome(), 'text-to-speech', 'kokoro')
   let loaded: Promise<KokoroSynthesizer> | undefined
+  const backoff = new PreparationBackoff()
+  let state: VoiceState = internals.synthesizer === undefined ? 'loading' : 'ready'
+  // The download and the model belong to this plugin: a reply that is cut off must not throw away what has arrived.
+  const lifetime = new AbortController()
+  ctx.effect(() => () => { lifetime.abort(new DOMException('Kokoro TTS unloaded', 'AbortError')) }, 'text-to-speech-kokoro: preparation')
 
-  const getSynthesizer = async (signal: AbortSignal): Promise<KokoroSynthesizer> => {
+  const load = async (): Promise<KokoroSynthesizer> => {
     if (internals.synthesizer !== undefined) return internals.synthesizer
-    for (;;) {
-      signal.throwIfAborted()
-      if (loaded === undefined) {
-        const task = ensureKokoroModel(dataRoot, {
-          ...internals.archive === undefined ? {} : { archive: internals.archive },
-          ...internals.fetchFn === undefined ? {} : { fetchFn: internals.fetchFn },
-          ...internals.extractArchive === undefined ? {} : { extractArchive: internals.extractArchive },
-          signal,
-        })
-          .then(paths => createSherpaKokoroSynthesizer(paths, config.threads))
-          .catch((error: unknown) => {
-            if (loaded === task) loaded = undefined
-            throw error
-          })
-        loaded = task
-      }
-      try {
-        return await raceWithAbort(loaded, signal)
-      } catch (error: unknown) {
-        // If another concurrent caller's AbortSignal cancelled the shared download while ours did not, retry cleanly.
-        if (!signal.aborted && error instanceof Error && error.name === 'AbortError') continue
+    if (loaded !== undefined) return await loaded
+    backoff.check()
+    const task = ensureKokoroModel(dataRoot, {
+      ...internals.archive === undefined ? {} : { archive: internals.archive },
+      ...internals.fetchFn === undefined ? {} : { fetchFn: internals.fetchFn },
+      ...internals.extractArchive === undefined ? {} : { extractArchive: internals.extractArchive },
+      signal: lifetime.signal,
+      onDownload: () => { state = 'downloading' },
+    })
+      .then((paths) => {
+        state = 'loading'
+        return createSherpaKokoroSynthesizer(paths, config.threads)
+      })
+      .then((synthesizer) => {
+        state = 'ready'
+        return synthesizer
+      })
+      .catch((error: unknown) => {
+        state = 'loading'
+        backoff.failed()
+        if (loaded === task) loaded = undefined
         throw error
-      }
-    }
+      })
+    loaded = task
+    // Every caller that waits gets the failure; without one it must not end the Host.
+    task.catch((_reportedToWaitingCallers: unknown) => undefined)
+    return await task
   }
 
   async function* synthesize(input: SynthesisInput, signal: AbortSignal): AsyncIterable<Uint8Array> {
@@ -260,7 +269,7 @@ export function apply(ctx: Context, config: Config, internals: KokoroInternals =
       )
     }
     if (input.text.trim().length === 0) return
-    const synth = await getSynthesizer(signal)
+    const synth = await raceWithAbort(load(), signal)
     signal.throwIfAborted()
     const generated = await raceWithAbort(
       Promise.resolve(synth.generate({ text: input.text, sid, speed: config.speed })),
@@ -288,5 +297,10 @@ export function apply(ctx: Context, config: Config, internals: KokoroInternals =
       subscribe: () => () => {},
     },
     synthesize,
+    voiceState: () => state,
+    prepare: async (_voice, installedOnly) => {
+      if (installedOnly && !await isKokoroInstalled(dataRoot, internals.archive)) return
+      await load()
+    },
   }), 'text-to-speech-kokoro: provider')
 }

@@ -91,7 +91,7 @@ export const Config: z<Partial<Config>, Config> = z.object({
   threads: z.natural().min(1).default(4),
   segmentSeconds: z.number().min(1).max(30).default(30),
   vadThreshold: z.number().min(0).max(1).default(0.5),
-  minSpeechSeconds: z.number().min(0).default(0.25),
+  minSpeechSeconds: z.number().min(0).default(0.12),
   minSilenceSeconds: z.number().min(0.01).default(0.5),
   vadOnsetPaddingSeconds: z.number().min(0).max(1).default(0.3),
   tailPaddings: z.number().step(1).min(-1).max(4000).default(-1),

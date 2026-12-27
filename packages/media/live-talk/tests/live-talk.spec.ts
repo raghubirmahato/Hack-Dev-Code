@@ -311,7 +311,7 @@ describe('Live talk fallback voice', () => {
   })
 
   it('keeps fallback speech truncation on code-point boundaries', () => {
-    const spoken = speakableText(`${'a'.repeat(399)}\uD83D\uDE00tail`)
+    const spoken = speakableText(`${'a'.repeat(399)}\uD840\uDC00tail`)
     expect(spoken.isWellFormed()).toBe(true)
     expect(spoken).toBe(`${'a'.repeat(399)}...`)
     expect(speakableText(`${'b'.repeat(399)}. tail`)).toBe(`${'b'.repeat(399)}.`)
@@ -642,6 +642,90 @@ describe('V5 Live talk reply hand-off', () => {
     // Leaving Live talk forgets the reply.
     liveTalk.setActive({ sessionId, active: false })
     expect(liveTalk.latestReply({ sessionId })).toBeNull()
+  })
+})
+
+describe('what the Host announces', () => {
+  async function liveSession(id: string) {
+    const ctx = new Context()
+    roots.push(ctx)
+    ctx.provide('typert' as never, { register: () => () => {} } as never)
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPromptService)
+    const liveTalk = new LiveTalkService(ctx)
+    const sessionId = brandString<SessionId>(id)
+    const session = await createLiveSession(ctx, { id: sessionId, meta: { cwd: '/work' } })
+    liveTalk.setActive({ sessionId, active: true })
+    const source = { provider: 'test', model: 'test' }
+    return {
+      ctx, liveTalk, sessionId, session,
+      say: (step: number, text: string, tool = false) => {
+        const call = { type: 'tool-call', toolCallId: brandString<ToolCallId>(`call-${step}`), name: 'shell', arguments: {} }
+        const message = createAssistantMessage({ content: [{ type: 'text', text }, ...tool ? [call] : []] as never, source })
+        session.append('assistant/message', { turn: 1, step, stream: [], message }, { surfaceOp: 'append' })
+      },
+      heard: () => liveTalk.announcementsAfter({ sessionId, after: 0 }).map(({ kind, text }) => [kind, text]),
+    }
+  }
+
+  it('keeps every final reply of a turn that goes on, and leaves progress lines out', async () => {
+    const { liveTalk, sessionId, session, say, heard } = await liveSession('s-several')
+    session.append('turn/start', { turn: 1 })
+    say(1, 'I will look it up now.', true)
+    say(2, 'It is sunny in Kathmandu.')
+    say(3, 'Notepad is open.')
+    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    expect(heard()).toEqual([['reply', 'It is sunny in Kathmandu.'], ['reply', 'Notepad is open.']])
+    const [first] = liveTalk.announcementsAfter({ sessionId, after: 0 })
+    expect(liveTalk.announcementsAfter({ sessionId, after: first?.id ?? 0 }).map(item => item.text)).toEqual(['Notepad is open.'])
+    expect(liveTalk.overlayState({ sessionId }).announced).toBeGreaterThan(first?.id ?? 0)
+  })
+
+  it('tells of a failed turn instead of repeating its progress line', async () => {
+    const { session, say, heard } = await liveSession('s-failed')
+    session.append('turn/start', { turn: 1 })
+    say(1, 'I will send it now.', true)
+    session.append('turn/end', { turn: 1, reason: { kind: 'error', error: { message: 'offline', code: 'UNKNOWN' } } } as never)
+    expect(heard()).toEqual([['failed', '']])
+  })
+
+  it('does not read out the beginning of an answer that was stopped, nor old replies to a new window', async () => {
+    const { liveTalk, sessionId, session, say, heard } = await liveSession('s-cut')
+    session.append('turn/start', { turn: 1 })
+    say(1, 'It is noon.')
+    const message = createAssistantMessage({ content: [{ type: 'text', text: 'Once upon a' }], source: { provider: 'test', model: 'test' } })
+    session.append('assistant/message', { turn: 1, step: 2, stream: [], message, interrupted: true }, { surfaceOp: 'append' })
+    session.append('turn/end', { turn: 1, reason: { kind: 'aborted', reason: { kind: 'user' } } })
+    expect(heard()).toEqual([['reply', 'It is noon.']])
+    liveTalk.setActive({ sessionId, active: true })
+    expect(heard()).toEqual([])
+  })
+
+  it('tells the agent once that the stopped request is cancelled', async () => {
+    const { ctx, sessionId, session } = await liveSession('s-stopped')
+    const user = (text: string) => createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } })
+    session.append('turn/start', { turn: 1 })
+    session.append('user/message', user('Write a long story.'), { surfaceOp: 'append' })
+    session.append('user/message', user('Give it a blue title.'), { surfaceOp: 'append' })
+    session.append('turn/end', { turn: 1, reason: { kind: 'aborted', reason: { kind: 'user' } } })
+    const dispatch: (name: string, payload: object, next: () => Promise<unknown>) => Promise<unknown> = ctx.waterfall.bind(ctx)
+    const step = () => dispatch('agent/pre-step', { agent: { session: { id: sessionId } }, signal: new AbortController().signal },
+      async () => ({ kind: 'continue', messages: [user('What is the capital of Japan?')] }))
+    const first = JSON.stringify(await step())
+    expect(first).toContain('cancelled what they asked for earlier')
+    expect(first).toContain('Write a long story.')
+    expect(first).toContain('Give it a blue title.')
+    expect(JSON.stringify(await step())).not.toContain('cancelled')
+  })
+
+  it('has the agent ask aloud instead of showing a question card', async () => {
+    const { ctx, sessionId } = await liveSession('s-question')
+    const dispatch: (name: string, exec: object, next: () => Promise<unknown>) => Promise<unknown> = ctx.waterfall.bind(ctx)
+    const run = (id: SessionId) => dispatch('tools/execute', { name: 'ask_user_question', agent: { session: { id } } }, async () => 'card shown')
+    expect(await run(sessionId)).toMatchObject({ isError: true, error: { info: { code: 'LIVE_TALK_ASK_BY_VOICE' } } })
+    expect(await run(brandString<SessionId>('s-typed'))).toBe('card shown')
   })
 })
 

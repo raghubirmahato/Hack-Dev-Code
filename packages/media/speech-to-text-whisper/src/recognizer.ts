@@ -62,6 +62,9 @@ function waitFor<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
   })
 }
 
+/** Recordings up to 30 seconds of 16 kHz 16-bit audio finish within a moment, so a cancelled one keeps the worker. */
+const FINISH_CANCELLED_BYTES = 30 * 32_000 + 44
+
 /**
  * Read one bounded worker readiness frame and reject exit before readiness.
  * @param handle - newly spawned worker with piped stdout.
@@ -365,14 +368,19 @@ export class WhisperWorker {
   }
 
   /**
-   * Queue one bounded recording; cancellation never leaves inference running after settlement.
+   * Queue one bounded recording. Cancelling settles the caller at once. A short recording whose inference has begun is
+   * finished in the background and its text dropped, because ending the worker would make the next recording wait
+   * for the model to load again; a long one ends the worker.
    * Verified resources accept recordings while the worker wakes; other preparation states reject without downloading.
    * @param input - complete WAV, language hint, and optional vocabulary prompt.
    * @param signal - caller cancellation.
    * @returns recognized text and optional detected language; cancelled waiting jobs never acquire the worker.
    */
   async transcribe(input: SpeechInput, signal: AbortSignal): Promise<Transcript> {
-    return await this.enqueue(async combined => await this.execute(input, combined), signal)
+    if (input.audio.byteLength > FINISH_CANCELLED_BYTES) {
+      return await this.enqueue(async combined => await this.execute(input, combined), signal)
+    }
+    return await waitFor(this.enqueue(async () => await this.execute(input, this.lifetime.signal), signal), signal)
   }
 
   private async enqueue<T>(run: (signal: AbortSignal) => Promise<T>, signal: AbortSignal): Promise<T> {
@@ -383,12 +391,20 @@ export class WhisperWorker {
     }
     clearTimeout(this.idle)
     this.pending++
+    // A cancelled recording frees its place at once, although a running one is still finished in the background.
+    let counted = true
+    const release = (): void => {
+      if (counted) this.pending--
+      counted = false
+    }
+    combined.addEventListener('abort', release, { once: true })
     const job = this.tail.then(async () => {
       combined.throwIfAborted()
       return await run(combined)
     })
     this.tail = job.then(() => undefined, () => undefined).finally(() => {
-      this.pending--
+      combined.removeEventListener('abort', release)
+      release()
       if (this.pending === 0 && !this.lifetime.signal.aborted && this.config.idleTimeoutMs > 0) {
         this.idle = setTimeout(() => {
           this.tail = this.tail.then(async () => { await this.stop() })

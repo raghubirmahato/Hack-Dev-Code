@@ -81,6 +81,12 @@ export interface SynthesisInput {
   readonly voice: string
 }
 
+/**
+ * How soon a voice can speak: `ready` now, `loading` within seconds because its files are on this computer or not yet
+ * looked for, `downloading` when they come from the network.
+ */
+export type VoiceState = 'ready' | 'loading' | 'downloading'
+
 /** One replaceable synthesizer. It owns its availability, execution, and cancellation. */
 export interface SynthesisProvider {
   readonly info: SynthesisProviderInfo
@@ -93,6 +99,14 @@ export interface SynthesisProvider {
    * @returns audio bytes in playback order; a pull rejects with a `SpeechSynthesisError` for a classified failure.
    */
   synthesize(input: SynthesisInput, signal: AbortSignal): AsyncIterable<Uint8Array>
+  /** @param voice - one of `info.voices`. @returns how soon it can speak; a provider without this method is always ready. */
+  voiceState?(voice: string): VoiceState
+  /**
+   * Download and load a voice ahead of its first text. The work belongs to the provider, so no caller cancels it.
+   * @param voice - one of `info.voices`.
+   * @param installedOnly - load the voice only when its files are already on this computer.
+   */
+  prepare?(voice: string, installedOnly: boolean): Promise<void>
 }
 
 /** Caller input before the configured provider and the saved voice are applied. */

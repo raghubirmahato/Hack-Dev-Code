@@ -36,6 +36,27 @@ export interface LiveTalkReply {
   readonly text: string
 }
 
+/**
+ * What happened: `reply` is a finished answer, `failed` a turn that ended without one, `approval` a tool call that waits
+ * for a click on the screen.
+ */
+export type LiveTalkAnnouncementKind = 'reply' | 'failed' | 'approval'
+
+/** One thing the person has to hear. */
+export interface LiveTalkAnnouncement {
+  /** Grows with every announcement, also across Host restarts; the Client speaks each id once. */
+  readonly id: number
+  readonly kind: LiveTalkAnnouncementKind
+  /** The reply; empty for the other kinds, whose wording the Client chooses in the person's language. */
+  readonly text: string
+}
+
+/** Ask for the announcements after one the Client has already spoken. */
+export interface LiveTalkAnnouncementsRequest {
+  readonly sessionId: SessionId
+  readonly after: number
+}
+
 /** Current Host-side Live talk status for one Session. */
 export interface LiveTalkSessionState {
   readonly sessionId: SessionId
@@ -222,6 +243,8 @@ export interface LiveTalkOverlaySnapshot {
   readonly control: LiveTalkOverlayControlState
   readonly annotations: LiveTalkOverlayAnnotations
   readonly updatedAt: number
+  /** Id of the newest announcement, or 0; a larger one than last spoken means there is something to say. */
+  readonly announced: number
 }
 
 /** Emitted when a Session's overlay control gate changes. */

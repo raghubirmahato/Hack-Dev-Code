@@ -19635,6 +19635,9 @@ importers:
       '@hackdevcode/dsh-typert-protocol':
         specifier: workspace:*
         version: link:../../typert/protocol
+      '@hackdevcode/dsh-user-approval':
+        specifier: workspace:*
+        version: link:../../interaction/user-approval
       '@hackdevcode/dsh-website-playbooks':
         specifier: workspace:*
         version: link:../../memory/website-playbooks

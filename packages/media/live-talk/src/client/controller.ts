@@ -1,7 +1,8 @@
 /** Framework-neutral Live talk client state machine: hands-free VAD, speculation, steering, auto-speak, barge-in, and stop phrases. */
 import { createSnapshotStore, type SnapshotStore } from '@hackdevcode/dsh-client-store'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
-import type { LiveTalkOutcomeRequest, LiveTalkPhase } from '../types.ts'
+import type { LiveTalkAnnouncement, LiveTalkOutcomeRequest, LiveTalkPhase } from '../types.ts'
+import { livePhrase, ON_SCREEN_PHRASES, type LivePhrase } from './phrases.ts'
 
 /** Status of the optional read-only preflight started on speech onset. */
 export type LiveTalkSpeculationStatus = 'idle' | 'running' | 'ready' | 'stale' | 'failed'
@@ -42,8 +43,13 @@ export interface LivePcmPlayer {
 export interface LiveCaptureCallbacks {
   /** Fired as soon as VAD detects speech onset; triggers immediate barge-in if speaking. */
   readonly onSpeechStart: () => void
-  /** Fired when VAD detects end of an utterance, yielding canonical 16 kHz mono WAV bytes. */
-  readonly onUtterance: (wav: Uint8Array) => void
+  /**
+   * Fired when VAD detects end of an utterance, yielding canonical 16 kHz mono WAV bytes. `continued` marks a piece cut
+   * for its length while the person is still talking: the next piece belongs to the same request.
+   */
+  readonly onUtterance: (wav: Uint8Array, continued?: boolean) => void
+  /** Fired when sound that began like speech ended without an utterance, such as a cough. */
+  readonly onSpeechDropped?: () => void
   /** Fired if microphone capture is interrupted. */
   readonly onError: (error: Error) => void
   /** Optional interim transcript text reported while speech is still in progress. */
@@ -105,6 +111,8 @@ export interface LiveTalkPorts {
   warmRecognizer?(signal: AbortSignal): Promise<void>
   /** Send transcribed speech into the active conversation (`steer` when running, `queue` when idle). */
   sendMessage(text: string, mode: 'queue' | 'steer'): Promise<void>
+  /** Optional: stop the running turn, for a spoken "stop". */
+  cancelTurn?(): Promise<void>
   /** Whether the active conversation currently has a running agent turn. */
   isTurnRunning(): boolean
   /** Stream synthesized speech for an assistant reply (summarized for long replies, routed by language). */
@@ -136,14 +144,33 @@ export const FIRST_AUDIO_TIMEOUT_MS = 6_000
 
 /** Playback volume while Live talk checks whether speech it heard was the person or its own voice. */
 export const DUCK_VOLUME = 0.15
-/** How long a duck waits for the heard speech to become an utterance before the voice comes back. */
-const DUCK_RELEASE_MS = 4_000
 /** How long after Live talk stops speaking an utterance can still be its own voice coming back. */
 const ECHO_TAIL_MS = 2_500
 /** How long Live talk remembers what it said, for recognizing its own voice in a late transcript. */
 const SPOKEN_MEMORY_MS = 60_000
 /** Output level above which the computer is playing music or video rather than being quiet. */
 export const MEDIA_PEAK = 0.02
+/** An utterance that began this long after a reply ended cannot be its echo. */
+const ECHO_START_MS = 500
+/** A few words that went on this long after a reply ended are an answer: an echo stops with the voice. */
+const ECHO_END_MS = 300
+/** Longest wait for the rest of a sentence that breaks off, such as "what is the capital of". */
+const UNFINISHED_WAIT_MS = 2_000
+/** Longest wait to join speech that goes on before the first part was sent. */
+const JOIN_WAIT_MS = 3_500
+/** Longest wait for the rest of a request cut for its length. */
+const CONTINUED_WAIT_MS = 35_000
+/** How long the request may follow a wake phrase said on its own. */
+const WAKE_WINDOW_MS = 8_000
+/** A failure is not said again within this time. */
+const FAILURE_SAID_MS = 20_000
+/** Longest wait for the word that Live talk is off. */
+const FAREWELL_MS = 4_000
+/** Waits before each attempt to open the microphone again after it was lost. */
+const RECONNECT_DELAYS_MS: readonly number[] = [300, 1_000, 2_000, 4_000, 8_000, 15_000, 30_000, 60_000]
+/** The volume returns after this time although nobody finished speaking. */
+const DUCK_LIMIT_MS = 15_000
+
 /** Pause the phrase detector waits after speech before it ends an utterance, in milliseconds. */
 const UTTERANCE_SILENCE_MS = 650
 
@@ -152,8 +179,13 @@ const UTTERANCE_SILENCE_MS = 650
  * mishearings count too ("Hacked Dev", "Hackdev", "Hack Def"), because recognizers rarely write the name exactly.
  * Speech heard while the computer plays music or video counts as a request only with it.
  */
-const WAKE_PHRASE
-  = /^\s*(?:(?:hey|hi|ok|okay)[\s,]+)?h[ae](?:cked|ck|g|k|x)[\s-]*(?:dev|deb|def|death|tape|dave)(?:[\s-]*code)?\b[\s,.!?:;-]*/iu
+const WAKE_PHRASE = new RegExp(
+  '^\\s*(?:(?:hey|hi|ok|okay|\\u0939\\u0947|\\u0913\\u0915\\u0947)[\\s,]+)?(?:'
+  + 'h[ae](?:cked|ck|g|k|x)[\\s-]*(?:dev|deb|def|death|tape|dave)(?:[\\s-]*code)?'
+  // Hindi and Nepali transcripts write the name in Devanagari: hack or hek or hyak, then dev or deb or debh.
+  + '|\\u0939(?:\\u0948|\\u0947|\\u093e|\\u094d\\u092f\\u093e)(?:\\u0915|\\u0917)[\\s-]*[\\u0926\\u0921]\\u0947(?:\\u0935|\\u092c|\\u092d)'
+  + '(?:[\\s-]*\\u0915\\u094b\\u0921)?'
+  + ')(?![\\p{L}\\p{M}\\p{N}])[\\s,.!?:;\\u0964-]*', 'iu')
 
 /**
  * Split off the wake phrase.
@@ -165,23 +197,47 @@ export function afterWakePhrase(text: string): string | undefined {
   return match === null ? undefined : text.slice(match[0].length).trim()
 }
 
-/** Share of an utterance's words found in what Live talk is saying that marks it as its own voice. */
+/** Share of an utterance's words found in the same order in what Live talk is saying that marks it as its own voice. */
 const ECHO_WORD_SHARE = 0.6
+/** Up to this many words count as its own voice only when they occur in one run: "Chrome" may well be the answer. */
+const ECHO_SHORT_WORDS = 3
+
+/** Length of the longest common subsequence of two word lists. */
+function sharedInOrder(left: readonly string[], right: readonly string[]): number {
+  let previous = new Array<number>(right.length + 1).fill(0)
+  for (const word of left) {
+    const current = [0]
+    for (const [index, other] of right.entries()) {
+      current.push(word === other ? (previous[index] ?? 0) + 1 : Math.max(previous[index + 1] ?? 0, current[index] ?? 0))
+    }
+    previous = current
+  }
+  return previous.at(-1) ?? 0
+}
+
+function spokenWords(text: string): string[] {
+  return text.normalize('NFC').toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(word => word.length > 0)
+}
 
 /**
- * Whether a transcript is Live talk's own speech picked up by the microphone: most of its words occur in the text
- * being spoken. Browser echo cancellation misses audio played this way on many laptops.
+ * Whether a transcript is Live talk's own speech picked up by the microphone: most of its words occur close together and
+ * in the same order in the text being spoken. Browser echo cancellation misses audio played this way on many laptops.
+ * An answer such as "yes, open Chrome" shares words with the question, but not their order.
  * @param heard - the transcript.
  * @param spoken - what Live talk is saying or just said.
  * @returns true for its own voice.
  */
 export function isOwnVoice(heard: string, spoken: string): boolean {
-  const words = (text: string): string[] => text.normalize('NFC').toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(word => word.length > 0)
-  const heardWords = words(heard)
-  if (heardWords.length === 0) return false
-  const spokenWords = new Set(words(spoken))
-  const shared = heardWords.filter(word => spokenWords.has(word)).length
-  return shared / heardWords.length >= ECHO_WORD_SHARE
+  const words = spokenWords(heard)
+  if (words.length === 0) return false
+  const said = spokenWords(spoken)
+  if (words.length <= ECHO_SHORT_WORDS) return ` ${said.join(' ')} `.includes(` ${words.join(' ')} `)
+  const span = Math.ceil(words.length * 1.4)
+  const step = Math.max(1, Math.floor(words.length / 4))
+  for (let start = 0; start < Math.max(1, said.length - words.length + step); start += step) {
+    if (sharedInOrder(words, said.slice(start, start + span)) / words.length >= ECHO_WORD_SHARE) return true
+  }
+  return false
 }
 
 /**
@@ -263,10 +319,14 @@ const MAX_SPOKEN_MESSAGES = 64
 export function speakableText(markdown: string): string {
   const plain = markdown
     .replace(/```[\s\S]*?```/gu, ' ')
+    .replace(/^\s*\|.*$/gmu, ' ')
     .replace(/`([^`]*)`/gu, '$1')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/gu, '$1')
     .replace(/^\s*(?:[#>*+-]|\d+\.)\s+/gmu, '')
-    .replace(/[*_~]+/gu, '')
+    .replace(/\b(?:https?:\/\/|www\.)(?:www\.)?([^\s/)]+)[^\s)]*/giu, '$1')
+    .replace(/(?:\b[a-z]:[\\/]|~\/|(?<![\p{L}\p{M}\p{N}_/])\/)(?:[^\s\\/]+[\\/])+([^\s\\/]+)/giu, '$1')
+    .replace(/[*~]+|\b_+|_+\b/gu, '')
+    .replace(/[\p{Extended_Pictographic}\u{fe0f}\u{200d}\u{1f3fb}-\u{1f3ff}]+/gu, '')
     .replace(/\s+/gu, ' ')
     .trim()
   if (plain.length <= FALLBACK_SPEECH_CHARS) return plain
@@ -281,15 +341,31 @@ export function speakableText(markdown: string): string {
   return end > 40 ? cut.slice(0, end + 1) : `${trimmed}...`
 }
 
+/** Whole utterances that turn Live talk off. */
+const END_PHRASES: readonly string[] = [
+  'stop listening', 'goodbye', 'good bye', 'bye', 'bye bye', 'stop live talk', 'end live talk', 'exit live talk',
+  'sunna chhoda', 'sunna chhodnuhos',
+  '\u0938\u0941\u0928\u094d\u0928 \u091b\u094b\u0921', // sunna chhoda
+  '\u0938\u0941\u0928\u094d\u0928 \u091b\u094b\u0921\u094d\u0928\u0941\u0939\u094b\u0938\u094d', // sunna chhodnuhos
+  'deja de escuchar', 'para de escuchar', 'arr\u00eate d\'\u00e9couter', 'arrete d\'ecouter', 'pare de ouvir', 'parar de ouvir',
+  '\u09b6\u09cb\u09a8\u09be \u09ac\u09a8\u09cd\u09a7 \u0995\u09b0\u09c1\u09a8',
+  '\u0b95\u0bc7\u0b9f\u0bcd\u0baa\u0ba4\u0bc8 \u0ba8\u0bbf\u0bb1\u0bc1\u0ba4\u0bcd\u0ba4\u0bc1',
+  '\u505c\u6b62\u8046\u542c', '\uadf8\ub9cc \ub4e4\uc5b4', '\u062a\u0648\u0642\u0641 \u0639\u0646 \u0627\u0644\u0627\u0633\u062a\u0645\u0627\u0639',
+  '\u043f\u0435\u0440\u0435\u0441\u0442\u0430\u043d\u044c \u0441\u043b\u0443\u0448\u0430\u0442\u044c', 'berhenti mendengarkan', 'dinlemeyi b\u0131rak',
+  'stop met luisteren',
+]
+
+/** End phrases nobody says in a song or a video, accepted while the computer plays sound. */
+const EXPLICIT_END_PHRASES: readonly string[] = ['stop listening', 'stop live talk', 'end live talk', 'exit live talk']
+
+/** Whole utterances that stop the running job or the voice, and leave Live talk listening. */
+const HALT_WORDS: readonly string[] = [
+  'stop', 'stop it', 'stop that', 'stop now', 'stop talking', 'stop working', 'cancel', 'cancel it', 'cancel that', 'be quiet', 'quiet', 'never mind',
+]
+
+/** Everything that asks to stop, whether the job or Live talk itself. */
 const STOP_PHRASES: readonly string[] = [
-  'stop listening',
-  'goodbye',
-  'good bye',
-  'bye',
-  'bye bye',
-  'stop live talk',
-  'end live talk',
-  'exit live talk',
+  ...END_PHRASES,
   'ruko',
   'ruk jao',
   'rukiye',
@@ -492,21 +568,42 @@ function stripCorrectionLeadIn(text: string): string {
   }
 }
 
-/**
- * Determine whether a spoken utterance asks to end Live talk mode.
- * @param text - raw transcribed utterance.
- * @returns true for phrases like `"stop listening"` or `"goodbye"`.
- */
-export function isStopPhrase(text: string): boolean {
-  const normalized = normalizeSpoken(text)
-  if (normalized.length === 0) return false
-  const tokens = normalized.split(' ')
+/** The words of an utterance without the polite words around them. */
+function withoutEdgeFillers(text: string): string {
+  const tokens = normalizeSpoken(text).split(' ')
   let start = 0
   let end = tokens.length
   while (start < end && STOP_EDGE_FILLERS.has(tokens[start] ?? '')) start += 1
   while (end > start && STOP_EDGE_FILLERS.has(tokens[end - 1] ?? '')) end -= 1
-  if (start === end) return false
-  return STOP_PHRASES.includes(tokens.slice(start, end).join(' '))
+  return tokens.slice(start, end).join(' ')
+}
+
+/**
+ * Determine whether a whole utterance is a stop phrase, for the job or for Live talk.
+ * @param text - raw transcribed utterance.
+ * @returns true for phrases like `"stop listening"`, `"goodbye"` or `"ruko"`.
+ */
+export function isStopPhrase(text: string): boolean {
+  return STOP_PHRASES.includes(withoutEdgeFillers(text))
+}
+
+/**
+ * Determine whether a spoken utterance turns Live talk off.
+ * @param text - raw transcribed utterance.
+ * @returns true for phrases like `"stop listening"` or `"goodbye"`.
+ */
+export function isEndPhrase(text: string): boolean {
+  return END_PHRASES.includes(withoutEdgeFillers(text))
+}
+
+/**
+ * Determine whether a spoken utterance stops the running job or the voice while Live talk goes on listening.
+ * @param text - raw transcribed utterance.
+ * @returns true for `"stop"`, `"wait, stop"`, `"ruko"` or `"band karo"`.
+ */
+export function isHaltPhrase(text: string): boolean {
+  const phrase = withoutEdgeFillers(stripCorrectionLeadIn(text))
+  return HALT_WORDS.includes(phrase) || (STOP_PHRASES.includes(phrase) && !END_PHRASES.includes(phrase))
 }
 
 /**
@@ -527,11 +624,40 @@ export function classifyLiveCorrection(text: string): 'user-stop' | 'user-correc
   return undefined
 }
 
+/** Words that no request ends with, in English, Hindi and Nepali (with their Latin spellings). */
+const UNFINISHED_ENDINGS = new Set([
+  'the', 'a', 'an', 'of', 'to', 'and', 'or', 'with', 'from', 'into', 'called', 'named', 'my', 'your', 'about', 'then', 'because', 'if',
+  'aur', 'ra', 'ko', 'ka', 'ki', 'ke', 'lai', 'bata',
+  '\u0914\u0930', // aur
+  '\u0930', // ra
+  '\u0915\u094b', // ko
+  '\u0915\u093e', // ka
+  '\u0915\u0940', // ki
+  '\u0915\u0947', // ke
+  '\u0932\u093e\u0908', // lai
+  '\u092c\u093e\u091f', // bata
+])
+
+/**
+ * Whether a transcript breaks off in the middle of a sentence. Recognizers end it with a full stop all the same.
+ * @param text - what was recognized so far.
+ * @returns true when its last word needs another one.
+ */
+export function isUnfinished(text: string): boolean {
+  const words = spokenWords(text)
+  return words.length > 1 && UNFINISHED_ENDINGS.has(words.at(-1) ?? '')
+}
+
 function decodeBase64(base64: string): Uint8Array {
   const binary = atob(base64)
   const out = new Uint8Array(binary.length)
   for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i)
   return out
+}
+
+/** Whether the person or the system refused the microphone, so trying again cannot help. */
+function isMicrophoneDenied(error: Error): boolean {
+  return error.name === 'NotAllowedError' || (error as { kind?: unknown }).kind === 'permission'
 }
 
 function isAborted(signal: AbortSignal): boolean {
@@ -572,8 +698,6 @@ export class LiveTalkController {
   private speakAbort: AbortController | undefined
   /** True while the system voice speaks; browser echo cancellation does not cover it, so the microphone hears it. */
   private systemVoiceSpeaking = false
-  /** What Live talk is saying now, or said last, for telling its own voice from the person's. */
-  private spokenText = ''
   /** When Live talk last stopped speaking. */
   private spokeUntil = 0
   /** What Live talk said recently and when; `until` is infinite while it is still speaking. */
@@ -596,6 +720,20 @@ export class LiveTalkController {
   private speculationAbort: AbortController | undefined
   private speculationToken = 0
   private pendingCount = 0
+  /** Recognized words that wait for the rest of the sentence. */
+  private heldText = ''
+  private holdTimer: ReturnType<typeof setTimeout> | undefined
+  /** Counts holds, so a release that was queued for an earlier one does not send a later one. */
+  private holdToken = 0
+  /** When the oldest held words were recognized. */
+  private heldSince = 0
+  /** The person is talking right now, as far as the microphone tells. */
+  private speechActive = false
+  /** Until when speech counts as addressed because the wake phrase was said on its own. */
+  private wakeUntil = 0
+  private failureSaidAt = Number.NEGATIVE_INFINITY
+  private phraseCount = 0
+  private reconnecting = false
 
   /** @param ports - injected capture, transcription, inbox submission, TTS, speculation, and playback seams. */
   constructor(private readonly ports: LiveTalkPorts) {}
@@ -639,6 +777,9 @@ export class LiveTalkController {
     this.sessionAbort = undefined
     this.captureGeneration += 1
     this.stopSpeaking()
+    this.dropHeld()
+    this.speechActive = false
+    this.wakeUntil = 0
     const disposer = this.stopCapture
     this.stopCapture = undefined
     this.pendingCount = 0
@@ -672,6 +813,8 @@ export class LiveTalkController {
     this.state.set({ ...coreState(snap), paused: true, phase })
     this.captureGeneration += 1
     this.stopSpeaking()
+    this.dropHeld()
+    this.speechActive = false
     const disposer = this.stopCapture
     this.stopCapture = undefined
     if (disposer !== undefined) {
@@ -721,7 +864,7 @@ export class LiveTalkController {
       if (player?.setVolume !== undefined) {
         player.setVolume(DUCK_VOLUME)
         if (this.duckTimer !== undefined) clearTimeout(this.duckTimer)
-        this.duckTimer = setTimeout(() => { this.unduck() }, DUCK_RELEASE_MS)
+        this.duckTimer = setTimeout(() => { this.unduck() }, DUCK_LIMIT_MS)
         return
       }
       this.stopSpeaking()
@@ -733,11 +876,6 @@ export class LiveTalkController {
   private unduck(): void {
     if (this.duckTimer !== undefined) { clearTimeout(this.duckTimer); this.duckTimer = undefined }
     this.activePlayer?.setVolume?.(1)
-  }
-
-  /** Whether Live talk is speaking now or stopped so recently that the microphone may still carry its voice. */
-  private speakingRecently(): boolean {
-    return this.activePlayer !== undefined || this.speakAbort !== undefined || Date.now() - this.spokeUntil < ECHO_TAIL_MS
   }
 
   /**
@@ -768,7 +906,7 @@ export class LiveTalkController {
     }
     if (this.isSpeaking()) {
       // Another reply is being spoken, such as a finished background job: let it finish and speak this one next,
-      // instead of cutting it off. Speech from the person, a pause or a stop clears what is waiting.
+      // instead of cutting it off. A pause or a stop clears what is waiting.
       if (this.pendingReplies.length < MAX_PENDING_REPLIES) this.pendingReplies.push(markdown)
       return
     }
@@ -780,6 +918,31 @@ export class LiveTalkController {
         ? this.pendingReplies.shift()
         : undefined
     }
+  }
+
+  /**
+   * Speak what the Host announced: a reply as it is, anything else as a short sentence in the person's language.
+   * @param announcement - Host announcement, spoken once by its id.
+   */
+  async onAnnouncement(announcement: LiveTalkAnnouncement): Promise<void> {
+    const { id, kind, text } = announcement
+    await this.onAssistantReply(`announced-${id}`, kind === 'reply' ? text : livePhrase(kind, this.lastSpokenLanguage))
+  }
+
+  /** Say a short sentence of Live talk's own, after whatever is being spoken, or before the replies that wait. */
+  private say(phrase: LivePhrase, first = false): void {
+    this.phraseCount += 1
+    const text = livePhrase(phrase, this.lastSpokenLanguage)
+    // A reply that was just cut off goes on with the next waiting one, so the sentence has to stand in front of it.
+    if (first && this.pendingReplies.length > 0) this.pendingReplies.unshift(text)
+    else void this.onAssistantReply(`phrase-${this.phraseCount}`, text)
+  }
+
+  /** Tell the person, who may not see the screen, that a request got lost; not for every sound of a noisy room. */
+  private sayFailure(phrase: LivePhrase): void {
+    if (Date.now() - this.failureSaidAt < FAILURE_SAID_MS) return
+    this.failureSaidAt = Date.now()
+    this.say(phrase)
   }
 
   /** Whether a reply is playing or being prepared; read through a method so each read sees the current state. */
@@ -794,7 +957,6 @@ export class LiveTalkController {
   private async speakReply(markdown: string): Promise<void> {
     const abort = new AbortController()
     this.speakAbort = abort
-    this.spokenText = markdown
     const said = { text: markdown, from: Date.now(), until: Number.POSITIVE_INFINITY }
     this.recentReplies.push(said)
     while (this.recentReplies.length > 0 && Date.now() - (this.recentReplies[0]?.until ?? 0) > SPOKEN_MEMORY_MS) this.recentReplies.shift()
@@ -836,7 +998,9 @@ export class LiveTalkController {
     try {
       for (;;) {
         const next = iterator.next()
-        const step = heard ? await next : await Promise.race([
+        // A voice that fails after its first sentence is not followed by another voice reading it all again.
+        const ended = (_laterSentenceError: unknown) => ({ done: true as const, value: undefined })
+        const step = heard ? await next.catch(ended) : await Promise.race([
           next,
           new Promise<'timeout'>((resolve) => { timer = setTimeout(() => { resolve('timeout') }, firstFrameMs) }),
         ])
@@ -891,7 +1055,9 @@ export class LiveTalkController {
       if (!heard && !abort.signal.aborted) {
         this.systemVoiceSpeaking = true
         try {
-          await fallback(speakableText(markdown), this.lastSpokenLanguage, abort.signal)
+          const text = speakableText(markdown)
+          const readable = text.length > 0 ? text : livePhrase('onScreen', this.lastSpokenLanguage)
+          await fallback(readable, this.lastSpokenLanguage, abort.signal)
         } finally {
           this.systemVoiceSpeaking = false
         }
@@ -919,14 +1085,16 @@ export class LiveTalkController {
    * Process one finalized spoken utterance WAV synchronously in queue order.
    * Exposed for deterministic tests alongside automatic VAD capture callbacks.
    * @param wav - canonical 16 kHz mono PCM16 WAV bytes.
+   * @param continued - the person is still talking, and the rest of the request follows.
    * @returns promise settling after the utterance has been transcribed and handled.
    */
-  enqueueUtterance(wav: Uint8Array): Promise<void> {
+  enqueueUtterance(wav: Uint8Array, continued = false): Promise<void> {
     const snap = this.state.getSnapshot()
     if (!snap.active || snap.paused) return this.utteranceQueue
     // When the speech was heard: it ended a pause ago, and lasted as long as the 16 kHz 16-bit WAV after its header.
     const heardTo = Date.now() - UTTERANCE_SILENCE_MS
     const heard = { from: heardTo - Math.max(0, wav.byteLength - 44) / 32, to: heardTo }
+    this.speechActive = continued
     this.cancelSpeculation('stale')
     // The utterance a pause ended reuses the recognition that started early in that same pause.
     const early = this.early
@@ -934,7 +1102,7 @@ export class LiveTalkController {
     this.pendingCount += 1
     this.state.set({ ...this.state.getSnapshot(), pendingUtterances: this.pendingCount })
     this.utteranceQueue = this.utteranceQueue
-      .then(() => this.processUtterance(wav, early?.result, heard))
+      .then(() => this.processUtterance(wav, early?.result, heard, continued))
       .catch(() => {
         // Keep the serialized utterance queue alive after an individual transcription failure.
       })
@@ -1008,7 +1176,68 @@ export class LiveTalkController {
     this.early = undefined
   }
 
-  private async processUtterance(wav: Uint8Array, early?: Promise<LiveTranscript>, heard?: { from: number; to: number }): Promise<void> {
+  /** Back to what Live talk was doing before it listened to something that was no request. */
+  private settlePhase(error?: string): void {
+    const latest = this.state.getSnapshot()
+    if (!latest.active) return
+    const phase: LiveTalkPhase = this.isSpeaking() ? 'speaking' : this.ports.isTurnRunning() ? 'working' : 'listening'
+    this.state.set({ ...latest, phase, ...error === undefined ? {} : { error } })
+  }
+
+  /** The sound was no request: bring the voice back, and send words that waited for more. */
+  private async ignoreUtterance(error?: string): Promise<void> {
+    this.unduck()
+    this.settlePhase(error)
+    if (this.heldText.length === 0) return
+    // An "um" or a cough is no reason to send half a sentence, or one the person is still speaking.
+    if (this.speechActive) this.waitForMore(JOIN_WAIT_MS)
+    else if (isUnfinished(this.heldText)) this.waitForMore(UNFINISHED_WAIT_MS)
+    else await this.releaseHeld()
+  }
+
+  private dropHeld(): void {
+    if (this.holdTimer !== undefined) { clearTimeout(this.holdTimer); this.holdTimer = undefined }
+    this.holdToken += 1
+    this.heldText = ''
+    this.heldSince = 0
+  }
+
+  /** Keep recognized words until the rest of the sentence arrives, or nothing more comes. */
+  private hold(text: string, waitMs: number): void {
+    const since = this.heldSince === 0 ? Date.now() : this.heldSince
+    this.dropHeld()
+    this.heldText = text
+    this.heldSince = since
+    this.waitForMore(waitMs)
+    this.settlePhase()
+  }
+
+  private waitForMore(waitMs: number): void {
+    if (this.holdTimer !== undefined) clearTimeout(this.holdTimer)
+    const token = this.holdToken
+    this.holdTimer = setTimeout(() => {
+      this.holdTimer = undefined
+      // The rest is being spoken right now; its utterance, or the news that it was only a noise, ends the wait.
+      if (this.speechActive && Date.now() - this.heldSince < CONTINUED_WAIT_MS) {
+        this.waitForMore(JOIN_WAIT_MS)
+        return
+      }
+      this.utteranceQueue = this.utteranceQueue.then(async () => {
+        if (token === this.holdToken) await this.releaseHeld()
+      }).catch((_reportedInState: unknown) => undefined)
+    }, waitMs)
+  }
+
+  /** Send held words when nothing more belongs to them. */
+  private async releaseHeld(): Promise<void> {
+    const text = this.heldText
+    this.dropHeld()
+    const signal = this.sessionAbort?.signal
+    if (text.length > 0 && signal !== undefined && !signal.aborted) await this.submit(text, signal)
+  }
+
+  private async processUtterance(wav: Uint8Array, early?: Promise<LiveTranscript>, heard?: { from: number; to: number },
+    continued = false): Promise<void> {
     const signal = this.sessionAbort?.signal
     const initial = this.state.getSnapshot()
     if (signal === undefined || signal.aborted || !initial.active || initial.paused) return
@@ -1022,10 +1251,9 @@ export class LiveTalkController {
         ? await this.ports.transcribe(wav, signal, context)
         : await early.catch(() => this.ports.transcribe(wav, signal, context))
     } catch (error) {
-      const latest = this.state.getSnapshot()
-      if (isAborted(signal) || !latest.active) return
-      const message = error instanceof Error ? error.message : String(error)
-      this.state.set({ ...latest, phase: this.ports.isTurnRunning() ? 'working' : 'listening', error: message })
+      if (isAborted(signal) || !this.state.getSnapshot().active) return
+      await this.ignoreUtterance(error instanceof Error ? error.message : String(error))
+      this.sayFailure('notHeard')
       return
     }
     const afterTranscribe = this.state.getSnapshot()
@@ -1033,17 +1261,7 @@ export class LiveTalkController {
     let text = transcript.text.trim()
     // Music, room noise and recognizer phantoms become text too; none of it is a request. Stop phrases still count.
     if (text.length === 0 || (isNonSpeechTranscript(text) && !isStopPhrase(text))) {
-      this.unduck()
-      this.state.set({ ...afterTranscribe, phase: this.activePlayer !== undefined ? 'speaking' : this.ports.isTurnRunning() ? 'working' : 'listening' })
-      return
-    }
-    if (transcript.language !== undefined && transcript.language.length > 0) {
-      this.lastSpokenLanguage = transcript.language
-    }
-
-    if (isStopPhrase(text)) {
-      this.cancelSpeculation('stale')
-      await this.stop()
+      await this.ignoreUtterance()
       return
     }
 
@@ -1051,65 +1269,124 @@ export class LiveTalkController {
     // Measured from when the speech was heard, not when its transcript arrived: a slow transcript of its own reply
     // can arrive seconds after the reply ended.
     const span = heard ?? { from: Date.now(), to: Date.now() }
-    const echoes = this.recentReplies.filter(said => span.from <= said.until + ECHO_TAIL_MS && span.to >= said.from)
-    if ((this.speakingRecently() && isOwnVoice(text, this.spokenText)) || echoes.some(said => isOwnVoice(text, said.text))) {
-      this.unduck()
-      const latest = this.state.getSnapshot()
-      if (latest.phase === 'thinking') this.state.set({ ...latest, phase: this.activePlayer !== undefined ? 'speaking' : this.ports.isTurnRunning() ? 'working' : 'listening' })
+    const short = spokenWords(text).length <= ECHO_SHORT_WORDS
+    const echoes = this.recentReplies.filter(said => span.to >= said.from - UTTERANCE_SILENCE_MS
+      && (short ? span.to <= said.until + ECHO_END_MS : span.from <= said.until + ECHO_TAIL_MS))
+    // "Stop" has to work although the reply contains the word: a wrong stop costs less than one that is not heard.
+    const command = isHaltPhrase(afterWakePhrase(text) ?? text) || isEndPhrase(text)
+    if (echoes.some(said => (!command || spokenWords(said.text).length <= ECHO_SHORT_WORDS + 1)
+      && [said.text, ...ON_SCREEN_PHRASES].some(spoken => isOwnVoice(text, spoken)))) {
+      await this.ignoreUtterance()
       return
     }
+
+    const request = afterWakePhrase(text)
     // Music or video the computer plays is heard as speech too: while it plays, only a request that starts with the
     // wake phrase counts. Speech overlapping Live talk's own voice is judged by the echo check above instead.
-    if (echoes.length === 0 && this.ports.outputPeak !== undefined) {
-      const peak = await this.ports.outputPeak(span.from, span.to).catch(() => undefined)
+    if (request === undefined && span.from > this.wakeUntil && this.heldText.length === 0
+      && !EXPLICIT_END_PHRASES.includes(withoutEdgeFillers(text))
+      && this.ports.outputPeak !== undefined
+      && !this.recentReplies.some(said => span.from <= said.until + ECHO_START_MS && span.to >= said.from)) {
+      const peak = await this.ports.outputPeak(span.from, span.to).catch((_meterUnavailable: unknown) => undefined)
       if (peak !== undefined && peak >= MEDIA_PEAK) {
-        const request = afterWakePhrase(text)
-        if (request === undefined || request.length === 0) {
-          this.unduck()
-          const latest = this.state.getSnapshot()
-          this.state.set({
-            ...latest,
-            phase: this.activePlayer !== undefined ? 'speaking' : this.ports.isTurnRunning() ? 'working' : 'listening',
-            error: 'Music or video is playing, so speech was ignored. Start with "Hack Dev" to give a request.',
-          })
-          return
-        }
-        text = request
+        await this.ignoreUtterance('Music or video is playing, so speech was ignored. Start with "Hack Dev" to give a request.')
+        return
       }
     }
-    if (this.activePlayer !== undefined || this.speakAbort !== undefined) this.stopSpeaking()
+    if (transcript.language !== undefined && transcript.language.length > 0) this.lastSpokenLanguage = transcript.language
+    if (request !== undefined) {
+      if (request.length === 0) {
+        this.wakeUntil = Date.now() + WAKE_WINDOW_MS
+        if (this.isSpeaking()) this.stopSpeaking(false)
+        this.settlePhase()
+        // Someone who goes straight on with the request needs no answer; anyone else hears it before waiting replies.
+        if (!this.speechActive) this.say('yes', true)
+        return
+      }
+      text = request
+    }
+    this.wakeUntil = 0
+    if (isEndPhrase(text)) {
+      this.cancelSpeculation('stale')
+      await this.stop()
+      void this.ports.speakFallback?.(livePhrase('off', this.lastSpokenLanguage), this.lastSpokenLanguage, AbortSignal.timeout(FAREWELL_MS))
+        .catch((_farewellNotSpoken: unknown) => undefined)
+      return
+    }
+    // With nothing running and nothing being said, "band karo" is about something else, such as the music.
+    if (isHaltPhrase(text) && (this.heldText.length > 0 || this.ports.isTurnRunning() || this.isSpeaking())) {
+      await this.halt(text)
+      return
+    }
+    if (this.isSpeaking()) this.stopSpeaking(false)
 
+    // The recognizer closed the first part like a whole sentence.
+    const whole = this.heldText.length === 0 ? text : `${this.heldText.replace(/[.?!\u0964\u2026]+$/u, '')} ${text}`
+    this.dropHeld()
+    // The person paused for breath and is already going on: both parts are one request.
+    const waitMs = continued ? CONTINUED_WAIT_MS : this.speechActive ? JOIN_WAIT_MS : isUnfinished(whole) ? UNFINISHED_WAIT_MS : 0
+    if (waitMs > 0) {
+      this.hold(whole, waitMs)
+      return
+    }
+    await this.submit(whole, signal)
+  }
+
+  /** Stop the voice and the running turn, and go on listening. */
+  private async halt(text: string): Promise<void> {
+    const running = this.ports.isTurnRunning()
+    const held = this.heldText.length > 0
+    this.stopSpeaking()
+    this.dropHeld()
+    this.report(text, 'user-stop', running ? 'steer' : 'queue', running, ['voice-correction'])
+    if (running && this.ports.cancelTurn !== undefined) {
+      try {
+        await this.ports.cancelTurn()
+      } catch (error) {
+        this.settlePhase(error instanceof Error ? error.message : String(error))
+        this.sayFailure('notSent')
+        return
+      }
+      this.say('stopped')
+    } else if (held) this.say('stopped')
+    this.settlePhase()
+  }
+
+  /** Report a correction for self-improvement; a failure to do so never interrupts the conversation. */
+  private report(utterance: string, reason: NonNullable<LiveTalkOutcomeRequest['reason']>, deliveryMode: 'steer' | 'queue',
+    interruptedTurn: boolean, signals: readonly string[]): void {
+    void this.ports.reportOutcome?.({
+      sessionId: this.ports.sessionId,
+      kind: 'failed',
+      utterance,
+      reason,
+      deliveryMode,
+      interruptedTurn,
+      ...(signals.length === 0 ? {} : { signals }),
+      ...this.lastSpokenLanguage === undefined ? {} : { language: this.lastSpokenLanguage },
+    }).catch((_telemetryOnly: unknown) => undefined)
+  }
+
+  /** Send one complete request into the conversation. */
+  private async submit(text: string, signal: AbortSignal): Promise<void> {
     // Detect live correction or repeated request signals for V7 self-improvement.
     const correction = classifyLiveCorrection(text)
     const normalizedCurrent = normalizeSpoken(text)
     const isRepeat = normalizedCurrent.length >= 6 && normalizedCurrent === normalizeSpoken(this.lastUserUtterance)
-    const turnRunning = this.ports.isTurnRunning()
-    const mode: 'steer' | 'queue' = turnRunning ? 'steer' : 'queue'
+    const mode: 'steer' | 'queue' = this.ports.isTurnRunning() ? 'steer' : 'queue'
     const interruptedTurn = mode === 'steer'
-    const signals: string[] = []
-    if (interruptedTurn) signals.push('mid-task-steer')
-    if (correction !== undefined) signals.push('voice-correction')
-    if (isRepeat) signals.push('repeated-request')
-    if (this.ports.reportOutcome !== undefined && (correction !== undefined || isRepeat)) {
-      void this.ports.reportOutcome({
-        sessionId: this.ports.sessionId,
-        kind: 'failed',
-        utterance: text,
-        reason: correction ?? 'repeated-request',
-        deliveryMode: mode,
-        interruptedTurn,
-        ...(signals.length === 0 ? {} : { signals }),
-        ...this.lastSpokenLanguage === undefined ? {} : { language: this.lastSpokenLanguage },
-      }).catch(() => {
-        // Outcome telemetry failures never interrupt live voice conversation.
-      })
+    if (correction !== undefined || isRepeat) {
+      this.report(text, correction ?? 'repeated-request', mode, interruptedTurn, [
+        ...interruptedTurn ? ['mid-task-steer'] : [],
+        ...correction === undefined ? [] : ['voice-correction'],
+        ...isRepeat ? ['repeated-request'] : [],
+      ])
     }
     this.lastUserUtterance = text
     this.lastUserUtteranceAt = Date.now()
 
-    const beforeSend = this.state.getSnapshot()
     this.state.set({
-      ...coreState(beforeSend),
+      ...coreState(this.state.getSnapshot()),
       phase: 'working',
       lastTranscript: text,
       lastDeliveryMode: mode,
@@ -1119,10 +1396,9 @@ export class LiveTalkController {
     try {
       await this.ports.sendMessage(text, mode)
     } catch (error) {
-      const latest = this.state.getSnapshot()
-      if (isAborted(signal) || !latest.active) return
-      const message = error instanceof Error ? error.message : String(error)
-      this.state.set({ ...latest, phase: this.ports.isTurnRunning() ? 'working' : 'listening', error: message })
+      if (isAborted(signal) || !this.state.getSnapshot().active) return
+      this.settlePhase(error instanceof Error ? error.message : String(error))
+      this.sayFailure('notSent')
     }
   }
 
@@ -1133,9 +1409,15 @@ export class LiveTalkController {
         if (generation !== this.captureGeneration) return
         this.handleSpeechStart()
       },
-      onUtterance: (wav) => {
+      onUtterance: (wav, continued) => {
         if (generation !== this.captureGeneration) return
-        void this.enqueueUtterance(wav)
+        void this.enqueueUtterance(wav, continued)
+      },
+      onSpeechDropped: () => {
+        if (generation !== this.captureGeneration) return
+        this.speechActive = false
+        this.cancelSpeculation('stale')
+        this.utteranceQueue = this.utteranceQueue.then(() => this.ignoreUtterance()).catch((_reportedInState: unknown) => undefined)
       },
       onEarlyPause: (wav) => {
         if (generation !== this.captureGeneration) return
@@ -1151,14 +1433,7 @@ export class LiveTalkController {
       },
       onError: (error) => {
         if (generation !== this.captureGeneration) return
-        const message = error.message
-        const snap = this.state.getSnapshot()
-        this.state.set({ ...snap, active: false, phase: 'idle', paused: false, speculation: 'idle', pendingUtterances: 0, error: message })
-        void this.stop().finally(() => {
-          const current = this.state.getSnapshot()
-          // stop() clears transient state; restore the capture failure unless a newer session already replaced it.
-          if (!current.active && current.error === undefined) this.state.set({ ...current, error: message })
-        })
+        void this.reconnect(error, signal)
       },
     })
     if (isAborted(signal) || generation !== this.captureGeneration) {
@@ -1167,12 +1442,64 @@ export class LiveTalkController {
       }
       return
     }
+    const previous = this.stopCapture
     this.stopCapture = disposer
+    await previous?.().catch((_alreadyReleased: unknown) => undefined)
+  }
+
+  /**
+   * Open the microphone again after it was lost, for example when a headset is unplugged or the computer slept. Speech
+   * already heard is still handled. Live talk ends only when the microphone may not be used or stays away.
+   */
+  private async reconnect(lost: Error, signal: AbortSignal): Promise<void> {
+    if (this.reconnecting) return
+    this.reconnecting = true
+    this.captureGeneration += 1
+    let generation = this.captureGeneration
+    this.dropEarlyTranscription()
+    this.speechActive = false
+    const disposer = this.stopCapture
+    this.stopCapture = undefined
+    this.settlePhase('The microphone was lost. Looking for it again.')
+    let failure = lost
+    try {
+      await disposer?.().catch((_alreadyReleased: unknown) => undefined)
+      for (const delayMs of RECONNECT_DELAYS_MS) {
+        if (isMicrophoneDenied(failure)) break
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, delayMs)
+          signal.addEventListener('abort', () => { clearTimeout(timer); resolve() }, { once: true })
+        })
+        const snap = this.state.getSnapshot()
+        // A pause ended this search, and the resume after it opened the microphone itself.
+        if (isAborted(signal) || !snap.active || snap.paused || generation !== this.captureGeneration) return
+        generation += 1
+        try {
+          await this.openCapture(signal)
+          this.state.set(coreState(this.state.getSnapshot(), false))
+          return
+        } catch (error) {
+          failure = error instanceof Error ? error : lost
+        }
+      }
+    } finally {
+      this.reconnecting = false
+    }
+    if (isAborted(signal)) return
+    // Whoever follows the state sees the reason together with the end.
+    this.state.set({
+      active: false, phase: 'idle', paused: false, speculation: 'idle', pendingUtterances: 0, error: failure.message,
+    })
+    await this.stop()
+    const current = this.state.getSnapshot()
+    if (!current.active && current.error === undefined) this.state.set({ ...current, error: failure.message })
   }
 
   private handleSpeechStart(): void {
     const snap = this.state.getSnapshot()
-    if (!snap.active || snap.paused || this.systemVoiceSpeaking) return
+    if (!snap.active || snap.paused) return
+    this.speechActive = true
+    if (this.systemVoiceSpeaking) return
     this.bargeIn()
     this.startSpeculation()
   }
@@ -1265,10 +1592,9 @@ export class LiveTalkController {
     this.state.set({ ...snap, speculation: status })
   }
 
-  private stopSpeaking(): void {
-    // Whatever stops the current reply (the person speaking, a pause or a stop) also drops the replies waiting behind it;
-    // they stay on screen.
-    this.pendingReplies.length = 0
+  /** @param dropWaiting - false when the person only talked over one reply: the ones behind it are still news. */
+  private stopSpeaking(dropWaiting = true): void {
+    if (dropWaiting) this.pendingReplies.length = 0
     if (this.duckTimer !== undefined) { clearTimeout(this.duckTimer); this.duckTimer = undefined }
     if (this.drainTimer !== undefined) {
       clearTimeout(this.drainTimer)

@@ -9,7 +9,10 @@ export {
   afterWakePhrase,
   MEDIA_PEAK,
   speakableText,
+  isEndPhrase,
+  isHaltPhrase,
   isStopPhrase,
+  isUnfinished,
   LiveTalkController,
   type LiveAudioFrame,
   type LiveCaptureCallbacks,
@@ -20,7 +23,10 @@ export {
   type LiveTalkState,
   type LiveTalkSpeculationStatus,
 } from './controller.ts'
+export { livePhrase, type LivePhrase } from './phrases.ts'
 export type {
+  LiveTalkAnnouncement,
+  LiveTalkAnnouncementKind,
   LiveTalkCuaActionEvent,
   LiveTalkCuaActionTarget,
   LiveTalkCuaBeforeActionEvent,

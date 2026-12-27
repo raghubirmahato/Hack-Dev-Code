@@ -362,11 +362,51 @@ describe('Live talk capture failures', () => {
     await controller.start()
     expect(controller.state.getSnapshot()).toMatchObject({ active: true })
 
+    // The person withdrew the permission, so opening the microphone again cannot work.
+    const denied = Object.assign(new Error('microphone denied'), { kind: 'permission' })
+    options.startCapture.mockRejectedValue(denied)
     capture.callbacks?.onError(new Error('microphone unplugged'))
     await vi.waitFor(() => {
-      expect(controller.state.getSnapshot()).toMatchObject({ active: false, phase: 'idle', error: 'microphone unplugged' })
-    })
+      expect(controller.state.getSnapshot()).toMatchObject({ active: false, phase: 'idle', error: 'microphone denied' })
+    }, { timeout: 3_000 })
     expect(capture.disposed).toBe(1)
     expect(options.setHostActive).toHaveBeenLastCalledWith(sid, false)
+  })
+
+  it('opens the microphone again after it was lost and goes on listening', async () => {
+    const capture = captureHarness()
+    const options = baseOptions(brandString<SessionId>('capture-lost'), capture)
+    options.transcribe.mockResolvedValue({ text: 'open the calculator' })
+    const controller = new LiveTalkController(options)
+    await controller.start()
+    capture.callbacks?.onError(new Error('interrupted'))
+    expect(controller.state.getSnapshot()).toMatchObject({ active: true, error: expect.stringContaining('microphone was lost') as string })
+    await vi.waitFor(() => {
+      expect(controller.state.getSnapshot().error).toBeUndefined()
+    }, { timeout: 3_000 })
+    capture.callbacks?.onUtterance(new Uint8Array(8))
+    await vi.waitFor(() => { expect(options.sendMessage).toHaveBeenCalledWith('open the calculator', 'queue') })
+    await controller.stop()
+  })
+
+  it('opens one microphone when Live talk is paused and resumed while it looks for the lost one', async () => {
+    vi.useFakeTimers()
+    try {
+      const capture = captureHarness()
+      const options = baseOptions(brandString<SessionId>('capture-once'), capture)
+      const controller = new LiveTalkController(options)
+      await controller.start()
+      capture.callbacks?.onError(new Error('interrupted'))
+      await vi.advanceTimersByTimeAsync(100)
+      await controller.pause()
+      await controller.resume()
+      const opened = options.startCapture.mock.calls.length
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(options.startCapture.mock.calls).toHaveLength(opened)
+      await controller.stop()
+      expect(capture.disposed).toBe(opened)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

@@ -424,6 +424,18 @@ describe('speech-to-text-whisper', () => {
     aborted.abort(new Error('caller cancelled'))
     await expect(ctx.speechToText.transcribe(hiSpec, aborted.signal)).rejects.toThrow('caller cancelled')
 
+    // Cancelling a recognition that already runs, as when speech resumes after a short pause, settles at once and keeps
+    // the worker with its loaded model: the next recording does not wait for a new process.
+    const starts = phases.length
+    const cancelled = new AbortController()
+    const running = ctx.speechToText.transcribe(hiSpec, cancelled.signal)
+    await new Promise<void>((resolveSoon) => { setTimeout(resolveSoon, 5) })
+    cancelled.abort(new Error('speech resumed'))
+    await running.catch((error: unknown) => { expect(String(error)).toContain('speech resumed') })
+    expect(ctx.speechToText.snapshot().providers[0]?.preparation.phase).toBe('ready')
+    expect((await ctx.speechToText.transcribe(hiSpec, new AbortController().signal)).text).toBe('heard:hi')
+    expect(phases).toHaveLength(starts)
+
     // HMR disposal removes whisper-local cleanly from ctx.speechToText.
     await whisperFiber.dispose()
     expect(ctx.speechToText.listProviders()).toHaveLength(0)

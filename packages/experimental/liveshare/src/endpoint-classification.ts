@@ -223,6 +223,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'speech/configure': 'owner-only', // owner voice input
   'speech/transcribePhrase': 'owner-only', // owner live phrase dictation
   'liveTalk/isActive': 'owner-only', // owner live talk status
+  'liveTalk/announcementsAfter': 'owner-only', // owner live talk replies, spoken only on the owner's device
   'liveTalk/latestReply': 'owner-only', // owner live talk reply text, spoken only on the owner's device
   'liveTalk/overlayState': 'owner-only', // owner live talk overlay state on the owner's screen
   'liveTalk/prefetch': 'owner-only', // owner live talk prefetch on the owner's device
@@ -239,6 +240,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'readAloud/sample': 'owner-only', // owner read-aloud; billed to the owner
   'readAloud/speakText': 'owner-only', // owner live-talk speech output
   'readAloud/synthesize': 'owner-only', // owner read-aloud
+  'readAloud/warmVoices': 'owner-only', // loads local voices on the owner's computer
   'claudeCodeMods/pressBand': 'owner-only', // owner Claude Code mods UI
   'claudeCodeMods/watchBand': 'owner-only', // owner Claude Code mods UI
   'cotTranslation/limits': 'owner-only', // owner chain-of-thought translation UI

@@ -40,5 +40,5 @@ Independent: synthesis sends no model request and leaves every request prefix un
 ## Known Limitations and Deferred Work
 
 - **Dataset licence terms** — voices are downloaded on demand by the user and never bundled; downstream commercial redistribution of weights must respect each upstream `MODEL_CARD` dataset licence (`CC-BY-NC-SA-4.0`, `CC-BY-SA-4.0`, or IITM IndicTTS).
-- **First use needs the network** — each voice archive is downloaded and SHA-256 verified on its first synthesis; offline use before that fails with `service-unavailable`.
+- **First use needs the network** — each voice archive is downloaded and SHA-256 verified on its first synthesis; offline use before that fails with `service-unavailable`. The download belongs to the provider: a reply that is cut off does not stop it, and an interrupted one goes on where it ended. Live talk speaks with the system voice meanwhile.
 - **CPU only** — inference runs on ONNX Runtime CPU threads (`threads`), with no GPU path.

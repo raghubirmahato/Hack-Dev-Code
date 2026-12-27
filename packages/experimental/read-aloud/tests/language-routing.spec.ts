@@ -24,6 +24,8 @@ afterEach(async () => { await Promise.all(roots.splice(0).map(root => root.fiber
 
 const HINDI_TEXT = '\u0928\u092e\u0938\u094d\u0924\u0947, \u0906\u091c \u0915\u093e \u0915\u093e\u092e \u092a\u0942\u0930\u093e \u0939\u094b \u0917\u092f\u093e \u0939\u0948\u0964'
 const NEPALI_TEXT = '\u0928\u092e\u0938\u094d\u0924\u0947, \u0924\u092a\u093e\u0908\u0902\u0915\u094b \u0915\u093e\u092e \u092a\u0942\u0930\u093e \u092d\u092f\u094b\u0964'
+/** "Namaste", the same word in Hindi and Nepali. */
+const SHARED_TEXT = '\u0928\u092e\u0938\u094d\u0924\u0947'
 const ENGLISH_TEXT = 'Done, YouTube is playing the song now.'
 
 describe('V4 language-aware TTS routing and per-language overrides', () => {
@@ -35,16 +37,22 @@ describe('V4 language-aware TTS routing and per-language overrides', () => {
     expect(detectSpeechLanguage(ENGLISH_TEXT)).toBe('en')
     expect(detectSpeechLanguage(HINDI_TEXT)).toBe('hi')
     expect(detectSpeechLanguage(NEPALI_TEXT)).toBe('ne')
-    expect(detectSpeechLanguage(HINDI_TEXT, { conversationLanguage: 'ne-NP' })).toBe('ne')
-    expect(detectSpeechLanguage(HINDI_TEXT, { lastDetectedSpeechLanguage: 'ne' })).toBe('ne')
-    expect(detectSpeechLanguage(NEPALI_TEXT, { conversationLanguage: 'hi' })).toBe('hi')
+    // The reply's own words decide; the hint counts only for words both languages share.
+    expect(detectSpeechLanguage(HINDI_TEXT, { lastDetectedSpeechLanguage: 'ne' })).toBe('hi')
+    expect(detectSpeechLanguage(NEPALI_TEXT, { conversationLanguage: 'hi' })).toBe('ne')
+    expect(detectSpeechLanguage(SHARED_TEXT, { conversationLanguage: 'ne-NP' })).toBe('ne')
+    expect(detectSpeechLanguage(SHARED_TEXT, { lastDetectedSpeechLanguage: 'hi' })).toBe('hi')
+
+    // "YouTube par Shape of You chal raha hai": mostly English letters, but a Hindi sentence.
+    expect(detectSpeechLanguage('YouTube \u092a\u0930 Shape of You by Ed Sheeran \u091a\u0932 \u0930\u0939\u093e \u0939\u0948')).toBe('hi')
+    expect(detectSpeechLanguage('Done, YouTube is playing \u0930\u0947\u0936\u092e \u092b\u093f\u0930\u093f\u0930\u0940 for you.')).toBe('en')
 
     // Long replies are summarized concisely for live talk while short replies stay untouched.
     expect(summarizeForSpeech(ENGLISH_TEXT)).toBe(ENGLISH_TEXT)
     const longReply = `${ENGLISH_TEXT} `.repeat(15)
     const shortSpoken = summarizeForSpeech(longReply, 120)
     expect(shortSpoken.length).toBeLessThanOrEqual(120)
-    expect(shortSpoken).toBe(ENGLISH_TEXT)
+    expect(shortSpoken).toBe(`${ENGLISH_TEXT} ${ENGLISH_TEXT} ${ENGLISH_TEXT}`)
   })
 
   it('routes Latin to Kokoro, Devanagari to Piper Hindi/Nepali, and honors per-language overrides', async () => {

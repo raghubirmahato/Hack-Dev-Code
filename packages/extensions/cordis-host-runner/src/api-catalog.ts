@@ -3555,9 +3555,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote outputPeak(request: LiveTalkOutputPeakRequest): LiveTalkOutputPeak',
-        description: 'The loudest sound the computer played between two moments, for telling music or video from speech in the room.',
+        description: 'The level the computer\'s sound kept up between two moments, for telling music or video from speech in the room.',
         parameters: [{ name: 'request', description: 'the Session and the span, in milliseconds since the epoch.' }],
-        returns: 'the peak level from 0 to 1, or null where the level cannot be read.',
+        returns: 'the sustained level from 0 to 1, or null where the level cannot be read.',
       },
       {
         signature: '@Remote isActive(request: LiveTalkQueryRequest): LiveTalkSessionState',
@@ -3570,6 +3570,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'The newest assistant reply with text of an active Live talk Session, so the Client can speak it once the turn ends. Replies are noted as they are appended while Live talk is on; a Session that is not in Live talk answers nothing.',
         parameters: [{ name: 'request', description: 'the Session to read.' }],
         returns: 'the reply\'s log position and text, or nothing when no reply has arrived since Live talk started.',
+      },
+      {
+        signature: '@Remote announcementsAfter(request: LiveTalkAnnouncementsRequest): readonly LiveTalkAnnouncement[]',
+        description: 'Read what the Client has not spoken yet.',
+        parameters: [{ name: 'request', description: 'Session id and the last spoken announcement.' }],
+        returns: 'later announcements, oldest first.',
       },
       {
         signature: '@Remote reportTurnOutcome(request: LiveTalkOutcomeRequest): void',
@@ -4867,6 +4873,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Synthesize a short spoken reply directly for Live talk using script/language-aware voice routing.',
         parameters: [{ name: 'request', description: 'reply text, optional language hint, and optional summarization flag.' }, { name: 'signal', description: 'Client cancellation (e.g. barge-in stops synthesis immediately).' }],
         returns: 'PCM audio frames annotated with their provider\'s `sampleRate`.',
+      },
+      {
+        signature: '@Remote warmVoices(): Promise<void>',
+        description: 'Load the voices that are already on this computer, so the first Live talk reply does not wait for them. The voice for English is downloaded when it is missing; Hindi and Nepali ones are downloaded with their first reply.',
+        parameters: [],
       },
     ],
   },
@@ -6842,6 +6853,17 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Apply the configured provider and the voice preference, and capture both. A missing provider, a text over the provider\'s limit, and a named voice the provider does not offer fail explicitly.',
         parameters: [{ name: 'request', description: 'complete text to speak and optionally its voice.' }],
         returns: 'provider-pinned input for synthesize().',
+      },
+      {
+        signature: 'voiceState(providerId: SynthesisProviderId, voice: string): VoiceState',
+        description: 'Read how soon a voice can speak.',
+        parameters: [{ name: 'providerId', description: 'registered provider.' }, { name: 'voice', description: 'one of its voices.' }],
+        returns: '`ready` for a provider that needs no preparation.',
+      },
+      {
+        signature: 'async prepareVoice(providerId: SynthesisProviderId, voice: string, installedOnly: boolean = false): Promise<void>',
+        description: 'Load a voice ahead of its first text, downloading it when needed. Cancelling a reply does not stop this.',
+        parameters: [{ name: 'providerId', description: 'registered provider.' }, { name: 'voice', description: 'one of its voices.' }, { name: 'installedOnly', description: 'do nothing when the voice would have to be downloaded.' }],
       },
       {
         signature: 'synthesize(spec: SynthesisSpec, signal: AbortSignal): AsyncIterable<Uint8Array>',
@@ -9374,7 +9396,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'BlockedAppEntry',
-    declaration: 'export interface BlockedAppEntry {\n    name: string;\n    executable?: string | undefined;\n    packageId?: string | undefined;\n    programs?: readonly string[] | undefined;\n}',
+    declaration: 'export interface BlockedAppEntry {\n    name: string;\n    executable?: string | undefined;\n    packageId?: string | undefined;\n    programs?: readonly string[] | undefined;\n    webApp?: boolean | undefined;\n}',
   },
   {
     name: 'Box',
@@ -12157,6 +12179,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ListVersionsOptions {\n    readonly registry?: Registry;\n}',
   },
   {
+    name: 'LiveTalkAnnouncement',
+    declaration: 'export interface LiveTalkAnnouncement {\n    readonly id: number;\n    readonly kind: LiveTalkAnnouncementKind;\n    readonly text: string;\n}',
+  },
+  {
+    name: 'LiveTalkAnnouncementKind',
+    declaration: 'export type LiveTalkAnnouncementKind = \'reply\' | \'failed\' | \'approval\';',
+  },
+  {
+    name: 'LiveTalkAnnouncementsRequest',
+    declaration: 'export interface LiveTalkAnnouncementsRequest {\n    readonly sessionId: SessionId;\n    readonly after: number;\n}',
+  },
+  {
     name: 'LiveTalkCalloutAnnotation',
     declaration: 'export interface LiveTalkCalloutAnnotation {\n    readonly id: string;\n    readonly index: number;\n    readonly text: string;\n    readonly rect?: LiveTalkOverlayRect;\n    readonly at?: LiveTalkOverlayPoint;\n}',
   },
@@ -12250,7 +12284,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LiveTalkOverlaySnapshot',
-    declaration: 'export interface LiveTalkOverlaySnapshot {\n    readonly sessionId: SessionId;\n    readonly active: boolean;\n    readonly revision: number;\n    readonly phase: string;\n    readonly statusText?: string;\n    readonly control: LiveTalkOverlayControlState;\n    readonly annotations: LiveTalkOverlayAnnotations;\n    readonly updatedAt: number;\n}',
+    declaration: 'export interface LiveTalkOverlaySnapshot {\n    readonly sessionId: SessionId;\n    readonly active: boolean;\n    readonly revision: number;\n    readonly phase: string;\n    readonly statusText?: string;\n    readonly control: LiveTalkOverlayControlState;\n    readonly annotations: LiveTalkOverlayAnnotations;\n    readonly updatedAt: number;\n    readonly announced: number;\n}',
   },
   {
     name: 'LiveTalkOverlayTone',
@@ -15598,7 +15632,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SynthesisProvider',
-    declaration: 'export interface SynthesisProvider {\n    readonly info: SynthesisProviderInfo;\n    readonly availability?: SynthesisAvailabilitySource;\n    synthesize(input: SynthesisInput, signal: AbortSignal): AsyncIterable<Uint8Array>;\n}',
+    declaration: 'export interface SynthesisProvider {\n    readonly info: SynthesisProviderInfo;\n    readonly availability?: SynthesisAvailabilitySource;\n    synthesize(input: SynthesisInput, signal: AbortSignal): AsyncIterable<Uint8Array>;\n    voiceState?(voice: string): VoiceState;\n    prepare?(voice: string, installedOnly: boolean): Promise<void>;\n}',
   },
   {
     name: 'SynthesisProviderId',
@@ -16298,7 +16332,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'UpsertPlaybookInput',
-    declaration: 'export interface UpsertPlaybookInput {\n    readonly name: string;\n    readonly domain?: string;\n    readonly trigger: string;\n    readonly steps: readonly string[];\n    readonly keepFailures?: boolean;\n}',
+    declaration: 'export interface UpsertPlaybookInput {\n    readonly name: string;\n    readonly domain?: string;\n    readonly trigger: string;\n    readonly steps: readonly string[];\n    readonly keepFailures?: boolean;\n    readonly corrects?: boolean;\n}',
   },
   {
     name: 'UpstreamSkillSelection',
@@ -16343,6 +16377,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'VoiceSelection',
     declaration: 'export interface VoiceSelection {\n    readonly voice?: string;\n    readonly voiceByLanguage?: Readonly<Record<string, string>>;\n}',
+  },
+  {
+    name: 'VoiceState',
+    declaration: 'export type VoiceState = \'ready\' | \'loading\' | \'downloading\';',
   },
   {
     name: 'WebAdmission',

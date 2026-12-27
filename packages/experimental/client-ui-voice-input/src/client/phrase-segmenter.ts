@@ -46,7 +46,28 @@ export interface PhraseSegmenterOptions {
   readonly onEarlyPause?: (phrase: Float32Array) => void
   /** Fired when speech resumes after `onEarlyPause`, so the early phrase is no longer the whole phrase. */
   readonly onEarlyPauseCancelled?: () => void
+  /**
+   * Sound in milliseconds that ends a pause (default: 60). A shorter burst, such as a key click, counts as silence, so
+   * typing after a sentence does not hold the sentence back.
+   */
+  readonly resumeConfirmMs?: number
+  /**
+   * Cut a phrase that reaches `maxPhraseMs` at its quietest recent moment and carry the rest into the next phrase, so
+   * no word is split (default: false). {@link PhraseSegmenter.continues} then tells that more follows.
+   */
+  readonly carryOver?: boolean
+  /** Fired when sound that was reported by `onSpeechStart` turned out too short to be a phrase. */
+  readonly onPhraseDropped?: () => void
 }
+
+/** Shortest piece of sound that is judged on its own, in milliseconds; microphones deliver blocks of about 3 ms. */
+const WINDOW_MS = 20
+/** Steady sound over this long is noise: nobody talks so long without a gap between words. */
+const STEADY_NOISE_MS = 2_000
+/** Loudest to quietest moment of a noise such as a fan; speech varies far more within that time. */
+const STEADY_NOISE_RANGE = 2.5
+/** How far back a phrase cut for its length looks for a quiet moment. */
+const CUT_SEARCH_MS = 3_000
 
 /**
  * Compute root-mean-square amplitude of a mono PCM frame.
@@ -123,6 +144,20 @@ export class PhraseSegmenter {
   private readonly onEarlyPause: ((phrase: Float32Array) => void) | undefined
   private readonly onEarlyPauseCancelled: (() => void) | undefined
 
+  private readonly onPhraseDropped: (() => void) | undefined
+  private readonly resumeSamples: number
+  private readonly carryOver: boolean
+  private readonly windowSamples: number
+
+  /** Blocks collected until they fill one window. */
+  private partial: Float32Array[] = []
+  private partialCount = 0
+  /** Sound since the pause began that is still too short to end it. */
+  private burstSamples = 0
+  /** Loudness of the latest windows of the current phrase, for telling steady noise from speech. */
+  private recentLevels: { readonly rms: number; readonly samples: number }[] = []
+  private recentCount = 0
+  private moreFollows = false
   private calibrated: boolean
   private calibrationSeen = 0
   private calibrationMin: number | undefined
@@ -165,6 +200,10 @@ export class PhraseSegmenter {
     this.onSpeechStart = options.onSpeechStart
     this.onEarlyPause = options.onEarlyPause
     this.onEarlyPauseCancelled = options.onEarlyPauseCancelled
+    this.onPhraseDropped = options.onPhraseDropped
+    this.resumeSamples = Math.round((Math.max(0, options.resumeConfirmMs ?? 60) * this.sampleRate) / 1000)
+    this.carryOver = options.carryOver ?? false
+    this.windowSamples = Math.round((WINDOW_MS * this.sampleRate) / 1000)
     // An early offer only helps when it comes before the pause that ends the phrase.
     const early = options.earlyPauseMs === undefined ? undefined : Math.round((options.earlyPauseMs * this.sampleRate) / 1000)
     this.earlyPauseSamples = early !== undefined && early > 0 && early < this.silenceSamples ? early : undefined
@@ -179,13 +218,35 @@ export class PhraseSegmenter {
   }
 
   /**
-   * Feed one mono PCM frame into the VAD state machine.
+   * Whether the phrase just returned by {@link push} was cut for its length and the person is still talking.
+   * @returns true when the next phrase continues it.
+   */
+  get continues(): boolean {
+    return this.moreFollows
+  }
+
+  /**
+   * Feed one mono PCM frame into the VAD state machine. Blocks shorter than a window are collected first.
    * @param frame - mono samples at the configured sample rate.
    * @returns zero or more finalized phrase sample buffers ready for WAV encoding.
    */
   push(frame: Float32Array): Float32Array[] {
     if (frame.length === 0) return []
-    const copy = frame.slice()
+    if (this.partialCount === 0 && frame.length >= this.windowSamples) return this.pushWindow(frame.slice())
+    this.partial.push(frame.slice())
+    this.partialCount += frame.length
+    return this.partialCount < this.windowSamples ? [] : this.pushWindow(this.takePartial())
+  }
+
+  private takePartial(): Float32Array {
+    const window = concatFrames(this.partial)
+    this.partial = []
+    this.partialCount = 0
+    return window
+  }
+
+  private pushWindow(copy: Float32Array): Float32Array[] {
+    this.moreFollows = false
     const rms = frameRms(copy)
     const emitted: Float32Array[] = []
 
@@ -218,8 +279,11 @@ export class PhraseSegmenter {
     } else {
       this.activeFrames.push(copy)
       this.activeCount += copy.length
-      if (rms >= this.continueThreshold()) {
-        this.speechSamples += copy.length
+      this.trackSteadyNoise(rms, copy.length)
+      const active = rms >= this.continueThreshold()
+      this.burstSamples = active ? this.burstSamples + copy.length : 0
+      if (active && (this.trailingSilenceSamples === 0 || this.burstSamples >= this.resumeSamples)) {
+        this.speechSamples += this.trailingSilenceSamples === 0 ? copy.length : this.burstSamples
         this.trailingSilenceSamples = 0
         if (!this.onsetNotified && this.speechSamples >= this.onsetSamples) this.notifyOnset()
         if (this.earlyOffered) {
@@ -232,10 +296,11 @@ export class PhraseSegmenter {
       }
     }
 
-    const reachedPause = this.trailingSilenceSamples >= this.silenceSamples
+    // Sound that may be the next word keeps the phrase open until it is one, or is over.
+    const reachedPause = this.trailingSilenceSamples >= this.silenceSamples && this.burstSamples === 0
     const reachedMax = this.activeCount >= this.maxPhraseSamples
     if (reachedPause || reachedMax) {
-      const phrase = this.finalize(reachedPause)
+      const phrase = !reachedPause && this.carryOver ? this.cutAtQuietMoment() : this.finalize(reachedPause)
       if (phrase !== undefined) emitted.push(phrase)
     }
     return emitted
@@ -246,6 +311,12 @@ export class PhraseSegmenter {
    * @returns trailing spoken phrase if it contains enough active speech, else undefined.
    */
   flush(): Float32Array | undefined {
+    if (this.inSpeech && this.partialCount > 0) {
+      const rest = this.takePartial()
+      this.activeFrames.push(rest)
+      this.activeCount += rest.length
+    }
+    this.moreFollows = false
     if (!this.inSpeech) {
       this.reset()
       return undefined
@@ -256,6 +327,9 @@ export class PhraseSegmenter {
   /** Discard all buffered audio and return to idle silence tracking. */
   reset(): void {
     this.clearPhrase()
+    this.partial = []
+    this.partialCount = 0
+    this.moreFollows = false
     if (this.adaptive && this.calibrationSamples > 0) {
       this.calibrated = false
       this.calibrationSeen = 0
@@ -275,6 +349,68 @@ export class PhraseSegmenter {
     this.inSpeech = false
     this.onsetNotified = false
     this.earlyOffered = false
+    this.burstSamples = 0
+    this.recentLevels = []
+    this.recentCount = 0
+  }
+
+  /**
+   * Learn a noise that began while the segmenter was already listening, such as a fan: when even the quietest moment of
+   * the last seconds counts as speech, that level is the room.
+   */
+  private trackSteadyNoise(rms: number, samples: number): void {
+    if (!this.adaptive) return
+    const span = Math.round((STEADY_NOISE_MS * this.sampleRate) / 1000)
+    this.recentLevels.push({ rms, samples })
+    this.recentCount += samples
+    while (this.recentLevels.length > 1 && this.recentCount - (this.recentLevels[0]?.samples ?? 0) >= span) {
+      this.recentCount -= this.recentLevels.shift()?.samples ?? 0
+    }
+    if (rms < this.noiseFloor) this.adaptNoiseFloor(rms, samples)
+    if (this.recentCount < span) return
+    let quietest = Number.POSITIVE_INFINITY
+    let loudest = 0
+    for (const level of this.recentLevels) {
+      quietest = Math.min(quietest, level.rms)
+      loudest = Math.max(loudest, level.rms)
+    }
+    if (quietest >= this.continueThreshold() && loudest <= quietest * STEADY_NOISE_RANGE) this.noiseFloor = this.clampNoiseFloor(quietest)
+  }
+
+  /** End a phrase that got too long between two words, and begin the next one with what follows. */
+  private cutAtQuietMoment(): Float32Array | undefined {
+    if (this.earlyOffered) {
+      // The early copy reaches further than this piece.
+      this.earlyOffered = false
+      this.onEarlyPauseCancelled?.()
+    }
+    const search = Math.round((CUT_SEARCH_MS * this.sampleRate) / 1000)
+    let cut = this.activeFrames.length
+    let quietest = Number.POSITIVE_INFINITY
+    let after = 0
+    for (let index = this.activeFrames.length - 1; index > 0 && after < search; index -= 1) {
+      const frame = this.activeFrames[index]
+      if (frame === undefined) break
+      const level = frameRms(frame)
+      if (level < quietest) {
+        quietest = level
+        cut = index
+      }
+      after += frame.length
+    }
+    const rest = this.activeFrames.slice(cut)
+    this.activeFrames = this.activeFrames.slice(0, cut)
+    this.trailingSilenceSamples = 0
+    const phrase = this.finalize(false)
+    this.inSpeech = true
+    // The person was already reported as talking.
+    this.onsetNotified = true
+    this.activeFrames = rest
+    this.activeCount = rest.reduce((total, frame) => total + frame.length, 0)
+    const threshold = this.continueThreshold()
+    this.speechSamples = rest.reduce((total, frame) => total + (frameRms(frame) >= threshold ? frame.length : 0), 0)
+    this.moreFollows = phrase !== undefined
+    return phrase
   }
 
   private offerEarly(): void {
@@ -351,8 +487,12 @@ export class PhraseSegmenter {
     const keepSilence = Math.min(this.trailingSilenceSamples, Math.round(0.15 * this.sampleRate))
     const trimSamples = trimTrailingSilence ? Math.max(0, this.trailingSilenceSamples - keepSilence) : 0
     if (enoughSpeech && !this.onsetNotified) this.notifyOnset()
+    const reported = this.onsetNotified
     this.clearPhrase()
-    if (merged === undefined) return undefined
+    if (merged === undefined) {
+      if (reported) this.onPhraseDropped?.()
+      return undefined
+    }
     const end = Math.max(1, merged.length - trimSamples)
     return end < merged.length ? merged.subarray(0, end).slice() : merged
   }

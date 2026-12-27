@@ -3,8 +3,13 @@ import { PhraseSegmenter, resampleTo16k, type PhraseSegmenterOptions } from './p
 
 /** Optional live phrase-segmentation hooks attached during active recording. */
 export interface RecordingStartOptions {
-  /** Called with a 16 kHz mono PCM16 WAV whenever client-side VAD cuts a finished spoken phrase. */
-  readonly onPhrase?: (wav: Uint8Array<ArrayBuffer>) => void
+  /**
+   * Called with a 16 kHz mono PCM16 WAV whenever client-side VAD cuts a finished spoken phrase; `continues` tells that
+   * it was cut for its length and the person is still talking.
+   */
+  readonly onPhrase?: (wav: Uint8Array<ArrayBuffer>, continues: boolean) => void
+  /** Raise quiet phrases to a normal level, for speech from across the room (used by Live talk). */
+  readonly raiseQuietSpeech?: boolean
   /** Optional early copy of the phrase so far, offered when a pause reaches `segmenter.earlyPauseMs`. */
   readonly onEarlyPause?: (wav: Uint8Array<ArrayBuffer>) => void
   /** Optional notice that speech resumed after `onEarlyPause`. */
@@ -18,6 +23,23 @@ export interface RecordingStartOptions {
 /** Capture failure whose message is localized by the caller. */
 export class RecordingError extends Error {
   constructor(readonly kind: 'unavailable' | 'permission' | 'empty' | 'cancelled' | 'interrupted' | 'deviceMissing') { super(kind); this.name = 'RecordingError' }
+}
+
+/** Peak that quiet speech is raised to, and the most it is amplified. */
+const SPEECH_PEAK = 0.5
+const MAX_GAIN = 12
+
+/**
+ * Bring a quiet phrase to a normal level; recognizers are trained on speech recorded close to the microphone.
+ * @param samples - one phrase.
+ * @returns the phrase, amplified when its peak is low.
+ */
+export function raiseQuiet(samples: Float32Array): Float32Array {
+  let peak = 0
+  for (const sample of samples) peak = Math.max(peak, Math.abs(sample))
+  if (peak === 0 || peak >= SPEECH_PEAK) return samples
+  const gain = Math.min(MAX_GAIN, SPEECH_PEAK / peak)
+  return samples.map(sample => sample * gain)
 }
 
 /**
@@ -62,6 +84,8 @@ export class Recording {
   private workletUrl: string | undefined
   private segmenter: PhraseSegmenter | undefined
   private phraseSampleRate = 16_000
+  private onPhrase: RecordingStartOptions['onPhrase']
+  private raiseQuietSpeech = false
   private samples = new Float32Array(256)
   private chunks: Blob[] = []
   private readonly lifetime = new AbortController()
@@ -143,12 +167,14 @@ export class Recording {
       ...options.segmenter,
       sampleRate,
       ...onEarlyPause === undefined ? {} : {
-        onEarlyPause: (phrase: Float32Array) => { onEarlyPause(encodeWave(resampleTo16k(phrase, sampleRate))) },
+        onEarlyPause: (phrase: Float32Array) => { onEarlyPause(this.encodePhrase(phrase)) },
       },
       ...options.onEarlyPauseCancelled === undefined ? {} : { onEarlyPauseCancelled: options.onEarlyPauseCancelled },
     })
     this.segmenter = segmenter
     this.phraseSampleRate = sampleRate
+    this.onPhrase = onPhrase
+    this.raiseQuietSpeech = options.raiseQuietSpeech === true
     const workletSource = [
       'class DshPcmTap extends AudioWorkletProcessor {',
       '  process(inputs) {',
@@ -169,7 +195,7 @@ export class Recording {
       worklet.port.onmessage = (event: MessageEvent<Float32Array>) => {
         if (this.lifetime.signal.aborted) return
         // Resample each completed phrase as a whole so block boundaries keep phase and duration continuity.
-        for (const phrase of segmenter.push(event.data)) onPhrase(encodeWave(resampleTo16k(phrase, sampleRate)))
+        for (const phrase of segmenter.push(event.data)) onPhrase(this.encodePhrase(phrase), segmenter.continues)
       }
       source.connect(worklet)
       this.worklet = worklet
@@ -186,11 +212,19 @@ export class Recording {
   flushPendingPhrase(): Uint8Array<ArrayBuffer> | undefined {
     const trailing = this.segmenter?.flush()
     if (trailing === undefined || trailing.length === 0) return undefined
-    return encodeWave(resampleTo16k(trailing, this.phraseSampleRate))
+    return this.encodePhrase(trailing)
+  }
+
+  private encodePhrase(phrase: Float32Array): Uint8Array<ArrayBuffer> {
+    const samples = resampleTo16k(phrase, this.phraseSampleRate)
+    return encodeWave(this.raiseQuietSpeech ? raiseQuiet(samples) : samples)
   }
 
   private interrupted(onError: ((error: RecordingError) => void) | undefined): void {
     if (this.lifetime.signal.aborted) return
+    // What was said before the microphone went away still counts.
+    const spoken = this.flushPendingPhrase()
+    if (spoken !== undefined) this.onPhrase?.(spoken, false)
     void this.dispose().catch(() => undefined)
     try { onError?.(new RecordingError('interrupted')) } catch (error) {
       console.error('Speech recording error handler failed', error)

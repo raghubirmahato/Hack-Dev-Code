@@ -58,9 +58,9 @@ hasActiveSession(sessionId: SessionId): boolean
 @Remote setActive(request: LiveTalkToggleRequest): LiveTalkSessionState
 
 /**
- * The loudest sound the computer played between two moments, for telling music or video from speech in the room.
+ * The level the computer's sound kept up between two moments, for telling music or video from speech in the room.
  * @param request - the Session and the span, in milliseconds since the epoch.
- * @returns the peak level from 0 to 1, or null where the level cannot be read.
+ * @returns the sustained level from 0 to 1, or null where the level cannot be read.
  */
 @Remote outputPeak(request: LiveTalkOutputPeakRequest): LiveTalkOutputPeak
 
@@ -79,6 +79,13 @@ hasActiveSession(sessionId: SessionId): boolean
  * @returns the reply's log position and text, or nothing when no reply has arrived since Live talk started.
  */
 @Remote latestReply(request: LiveTalkQueryRequest): LiveTalkReply | null
+
+/**
+ * Read what the Client has not spoken yet.
+ * @param request - Session id and the last spoken announcement.
+ * @returns later announcements, oldest first.
+ */
+@Remote announcementsAfter(request: LiveTalkAnnouncementsRequest): readonly LiveTalkAnnouncement[]
 
 /**
  * Record a Live talk turn outcome and emit the matching Host event for self-improvement consumers.

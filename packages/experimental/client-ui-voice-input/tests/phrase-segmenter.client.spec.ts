@@ -185,3 +185,83 @@ describe('adaptive live phrase segmenter', () => {
     expect(feed(segmenter, 0, 700)).toHaveLength(1)
   })
 })
+
+describe('listening like Live talk', () => {
+  /** Blocks as a 48 kHz microphone delivers them: 128 samples, about 2.7 ms. */
+  function blocks(segmenter: PhraseSegmenter, amplitude: number, ms: number): Float32Array[] {
+    const emitted: Float32Array[] = []
+    const count = Math.round((ms * 48) / 128)
+    for (let index = 0; index < count; index += 1) emitted.push(...segmenter.push(tone(amplitude, 128 / 48, 48_000)))
+    return emitted
+  }
+
+  it('ends a sentence although keys click during the pause', () => {
+    const onEarlyPauseCancelled = vi.fn()
+    const segmenter = new PhraseSegmenter({ sampleRate: 48_000, earlyPauseMs: 300, onEarlyPause: () => {}, onEarlyPauseCancelled })
+    blocks(segmenter, 0.0005, 200)
+    expect(blocks(segmenter, 0.2, 800)).toHaveLength(0)
+    const emitted: Float32Array[] = []
+    // A click of about 5 ms every 200 ms.
+    for (let index = 0; index < 4; index += 1) emitted.push(...blocks(segmenter, 0.0005, 195), ...blocks(segmenter, 0.3, 5))
+    expect(emitted).toHaveLength(1)
+    expect(onEarlyPauseCancelled).not.toHaveBeenCalled()
+  })
+
+  it('emits a word of 200 ms and reports a shorter noise as dropped', () => {
+    const onPhraseDropped = vi.fn()
+    const segmenter = new PhraseSegmenter({ minSpeechMs: 140, onPhraseDropped })
+    feed(segmenter, 0.0005, 200)
+    feed(segmenter, 0.2, 200)
+    expect(feed(segmenter, 0.0005, 700)).toHaveLength(1)
+    feed(segmenter, 0.2, 80)
+    expect(feed(segmenter, 0.0005, 700)).toHaveLength(0)
+    expect(onPhraseDropped).toHaveBeenCalledOnce()
+  })
+
+  it('learns a fan that starts later, and hears speech over it', () => {
+    const segmenter = new PhraseSegmenter({ minSpeechMs: 140 })
+    feed(segmenter, 0.001, 500)
+    // The fan is louder than the threshold of the quiet room.
+    feed(segmenter, 0.03, 4_000)
+    expect(segmenter.isSpeaking()).toBe(false)
+    feed(segmenter, 0.3, 600)
+    expect(feed(segmenter, 0.03, 800)).toHaveLength(1)
+  })
+
+  it('does not take two seconds of talking without a pause for noise', () => {
+    const segmenter = new PhraseSegmenter({ minSpeechMs: 140, minSpeechThreshold: 0.003 })
+    feed(segmenter, 0.0005, 200)
+    // Loud and softer syllables, never silent.
+    for (let index = 0; index < 15; index += 1) { feed(segmenter, 0.25, 120); feed(segmenter, 0.02, 60) }
+    // The sentence ends softly.
+    expect(feed(segmenter, 0.02, 900)).toHaveLength(0)
+    expect(segmenter.isSpeaking()).toBe(true)
+    const [phrase] = feed(segmenter, 0.0005, 700)
+    expect((phrase?.length ?? 0) / RATE).toBeGreaterThan(3.5)
+  })
+
+  it('keeps the beginning of a word that starts just before the pause would end the phrase', () => {
+    const segmenter = new PhraseSegmenter({ minSpeechMs: 140 })
+    feed(segmenter, 0.0005, 200)
+    feed(segmenter, 0.2, 500)
+    expect(feed(segmenter, 0.0005, 630)).toHaveLength(0)
+    expect(feed(segmenter, 0.2, 400)).toHaveLength(0)
+    const [phrase] = feed(segmenter, 0.0005, 700)
+    expect((phrase?.length ?? 0) / RATE).toBeGreaterThan(1.5)
+  })
+
+  it('cuts a long request in a gap between words and carries the rest over', () => {
+    const segmenter = new PhraseSegmenter({ maxPhraseMs: 5_000, carryOver: true, preRollMs: 0 })
+    feed(segmenter, 0.0005, 200)
+    feed(segmenter, 0.2, 3_500)
+    feed(segmenter, 0.001, 100)
+    let first: Float32Array | undefined
+    for (let index = 0; index < 200 && first === undefined; index += 1) [first] = segmenter.push(tone(0.2, 10))
+    expect(segmenter.continues).toBe(true)
+    expect((first?.length ?? 0) / RATE).toBeGreaterThan(3.4)
+    expect((first?.length ?? 0) / RATE).toBeLessThan(3.7)
+    const [rest] = feed(segmenter, 0.0005, 700)
+    expect(segmenter.continues).toBe(false)
+    expect((rest?.length ?? 0) / RATE).toBeGreaterThan(1.3)
+  })
+})

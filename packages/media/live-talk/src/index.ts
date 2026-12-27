@@ -1,12 +1,14 @@
 /** Host service and Remote namespace owning Live talk session state, fixed prompt guidance, overlay collaboration, and outcomes. */
 import { Context } from '@hackdevcode/cordis'
 import type {} from '@hackdevcode/dsh-agent'
-import type { ModelSelection } from '@hackdevcode/dsh-agent'
-import type {} from '@hackdevcode/dsh-llm'
+import type { ModelSelection, PreStepDecision } from '@hackdevcode/dsh-agent'
+import { createUserMessage, type ContextFormed } from '@hackdevcode/dsh-llm'
 import type {} from '@hackdevcode/dsh-tools'
 import z from '@hackdevcode/schemastery'
 import type {} from '@hackdevcode/dsh-system-prompt'
 import type {} from '@hackdevcode/dsh-session'
+// Type-only: the `approval/request` event, announced by voice while Live talk is active.
+import type {} from '@hackdevcode/dsh-user-approval'
 // Type-only: optional website playbooks service read through `ctx.get` for learned voice preferences.
 import type {} from '@hackdevcode/dsh-website-playbooks'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
@@ -14,6 +16,9 @@ import { Remote, TypertRemoteService } from '@hackdevcode/dsh-typert-protocol'
 import { LIVE_TALK_GUIDANCE_SECTION, LIVE_TALK_GUIDANCE_TEXT, LIVE_TALK_PREFERENCES_SECTION } from './guidance.ts'
 import { OutputMeter } from './output-meter.ts'
 import type {
+  LiveTalkAnnouncement,
+  LiveTalkAnnouncementKind,
+  LiveTalkAnnouncementsRequest,
   LiveTalkCuaActionEvent,
   LiveTalkCuaBeforeActionEvent,
   LiveTalkCalloutAnnotation,
@@ -46,6 +51,16 @@ import type {
 export type * from './types.ts'
 
 export { LIVE_TALK_GUIDANCE_SECTION, LIVE_TALK_GUIDANCE_TEXT } from './guidance.ts'
+
+declare module '@hackdevcode/dsh-llm' {
+  interface MessageSourceMap {
+    /**
+     * Note beside the first request after the person stopped a job by voice.
+     * @persistenceAttribution
+     */
+    'live-talk-stopped': { kind: 'live-talk-stopped' } & ContextFormed
+  }
+}
 
 declare module '@hackdevcode/cordis' {
   interface Context {
@@ -114,6 +129,33 @@ const CUA_TARGET_HIGHLIGHT_ID = 'cua-action-target'
 
 /** Prefix of transient Computer Use ripple identifiers. */
 const CUA_RIPPLE_ID_PREFIX = 'cua-ripple-'
+
+/** Announcements kept for a Client that has not fetched them yet. */
+const MAX_ANNOUNCEMENTS = 16
+/** An approval another plugin answers within this time needs no word. */
+const APPROVAL_ANNOUNCE_MS = 400
+/** Tools that show a question card and wait for a click. */
+const QUESTION_TOOL = 'ask_user_question'
+const SPOKEN_QUESTION_HINT = 'The person is talking to you by voice and does not see question cards. Ask in one short sentence as your reply and '
+  + 'end your turn; the answer comes as the next message.'
+
+/** Longest part of a stopped request quoted to the model. */
+const STOPPED_QUOTE_CHARS = 300
+/** Most requests of one stopped turn quoted to the model. */
+const MAX_STOPPED_QUOTES = 4
+
+/**
+ * Note beside the request after a stopped job. The stopped request still stands unanswered in the conversation, and
+ * models carry it out before they answer; naming it as cancelled prevents that.
+ * @param requests - what the person asked for in the turn they stopped, first request first; empty when unknown.
+ * @returns the note for the model.
+ */
+function stoppedNote(requests: readonly string[]): string {
+  const quoted = requests.slice(0, MAX_STOPPED_QUOTES).map(request => `"${clampText(request, STOPPED_QUOTE_CHARS)}"`).join(' and ')
+  const which = quoted.length === 0 ? 'the job before this message.' : `what they asked for earlier: ${quoted}`
+  return `<system-reminder>\nThe person said stop and cancelled ${which}\nIt is over. Do not carry it out, continue it or mention it, unless the new `
+    + 'message asks for it again. Respond to the newest message alone.\n</system-reminder>'
+}
 
 const MAX_OVERLAY_ITEMS = 32
 const MAX_OVERLAY_TEXT = 160
@@ -238,6 +280,17 @@ export default class LiveTalkService extends TypertRemoteService {
   private readonly activeSessions = new Set<SessionId>()
   /** The newest assistant reply with text of each active Live talk Session, kept as events are appended. */
   private readonly replies = new Map<SessionId, LiveTalkReply>()
+  /** What each active Session still has to say aloud, oldest first. */
+  private readonly announcements = new Map<SessionId, LiveTalkAnnouncement[]>()
+  /** Text written beside tool calls in the current turn, said only when the turn completes without a final reply. */
+  private readonly progressText = new Map<SessionId, string>()
+  /** Whether the current turn gave a final reply. */
+  private readonly replied = new Set<SessionId>()
+  private announcementId = Date.now()
+  /** What the person asked for in the turn they stopped, until the next request carries the note. */
+  private readonly stoppedTurns = new Map<SessionId, readonly string[]>()
+  /** Everything the person asked for in the current turn, first request first. */
+  private readonly requested = new Map<SessionId, string[]>()
   /** Per-turn tool and utterance tracker for detecting multi-step completions and tool failures. */
   private readonly turnProgress = new Map<SessionId, {
     utterance: string
@@ -304,6 +357,7 @@ export default class LiveTalkService extends TypertRemoteService {
           .join(' ')
           .trim()
         if (utterance.length > 0) {
+          this.requested.set(session.id, [...this.requested.get(session.id) ?? [], utterance])
           this.turnProgress.set(session.id, {
             utterance, callNames: new Map(), tools: [], failedTools: [], hadError: false, recovered: false,
           })
@@ -337,6 +391,11 @@ export default class LiveTalkService extends TypertRemoteService {
         return
       }
       if (event.type === 'turn/end') {
+        this.announceTurnEnd(session.id, event.data.reason.kind)
+        if (event.data.reason.kind === 'aborted' && event.data.reason.reason.kind === 'user') {
+          this.stoppedTurns.set(session.id, this.requested.get(session.id) ?? [])
+        }
+        this.requested.delete(session.id)
         const progress = this.turnProgress.get(session.id)
         this.turnProgress.delete(session.id)
         if (progress === undefined || progress.utterance.length === 0) return
@@ -376,13 +435,50 @@ export default class LiveTalkService extends TypertRemoteService {
         })
         return
       }
-      if (event.type !== 'assistant/message') return
+      // The beginning of an answer the person stopped is not something to read out.
+      if (event.type !== 'assistant/message' || event.data.interrupted === true) return
       const text = event.data.message.content
         .flatMap(part => part.type === 'text' ? [part.text] : [])
         .join('\n')
         .trim()
-      if (text.length > 0) this.replies.set(session.id, { sessionId: session.id, seq: Number(event.seq), text })
+      if (text.length === 0) return
+      this.replies.set(session.id, { sessionId: session.id, seq: Number(event.seq), text })
+      if (event.data.message.content.some(part => part.type === 'tool-call')) {
+        this.progressText.set(session.id, text)
+        return
+      }
+      this.replied.add(session.id)
+      this.announce(session.id, 'reply', text)
     })
+    ctx.on('agent/pre-step', async ({ agent, signal }, next): Promise<PreStepDecision> => {
+      const decision = await next()
+      if (decision.kind === 'reject' || signal.aborted || decision.messages.length === 0) return decision
+      const stopped = this.stoppedTurns.get(agent.session.id)
+      if (stopped === undefined) return decision
+      this.stoppedTurns.delete(agent.session.id)
+      return { ...decision, messages: decision.messages.concat(createUserMessage({
+        content: [{ type: 'text', text: stoppedNote(stopped) }], source: { kind: 'live-talk-stopped', form: 'recall' },
+      })) }
+    })
+    ctx.on('tools/execute', async (exec, next) => {
+      const sessionId = exec.agent?.session.id
+      if (exec.name !== QUESTION_TOOL || sessionId === undefined || !this.activeSessions.has(sessionId)) return next()
+      return {
+        isError: true,
+        error: { message: SPOKEN_QUESTION_HINT, info: { name: 'LiveTalkQuestion', code: 'LIVE_TALK_ASK_BY_VOICE' } },
+        content: [{ type: 'text', text: SPOKEN_QUESTION_HINT }],
+      }
+    })
+    ctx.on('approval/request', async (request, next) => {
+      const sessionId = request.agent.session.id
+      if (!this.activeSessions.has(sessionId)) return next()
+      const timer = setTimeout(() => { this.announce(sessionId, 'approval') }, APPROVAL_ANNOUNCE_MS)
+      try {
+        return await next()
+      } finally {
+        clearTimeout(timer)
+      }
+    }, { prepend: true })
     ctx.on('cua/action', (event) => { this.observeCuaAction(event) })
     ctx.on('cua/before-action', async (event, next) => {
       this.assertCuaAllowed(event)
@@ -394,6 +490,11 @@ export default class LiveTalkService extends TypertRemoteService {
       this.rippleTimers.clear()
       this.activeSessions.clear()
       this.replies.clear()
+      this.announcements.clear()
+      this.progressText.clear()
+      this.replied.clear()
+      this.stoppedTurns.clear()
+      this.requested.clear()
       this.turnProgress.clear()
       this.overlays.clear()
       this.controls.clear()
@@ -420,6 +521,8 @@ export default class LiveTalkService extends TypertRemoteService {
   @Remote
   setActive(request: LiveTalkToggleRequest): LiveTalkSessionState {
     if (request.active) {
+      // A window that starts Live talk again, for example after a reload, must not hear old replies.
+      this.announcements.delete(request.sessionId)
       this.activeSessions.add(request.sessionId)
       const control = this.controlFor(request.sessionId)
       if (control.paused || control.takeover || control.stopped) {
@@ -432,6 +535,10 @@ export default class LiveTalkService extends TypertRemoteService {
       if (this.activeSessions.size === 0) this.meter.stop()
       this.restoreEffort(request.sessionId)
       this.replies.delete(request.sessionId)
+      this.announcements.delete(request.sessionId)
+      this.progressText.delete(request.sessionId)
+      this.replied.delete(request.sessionId)
+      this.requested.delete(request.sessionId)
       this.turnProgress.delete(request.sessionId)
       this.preferenceSnapshots.delete(request.sessionId)
       this.clearSessionTimers(request.sessionId)
@@ -481,14 +588,14 @@ export default class LiveTalkService extends TypertRemoteService {
   }
 
   /**
-   * The loudest sound the computer played between two moments, for telling music or video from speech in the room.
+   * The level the computer's sound kept up between two moments, for telling music or video from speech in the room.
    * @param request - the Session and the span, in milliseconds since the epoch.
-   * @returns the peak level from 0 to 1, or null where the level cannot be read.
+   * @returns the sustained level from 0 to 1, or null where the level cannot be read.
    */
   @Remote
   outputPeak(request: LiveTalkOutputPeakRequest): LiveTalkOutputPeak {
     if (!this.activeSessions.has(request.sessionId) || !this.config.outputMeter) return { peak: null }
-    return { peak: this.meter.peak(request.from, request.to) ?? null }
+    return { peak: this.meter.sustained(request.from, request.to) ?? null }
   }
 
   /**
@@ -535,6 +642,36 @@ export default class LiveTalkService extends TypertRemoteService {
   @Remote
   latestReply(request: LiveTalkQueryRequest): LiveTalkReply | null {
     return this.replies.get(request.sessionId) ?? null
+  }
+
+  /**
+   * Read what the Client has not spoken yet.
+   * @param request - Session id and the last spoken announcement.
+   * @returns later announcements, oldest first.
+   */
+  @Remote
+  announcementsAfter(request: LiveTalkAnnouncementsRequest): readonly LiveTalkAnnouncement[] {
+    return (this.announcements.get(request.sessionId) ?? []).filter(item => item.id > request.after)
+  }
+
+  private announce(sessionId: SessionId, kind: LiveTalkAnnouncementKind, text = ''): void {
+    if (!this.activeSessions.has(sessionId)) return
+    // The clock keeps ids growing across Host restarts, so a Client that stayed open does not skip new ones.
+    this.announcementId = Math.max(this.announcementId + 1, Date.now())
+    const list = [...this.announcements.get(sessionId) ?? [], { id: this.announcementId, kind, text }]
+    this.announcements.set(sessionId, list.slice(-MAX_ANNOUNCEMENTS))
+  }
+
+  /** Say that a turn failed, or its last progress line when it completed without a final reply. */
+  private announceTurnEnd(sessionId: SessionId, kind: string): void {
+    const progress = this.progressText.get(sessionId)
+    const replied = this.replied.delete(sessionId)
+    this.progressText.delete(sessionId)
+    if (kind === 'error') this.announce(sessionId, 'failed')
+    // The person stopped an aborted turn; everything else must not end in silence.
+    else if (!replied && kind === 'completed') {
+      if (progress !== undefined) this.announce(sessionId, 'reply', progress)
+    } else if (!replied && kind !== 'aborted') this.announce(sessionId, 'failed')
   }
 
   /**
@@ -686,6 +823,7 @@ export default class LiveTalkService extends TypertRemoteService {
       control: this.controlFor(sessionId),
       annotations: entry?.annotations ?? emptyAnnotations(),
       updatedAt: entry?.updatedAt ?? 0,
+      announced: this.announcements.get(sessionId)?.at(-1)?.id ?? 0,
     }
   }
 

@@ -15,9 +15,11 @@ import type { TypertRemoteContribution } from '@hackdevcode/dsh-typert-protocol'
 import { randomUUID } from '@hackdevcode/dsh-util-crypto'
 import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
 import { LiveTalkController, silentWave, type LivePcmPlayer } from '@hackdevcode/dsh-live-talk/client'
+import type { LiveTalkOverlaySnapshot } from '@hackdevcode/dsh-live-talk/types'
 import { VoiceInput, type VoiceInputInjected, type VoiceLiveTalkView } from './VoiceInput.tsx'
 import { LiveOverlaySync, type LiveOverlayUiState } from './live-overlay.ts'
-import { audioBase64, Recording } from './audio.ts'
+import { audioBase64, Recording, RecordingError } from './audio.ts'
+import type { PhraseSegmenterOptions } from './phrase-segmenter.ts'
 import { createMicrophoneDeviceStore } from './microphone-device.ts'
 import { en, NS } from './locales.ts'
 import { findSystemVoice, systemVoiceLanguageTag } from './system-voice.ts'
@@ -97,13 +99,18 @@ interface CommandUiRegistry {
 async function speakWithSystemVoice(text: string, languageHint: string | undefined, signal: AbortSignal): Promise<void> {
   const synthesis = globalThis.speechSynthesis as SpeechSynthesis | undefined
   if (synthesis === undefined || typeof SpeechSynthesisUtterance !== 'function' || text.length === 0 || signal.aborted) return
-  const utterance = new SpeechSynthesisUtterance(text)
-  const lang = systemVoiceLanguageTag(languageHint)
-  if (lang !== undefined) {
-    utterance.lang = lang
-    const voice = findSystemVoice(synthesis.getVoices(), lang)
-    if (voice !== undefined) utterance.voice = voice
-  }
+  const voices = synthesis.getVoices()
+  // The voice has to read the script of the text, whatever language the person spoke last.
+  const devanagari = /[\u0900-\u097f]/u.test(text)
+  const spokenDevanagari = languageHint?.startsWith('hi') === true ? ['hi-IN', 'ne-NP', 'mr-IN'] : ['ne-NP', 'hi-IN', 'mr-IN']
+  const wanted = systemVoiceLanguageTag(languageHint)
+  const latin = wanted === undefined || /^(?:hi|ne)/u.test(wanted) ? 'en-US' : wanted
+  const lang = devanagari ? spokenDevanagari.find(tag => findSystemVoice(voices, tag) !== undefined) : latin
+  const readable = lang === undefined && voices.length > 0 ? 'The answer is on the screen.' : text
+  const utterance = new SpeechSynthesisUtterance(readable)
+  utterance.lang = lang ?? (readable === text ? 'hi-IN' : 'en-US')
+  const voice = findSystemVoice(voices, utterance.lang)
+  if (voice !== undefined) utterance.voice = voice
   await new Promise<void>((resolve) => {
     const stop = (): void => { synthesis.cancel(); resolve() }
     signal.addEventListener('abort', stop, { once: true })
@@ -117,6 +124,17 @@ async function speakWithSystemVoice(text: string, languageHint: string | undefin
 const LIVE_RECOGNIZER = 'whisper-local'
 /** Pause after which Live talk starts recognizing the phrase so far, before the 650 ms pause that ends it. */
 const LIVE_EARLY_PAUSE_MS = 300
+/** How Live talk listens: short answers and quiet speech count, and long requests are cut between words. */
+const LIVE_SEGMENTER: PhraseSegmenterOptions = {
+  earlyPauseMs: LIVE_EARLY_PAUSE_MS,
+  minSpeechMs: 140,
+  minSpeechThreshold: 0.003,
+  preRollMs: 350,
+  maxPhraseMs: 28_000,
+  carryOver: true,
+}
+/** Phases in which local Whisper takes a recording; while it loads, the recording waits. */
+const LIVE_READY_PHASES: ReadonlySet<string> = new Set(['ready', 'standby', 'waking'])
 
 /** The parts of the speech catalog Live talk reads to pick its recognizer. */
 interface LiveCatalogView {
@@ -134,7 +152,7 @@ interface LiveCatalogView {
 function liveRecognizer(catalog: LiveCatalogView | null): { providerId?: SpeechProviderId; language?: string } {
   if (catalog === null) return {}
   const whisper = catalog.providers.find(provider => provider.id === LIVE_RECOGNIZER)
-  if (whisper !== undefined && (whisper.preparation.phase === 'ready' || whisper.preparation.phase === 'standby')) {
+  if (whisper !== undefined && LIVE_READY_PHASES.has(whisper.preparation.phase)) {
     return { providerId: LIVE_RECOGNIZER as SpeechProviderId, language: 'auto' }
   }
   return { providerId: catalog.selection.providerId as SpeechProviderId, language: catalog.selection.language }
@@ -227,26 +245,48 @@ function registerUi(ctx: Context): void {
     const liveRemote = remotes.liveTalk
     const readAloudRemote = remotes.readAloud
     const sessionRemote = remotes.session
+    const warmVoices = (): void => {
+      if (readAloudRemote === undefined || typeof readAloudRemote.warmVoices !== 'function') return
+      readAloudRemote.warmVoices().catch((error: unknown) => { console.warn('live talk: the voices could not be loaded ahead:', error) })
+    }
     const controller = new LiveTalkController({
       sessionId,
       setHostActive: async (id, active) => {
         if (liveRemote !== undefined) await liveRemote.setActive({ sessionId: id, active })
       },
       startCapture: async (callbacks) => {
-        const rec = new Recording(() => { recordings.delete(rec) }, microphone.getSnapshot().id)
-        recordings.add(rec)
-        await rec.start((err) => { callbacks.onError(err) }, {
-          onPhrase: (wav) => { callbacks.onUtterance(wav) },
-          ...callbacks.onEarlyPause === undefined ? {} : { onEarlyPause: callbacks.onEarlyPause },
-          ...callbacks.onEarlyPauseCancelled === undefined ? {} : { onEarlyPauseCancelled: callbacks.onEarlyPauseCancelled },
-          // Recognition starts at a 300 ms pause and is kept when the pause reaches 650 ms, so a reply starts sooner.
-          segmenter: { onSpeechStart: callbacks.onSpeechStart, earlyPauseMs: LIVE_EARLY_PAUSE_MS },
-          echoCancellation: true,
-        })
+        const open = async (deviceId: string): Promise<Recording> => {
+          const recording = new Recording(() => { recordings.delete(recording) }, deviceId)
+          recordings.add(recording)
+          await recording.start((err) => { callbacks.onError(err) }, {
+            onPhrase: (wav, continues) => { callbacks.onUtterance(wav, continues) },
+            ...callbacks.onEarlyPause === undefined ? {} : { onEarlyPause: callbacks.onEarlyPause },
+            ...callbacks.onEarlyPauseCancelled === undefined ? {} : { onEarlyPauseCancelled: callbacks.onEarlyPauseCancelled },
+            // Recognition starts at a 300 ms pause and is kept when the pause reaches 650 ms, so a reply starts sooner.
+            segmenter: {
+              ...LIVE_SEGMENTER,
+              onSpeechStart: callbacks.onSpeechStart,
+              ...callbacks.onSpeechDropped === undefined ? {} : { onPhraseDropped: callbacks.onSpeechDropped },
+            },
+            echoCancellation: true,
+            raiseQuietSpeech: true,
+          })
+          return recording
+        }
+        const chosen = microphone.getSnapshot().id
+        let rec: Recording
+        try {
+          rec = await open(chosen)
+        } catch (error) {
+          // The chosen headset is gone; the computer's own microphone keeps the conversation going.
+          if (chosen === '' || !(error instanceof RecordingError) || error.kind !== 'deviceMissing') throw error
+          rec = await open('')
+        }
         return async () => { await rec.dispose() }
       },
       // A short silent clip loads the recognizer without producing text, so speech after a pause is not slowed.
       warmRecognizer: async (signal) => {
+        warmVoices()
         const catalog = readiness.state.getSnapshot().catalog
         await ctx.remote.speech.transcribe({
           audioBase64: audioBase64(silentWave(300)),
@@ -279,6 +319,10 @@ function registerUi(ctx: Context): void {
         if (!result.ok) throw /* plain-error: Client RPC unwrap for live-talk prompt send failure. */ new Error(result.error.message)
       },
       isTurnRunning: () => sessionRunning(sessionId),
+      cancelTurn: async () => {
+        const result = await sessionRemote?.cancel({ sessionId })
+        if (result?.ok === false) throw /* plain-error: Client RPC unwrap for live-talk cancellation. */ new Error(result.error.message)
+      },
       async* speak(text, languageHint, signal) {
         if (readAloudRemote === undefined) return
         yield* readAloudRemote.speakText({
@@ -330,23 +374,49 @@ function registerUi(ctx: Context): void {
         ...snap.prefetchSummary === undefined ? {} : { prefetchSummary: snap.prefetchSummary },
       })
     })
-    // Each turn that ends speaks the reply it produced, once: the Host names the newest reply by its log position.
+    // The Host lists what there is to say: replies, also in the middle of a turn, failures and permission requests.
     let wasRunning = sessionRunning(sessionId)
-    let spokenSeq = -1
-    const speakLatestIfNew = (): void => {
-      if (liveRemote === undefined) return
-      void liveRemote.latestReply({ sessionId }).then((result) => {
-        if (!result.ok || result.value === null || result.value.seq <= spokenSeq) return
-        spokenSeq = result.value.seq
-        return controller.onAssistantReply(String(result.value.seq), result.value.text)
-      }).catch((error: unknown) => { console.warn('live talk: the reply could not be spoken:', error) })
+    let spokenId = 0
+    let fetching = false
+    const speakNew = async (): Promise<void> => {
+      if (liveRemote === undefined || fetching) return
+      fetching = true
+      try {
+        const result = await liveRemote.announcementsAfter({ sessionId, after: spokenId })
+        if (!result.ok) return
+        for (const announcement of result.value) {
+          spokenId = Math.max(spokenId, announcement.id)
+          void controller.onAnnouncement(announcement)
+        }
+      } catch (error) {
+        console.warn('live talk: the reply could not be spoken:', error)
+      } finally {
+        fetching = false
+      }
+    }
+    let reactivating = false
+    const followHost = (snapshot: LiveTalkOverlaySnapshot): void => {
+      if (!controller.state.getSnapshot().active || currentLive()?.controller !== controller) return
+      if (snapshot.announced > spokenId) void speakNew()
+      if (snapshot.active || snapshot.control.stopped || reactivating) return
+      // The Host restarted and forgot that Live talk is on; without this it would never speak again.
+      reactivating = true
+      const restore = async (): Promise<void> => {
+        if (liveRemote === undefined) return
+        await liveRemote.setActive({ sessionId, active: true })
+        // While the person has control, the assistant must not click or type either.
+        if (controller.state.getSnapshot().paused) await liveRemote.controlOverlay({ sessionId, action: 'pause', source: 'client' })
+      }
+      void restore()
+        .catch((error: unknown) => { console.warn('live talk: the Host could not be told that Live talk is on:', error) })
+        .finally(() => { reactivating = false })
     }
     const unsubscribeReplies = sessionList()?.subscribe(() => {
       const running = sessionRunning(sessionId)
       controller.notifyTurnState(running)
       const ended = wasRunning && !running
       wasRunning = running
-      if (ended) speakLatestIfNew()
+      if (ended) void speakNew()
     })
     const unsubscribe = (): void => { unsubscribeState(); unsubscribeReplies?.() }
     const liveCoordinator = new LiveOverlaySync({
@@ -355,6 +425,7 @@ function registerUi(ctx: Context): void {
       // No floating overlay window: the Live button shows the phase and stops Live talk, and "stop" ends it by voice.
       ...(liveRemote === undefined ? {} : { remote: liveRemote }),
       onView: (view) => { publishLiveView(rawSessionId, view) },
+      onHostState: followHost,
       onStopRequested: async () => {
         if (currentLive()?.controller === controller) await stopLive()
       },

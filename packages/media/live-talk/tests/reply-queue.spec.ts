@@ -49,7 +49,23 @@ describe('Live talk reply queue', () => {
     await controller.stop()
   })
 
-  it('drops waiting replies when the person starts talking', async () => {
+  it('says the waiting replies after the person talked over the first one', async () => {
+    const speeches: Speech[] = []
+    const controller = new LiveTalkController(ports(speeches, ['now open Notepad']))
+    await controller.start()
+    const first = controller.onAssistantReply('m-1', 'The build finished.')
+    await vi.waitFor(() => { expect(speeches).toHaveLength(1) })
+    await controller.onAssistantReply('m-2', 'The tests failed.')
+    await controller.enqueueUtterance(new Uint8Array(48))
+    await vi.waitFor(() => { expect(speeches).toHaveLength(2) })
+    expect(speeches[0]?.aborted).toBe(true)
+    expect(speeches[1]?.text).toBe('The tests failed.')
+    speeches[1]?.release()
+    await first
+    await controller.stop()
+  })
+
+  it('drops waiting replies when the person says stop', async () => {
     const speeches: Speech[] = []
     const controller = new LiveTalkController(ports(speeches, ['wait, stop']))
     await controller.start()
@@ -60,6 +76,7 @@ describe('Live talk reply queue', () => {
     await first
     expect(speeches).toHaveLength(1)
     expect(speeches[0]?.aborted).toBe(true)
+    expect(controller.state.getSnapshot().active).toBe(true)
     await controller.stop()
   })
 

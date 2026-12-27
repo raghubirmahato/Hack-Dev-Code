@@ -104,6 +104,8 @@ export interface LiveOverlaySyncOptions {
   /** Called on stop or emergency stop; the plugin awaits its own Live talk cleanup here. */
   readonly onStopRequested?: (kind: 'stop' | 'emergency-stop', source: LiveOverlayControlSource) => void | Promise<void>
   readonly pollIntervalMs?: number
+  /** Called with every Host snapshot, for replies that are ready and a Host that restarted. */
+  readonly onHostState?: (snapshot: LiveTalkOverlaySnapshot) => void
 }
 
 /**
@@ -118,6 +120,7 @@ export class LiveOverlaySync {
   private readonly onView: (view: LiveOverlayUiState) => void
   private readonly onStopRequested: LiveOverlaySyncOptions['onStopRequested']
   private readonly pollIntervalMs: number
+  private readonly onHostState: LiveOverlaySyncOptions['onHostState']
   private started = false
   private disposed = false
   private desktopVisible = false
@@ -143,6 +146,7 @@ export class LiveOverlaySync {
     this.onView = options.onView
     this.onStopRequested = options.onStopRequested
     this.pollIntervalMs = options.pollIntervalMs ?? LIVE_OVERLAY_POLL_MS
+    this.onHostState = options.onHostState
   }
 
   /** Subscribe to controller and Desktop control events, show the overlay, and begin Host polling. */
@@ -255,6 +259,7 @@ export class LiveOverlaySync {
       this.snapshot = result.value
       this.applyRemoteControl(result.value)
       this.sync()
+      this.onHostState?.(result.value)
     } catch (error) {
       console.warn('live overlay: host overlay poll failed', error)
     } finally {
@@ -372,6 +377,11 @@ export class LiveOverlaySync {
 
   private applyRemoteControl(snapshot: LiveTalkOverlaySnapshot): void {
     const control = snapshot.control
+    // A Host that restarted counts its controls from the start again and knows nothing of this window's state.
+    if (!snapshot.active && this.lastControlRevision !== undefined && control.revision < this.lastControlRevision) {
+      this.lastControlRevision = control.revision
+      return
+    }
     if (this.lastControlRevision !== undefined && control.revision <= this.lastControlRevision) return
     this.lastControlRevision = control.revision
     this.takeover = control.takeover

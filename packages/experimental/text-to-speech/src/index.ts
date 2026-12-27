@@ -8,10 +8,12 @@ import type {} from '@hackdevcode/cordis-plugin-loader'
 import { SpeechSynthesisError } from './failure.ts'
 import type {
   SynthesisProvider, SynthesisProviderId, SynthesisRequest, SynthesisSelectionPatch, SynthesisSnapshot, SynthesisSpec,
+  VoiceState,
 } from './types.ts'
 
 export type * from './types.ts'
 export { SpeechSynthesisError } from './failure.ts'
+export { PreparationBackoff, withArchive, type ArchiveDownloadOptions, type PinnedArchive } from './archive-download.ts'
 
 declare module '@hackdevcode/cordis' {
   interface Context {
@@ -222,6 +224,26 @@ export default class TextToSpeech extends Service {
     }
     const voice = request.voice === undefined ? this.voiceOf(provider) : this.offered(provider, request.voice)
     return { provider, text: request.text, voice }
+  }
+
+  /**
+   * Read how soon a voice can speak.
+   * @param providerId - registered provider.
+   * @param voice - one of its voices.
+   * @returns `ready` for a provider that needs no preparation.
+   */
+  voiceState(providerId: SynthesisProviderId, voice: string): VoiceState {
+    return this.providers.get(providerId)?.provider.voiceState?.(voice) ?? 'ready'
+  }
+
+  /**
+   * Load a voice ahead of its first text, downloading it when needed. Cancelling a reply does not stop this.
+   * @param providerId - registered provider.
+   * @param voice - one of its voices.
+   * @param installedOnly - do nothing when the voice would have to be downloaded.
+   */
+  async prepareVoice(providerId: SynthesisProviderId, voice: string, installedOnly: boolean = false): Promise<void> {
+    await this.providers.get(providerId)?.provider.prepare?.(voice, installedOnly)
   }
 
   /**

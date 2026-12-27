@@ -92,6 +92,12 @@ Read-aloud calls never activate, read from, or submit to an Agent, and append no
  * @returns PCM audio frames annotated with their provider's `sampleRate`.
  */
 @Remote({ mode: 'stream' }) async *speakText(request: SpeakTextRequest, signal: AbortSignal): AsyncIterable<AudioFrame>
+
+/**
+ * Load the voices that are already on this computer, so the first Live talk reply does not wait for them. The voice
+ * for English is downloaded when it is missing; Hindi and Nepali ones are downloaded with their first reply.
+ */
+@Remote warmVoices(): Promise<void>
 ```
 
 Source: [`packages/experimental/read-aloud/src/index.ts`](../../packages/experimental/read-aloud/src/index.ts)
@@ -143,6 +149,22 @@ async *follow(caller: AbortSignal): AsyncIterable<SynthesisSnapshot>
  * @returns provider-pinned input for synthesize().
  */
 resolve(request: SynthesisRequest): SynthesisSpec
+
+/**
+ * Read how soon a voice can speak.
+ * @param providerId - registered provider.
+ * @param voice - one of its voices.
+ * @returns `ready` for a provider that needs no preparation.
+ */
+voiceState(providerId: SynthesisProviderId, voice: string): VoiceState
+
+/**
+ * Load a voice ahead of its first text, downloading it when needed. Cancelling a reply does not stop this.
+ * @param providerId - registered provider.
+ * @param voice - one of its voices.
+ * @param installedOnly - do nothing when the voice would have to be downloaded.
+ */
+async prepareVoice(providerId: SynthesisProviderId, voice: string, installedOnly: boolean = false): Promise<void>
 
 /**
  * Speak through exactly the resolved provider; no fallback sends text elsewhere. A stream nobody pulls holds no

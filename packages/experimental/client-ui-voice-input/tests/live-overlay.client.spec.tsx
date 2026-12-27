@@ -393,7 +393,7 @@ describe('LiveOverlaySync', () => {
       expect(update?.[0].statusText).toBe('z'.repeat(239))
       expect(update?.[0].statusText?.isWellFormed()).toBe(true)
     })
-    state.callbacks?.onError(new Error('x'.repeat(500)))
+    state.callbacks?.onError(Object.assign(new Error('x'.repeat(500)), { kind: 'permission' }))
     await vi.waitFor(() => {
       expect(views.at(-1)?.statusText).toHaveLength(240)
       expect(views.at(-1)?.statusText?.startsWith('Error: ')).toBe(true)

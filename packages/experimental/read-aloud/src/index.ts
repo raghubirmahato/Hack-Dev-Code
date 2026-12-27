@@ -3,15 +3,16 @@
  * a time, so text the listener has not reached is never submitted for synthesis.
  * @module @hackdevcode/dsh-read-aloud
  */
+import { setTimeout as delay } from 'node:timers/promises'
 import { Context } from '@hackdevcode/cordis'
 import z from '@hackdevcode/schemastery'
 import type {} from '@hackdevcode/dsh-session'
 import type {} from '@hackdevcode/dsh-session-persistence'
 import { SpeechSynthesisError } from '@hackdevcode/dsh-text-to-speech'
-import type { SynthesisProviderView, SynthesisSnapshot } from '@hackdevcode/dsh-text-to-speech/types'
+import type { SynthesisProviderView, SynthesisSnapshot, VoiceState } from '@hackdevcode/dsh-text-to-speech/types'
 import { Remote, RemoteError, TypertRemoteService } from '@hackdevcode/dsh-typert-protocol'
 import { pcmFrames } from './frames.ts'
-import { selectVoiceForText, summarizeForSpeech } from './language-routing.ts'
+import { selectVoiceForText, spokenSentences, summarizeForSpeech, type SpeechLanguageHint } from './language-routing.ts'
 import { findReply, replyAt, type StoredReply } from './message.ts'
 import { segmentSpeech, type SegmentRule } from './segments.ts'
 import { speechText } from './speech-text.ts'
@@ -37,6 +38,13 @@ export interface Config {
   /** The Client requests the next segment once this many seconds of received audio, or fewer, remain unplayed. */
   dispatchBelowSeconds: number
 }
+
+/** Longest wait of a Live talk reply for a voice that is being loaded from disk. */
+const VOICE_LOAD_WAIT_MS = 2500
+/** How often that wait looks again. */
+const VOICE_LOAD_POLL_MS = 50
+/** Text whose routing gives the voice of each language, for loading voices ahead. */
+const VOICE_PROBES: readonly (readonly [text: string, language: string])[] = [['a', 'en'], ['\u0915', 'hi'], ['\u0915', 'ne']]
 
 /** Audio in one frame sent to the Client, in milliseconds. */
 const FRAME_MS = 200
@@ -193,17 +201,63 @@ export default class ReadAloudController extends TypertRemoteService {
   @Remote({ mode: 'stream' })
   async *speakText(request: SpeakTextRequest, signal: AbortSignal): AsyncIterable<AudioFrame> {
     signal.throwIfAborted()
-    const spoken = request.summarize === true ? summarizeForSpeech(request.text) : speechText(request.text)
+    const hint: SpeechLanguageHint = request.languageHint === undefined ? {} : { lastDetectedSpeechLanguage: request.languageHint }
+    const spoken = request.summarize === true ? summarizeForSpeech(request.text, undefined, hint) : speechText(request.text)
     if (spoken.trim().length === 0) return
-    const snapshot = this.ctx.textToSpeech.snapshot()
-    const route = selectVoiceForText(snapshot, spoken, {
-      ...request.languageHint === undefined ? {} : { lastDetectedSpeechLanguage: request.languageHint },
-    })
+    const route = selectVoiceForText(this.ctx.textToSpeech.snapshot(), spoken, hint)
     const provider = route?.provider ?? this.provider()
     const voice = route?.voice ?? provider.voice
-    const bounded = spoken.slice(0, provider.maxCharacters)
-    for await (const frame of this.speak(provider, bounded, voice, signal)) {
-      yield { ...frame, sampleRate: provider.audio.sampleRate }
+    await this.voiceLoaded(provider, voice, signal)
+    for (const sentence of spokenSentences(spoken.slice(0, provider.maxCharacters))) {
+      for await (const frame of this.speak(provider, sentence, voice, signal)) {
+        yield { ...frame, sampleRate: provider.audio.sampleRate }
+      }
+    }
+  }
+
+  /**
+   * Load the voices that are already on this computer, so the first Live talk reply does not wait for them. The voice
+   * for English is downloaded when it is missing; Hindi and Nepali ones are downloaded with their first reply.
+   */
+  @Remote
+  warmVoices(): Promise<void> {
+    const snapshot = this.ctx.textToSpeech.snapshot()
+    for (const [text, language] of VOICE_PROBES) {
+      const route = selectVoiceForText(snapshot, text, { conversationLanguage: language })
+      if (route === undefined || route.language !== language) continue
+      void this.prepareVoice(route.provider, route.voice, language !== 'en')
+    }
+    return Promise.resolve()
+  }
+
+  /** Load a voice and tell whether that worked; the reply that needs the voice reports a failure. */
+  private async prepareVoice(provider: SynthesisProviderView, voice: string, installedOnly: boolean): Promise<boolean> {
+    try {
+      await this.ctx.textToSpeech.prepareVoice(provider.id, voice, installedOnly)
+      return true
+    } catch (error) {
+      this.ctx.logger.warn('read-aloud: voice %s could not be prepared: %s', voice, error)
+      return false
+    }
+  }
+
+  /**
+   * Wait briefly for a voice that loads from disk. A voice that is still being downloaded fails at once, so the caller
+   * speaks with the system voice instead of staying silent; the download goes on. So does one that cannot be prepared,
+   * for example without a network.
+   */
+  private async voiceLoaded(provider: SynthesisProviderView, voice: string, signal: AbortSignal): Promise<void> {
+    const state = (): VoiceState => this.ctx.textToSpeech.voiceState(provider.id, voice)
+    if (state() === 'ready') return
+    let failed = false
+    if (state() === 'loading') void this.prepareVoice(provider, voice, false).then((prepared) => { failed = !prepared })
+    const deadline = Date.now() + VOICE_LOAD_WAIT_MS
+    const waiting = (): boolean => !failed && state() === 'loading' && Date.now() < deadline
+    while (waiting()) {
+      await delay(VOICE_LOAD_POLL_MS, undefined, { signal })
+    }
+    if (state() !== 'ready') {
+      throw synthesisFailure(new SpeechSynthesisError('service-unavailable', `The voice ${voice} is still being prepared`))
     }
   }
 

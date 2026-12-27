@@ -6,14 +6,11 @@
 
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { createReadStream, createWriteStream } from 'node:fs'
+import { createReadStream } from 'node:fs'
 import { lstat, mkdir, readdir, realpath, rename, rm, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
-import { Readable } from 'node:stream'
-import { pipeline } from 'node:stream/promises'
-import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 import { promisify } from 'node:util'
-import { SpeechSynthesisError } from '@hackdevcode/dsh-text-to-speech'
+import { SpeechSynthesisError, withArchive } from '@hackdevcode/dsh-text-to-speech'
 
 const execFileAsync = promisify(execFile)
 
@@ -104,6 +101,8 @@ export interface EnsurePiperVoiceOptions {
   readonly fetchFn?: typeof fetch
   readonly extractArchive?: (archivePath: string, destinationDir: string, signal?: AbortSignal) => Promise<void>
   readonly signal?: AbortSignal
+  /** Called once when the files are not on this computer and the download begins. */
+  readonly onDownload?: () => void
 }
 
 /**
@@ -304,34 +303,19 @@ async function preparePiperVoice(
   options.signal?.throwIfAborted()
   await mkdir(dataRoot, { recursive: true })
   const nonce = `${process.pid}-${Date.now()}-${randomUUID()}`
-  const partPath = join(dataRoot, `${archive.name}.part-${nonce}`)
   const stageDir = join(dataRoot, `.stage-${nonce}`)
-  const fetchFn = options.fetchFn ?? globalThis.fetch
   const extract = options.extractArchive ?? defaultExtractArchive
 
   try {
-    const response = await fetchFn(archive.url, options.signal === undefined ? undefined : { signal: options.signal })
-    if (!response.ok || response.body === null) {
-      throw new SpeechSynthesisError(
-        'service-unavailable',
-        `Piper voice "${archive.voice}" download failed with HTTP ${response.status}`,
-      )
-    }
-    const readable = Readable.fromWeb(response.body as WebReadableStream)
-    if (options.signal === undefined) {
-      await pipeline(readable, createWriteStream(partPath))
-    } else {
-      await pipeline(readable, createWriteStream(partPath), { signal: options.signal })
-    }
-    const digest = await sha256File(partPath)
-    if (digest !== archive.sha256) {
-      throw new SpeechSynthesisError(
-        'service-unavailable',
-        `Piper voice "${archive.voice}" checksum mismatch: expected ${archive.sha256}, got ${digest}`,
-      )
-    }
-    await mkdir(stageDir, { recursive: true })
-    await extract(partPath, stageDir, options.signal)
+    await withArchive(dataRoot, archive, {
+      label: `Piper voice "${archive.voice}"`,
+      ...options.fetchFn === undefined ? {} : { fetchFn: options.fetchFn },
+      ...options.signal === undefined ? {} : { signal: options.signal },
+      ...options.onDownload === undefined ? {} : { onDownload: options.onDownload },
+    }, async (path) => {
+      await mkdir(stageDir, { recursive: true })
+      await extract(path, stageDir, options.signal)
+    })
     // Locate the extracted directory (either exact archive.directory or the single extracted top-level directory).
     let stagedTarget = join(stageDir, archive.directory)
     let stagedPaths = await discoverModelPaths(stagedTarget)
@@ -371,9 +355,6 @@ async function preparePiperVoice(
       { cause: error },
     )
   } finally {
-    await rm(partPath, { force: true, maxRetries: 3 }).catch(() => {
-      // Remove temporary archive after extraction or verification failure.
-    })
     await rm(stageDir, { recursive: true, force: true, maxRetries: 3 }).catch(() => {
       // Remove temporary staging directory after extraction or verification failure.
     })
@@ -413,4 +394,14 @@ export async function ensurePiperVoice(
     inFlightVoices.set(key, task)
     return await raceWithAbort(task, options.signal)
   }
+}
+
+/**
+ * Check whether a voice is on this computer.
+ * @param dataRoot - folder of extracted voices.
+ * @param archive - pinned archive of the voice.
+ * @returns true when no download is needed.
+ */
+export async function isPiperVoiceInstalled(dataRoot: string, archive: PinnedPiperVoiceArchive): Promise<boolean> {
+  return await discoverModelPaths(join(dataRoot, archive.directory)) !== undefined
 }

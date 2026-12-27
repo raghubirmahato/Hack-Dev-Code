@@ -70,6 +70,9 @@ function spawnMeter(): ChildProcess {
   })
 }
 
+/** Share of a span that has to be loud for its level to count as sustained. */
+const SUSTAINED_SHARE = 0.35
+
 /** Samples the computer's speaker output while at least one user holds it. */
 export class OutputMeter {
   private child: ChildProcess | undefined
@@ -143,5 +146,17 @@ export class OutputMeter {
       loudest = Math.max(loudest ?? 0, sample.peak)
     }
     return loudest
+  }
+
+  /**
+   * The level the output kept up between two moments: louder than this for about a third of the time. A notification
+   * sound during a sentence leaves it low, while music and video raise it.
+   * @param from - start, in milliseconds since the epoch.
+   * @param to - end, in milliseconds since the epoch.
+   * @returns the level from 0 to 1, or undefined when no sample covers the span.
+   */
+  sustained(from: number, to: number): number | undefined {
+    const levels = this.samples.filter(sample => sample.at >= from && sample.at <= to).map(sample => sample.peak)
+    return levels.sort((left, right) => right - left)[Math.floor(levels.length * SUSTAINED_SHARE)]
   }
 }

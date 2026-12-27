@@ -224,9 +224,9 @@ it('surfaces a mid-session microphone failure instead of silently ending Live ta
   const b = await fixture(liveTalk)
   try {
     await b.actions.toggleLiveTalk!(SID)
-    audio.FakeRecording.instances[0]!.onError?.(new Error('microphone unplugged'))
+    audio.FakeRecording.instances[0]!.onError?.(Object.assign(new Error('microphone denied'), { kind: 'permission' }))
     await vi.waitFor(() => {
-      expect(b.actions.hooks.liveTalk.getSnapshot()).toMatchObject({ active: false, error: 'microphone unplugged' })
+      expect(b.actions.hooks.liveTalk.getSnapshot()).toMatchObject({ active: false, error: 'microphone denied' })
     })
     expect(audio.FakeRecording.instances[0]?.disposed).toBe(true)
     expect(liveTalk.setActive).toHaveBeenLastCalledWith({ sessionId: SID, active: false })

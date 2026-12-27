@@ -37,5 +37,5 @@ Independent: synthesis sends no model request and leaves every request prefix un
 ## Known Limitations and Deferred Work
 
 - **English only** — the pinned `kokoro-en-v0_19` archive has English voices (speaker ids 0–10); other languages need another model.
-- **First use needs the network** — the archive is downloaded and checked on first synthesis; until then, or offline before it, Read Aloud fails with the download error.
+- **First use needs the network** — the archive is downloaded and checked on first synthesis; until then, or offline before it, Read Aloud fails with the download error. The download belongs to the provider: a reply that is cut off does not stop it, and an interrupted one goes on where it ended. Live talk speaks with the system voice meanwhile.
 - **CPU only** — synthesis runs on ONNX Runtime threads (`threads`), with no GPU path.
