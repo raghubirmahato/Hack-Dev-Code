@@ -3771,6 +3771,7 @@ const SEQUENCE_STEP_SPEC = {
     optional: { type: 'boolean', description: 'Carry on when this step fails, for things that may not be there (a save prompt, a cookie banner, a first-run dialog). The result says the step was skipped and why.' },
     app: { type: 'string', description: 'launch: app name, such as "Calculator".' },
     keys: { type: 'string', description: 'keys: the chords to press, always given with this action, such as "ctrl+s" or "alt+tab enter".' },
+    repeat: { type: 'number', description: 'keys: press them this many times, 1 to 50 (default 1).' },
     text: { type: 'string', description: 'type: text to type, a newline presses Enter; wait: wait until the window shows this text.' },
     target: { type: 'string', description: 'open: path, URL or URI; launch: file to open in the app.' },
     title: { type: 'string', description: 'wait, read, ocr, element, focus, minimize, maximize, restore, close, move: part of the window title or the process name; keys and type: window to bring forward first.' },
@@ -5235,10 +5236,7 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
           return args.hold === 'down' ? `Holding ${name} down in ${receiver}; release it with hold up.` : `Released ${name}.`
         }) }
       }
-      const repeat = Math.round(args.repeat ?? 1)
-      if (!Number.isFinite(repeat) || repeat < 1 || repeat > 50) {
-        throw new CuaDriverError('repeat must be between 1 and 50', 'CUA_DRIVER_INVALID_ARGUMENT')
-      }
+      const repeat = checkedRepeat(args.repeat)
       const expectation = checkedExpectation(args.expect, true)
       const done = await verified(expectation, [], execution.signal, async () => {
         const receiver = await target(ownerOf(execution), args.window, args.title, execution.signal, args.keys)
@@ -6590,12 +6588,13 @@ export function registerDisplayTools(ctx: Context, source: DisplayBackend, group
         return openStep(opened, signal)
       }
       case 'keys': {
-        const chords = parseKeys(step.keys ?? '')
+        const repeat = checkedRepeat(step.repeat), once = parseKeys(step.keys ?? '')
+        const chords = Array.from({ length: repeat }, () => once).flat()
         const receiver = await target(owner, step.handle, step.title, signal, step.keys)
         await admit(owner, undefined)
         await spareTab(chords, owner)
         await backend.keys(chords, signal)
-        return `pressed ${step.keys ?? ''} into ${receiver}`
+        return `pressed ${step.keys ?? ''}${repeat > 1 ? ` x${String(repeat)}` : ''} into ${receiver}`
       }
       case 'type': {
         const text = step.text ?? ''
@@ -7211,6 +7210,13 @@ function elementButtons(action: string): PointerButton[] {
   return [CLICK_ACTIONS[action]?.button ?? 'left']
 }
 
+/** How often keys are pressed: 1 to 50 times. */
+function checkedRepeat(wanted: number | undefined): number {
+  const repeat = Math.round(wanted ?? 1)
+  if (!Number.isFinite(repeat) || repeat < 1 || repeat > 50) throw new CuaDriverError('repeat must be between 1 and 50', 'CUA_DRIVER_INVALID_ARGUMENT')
+  return repeat
+}
+
 /** One step of `desktop_sequence`. */
 export interface SequenceStep {
   action: string
@@ -7225,6 +7231,8 @@ export interface SequenceStep {
   width?: number
   height?: number
   keys?: string
+  /** keys: how often. */
+  repeat?: number
   text?: string
   target?: string
   title?: string

@@ -44,7 +44,7 @@ const STEP_STRING_FIELDS = [
 /** Number fields on one `SequenceStep`. */
 const STEP_NUMBER_FIELDS = [
   'index', 'width', 'height', 'handle', 'quiet_ms', 'timeout_ms',
-  'x', 'y', 'to_x', 'to_y', 'count', 'amount', 'ms', 'seconds',
+  'x', 'y', 'to_x', 'to_y', 'count', 'repeat', 'amount', 'ms', 'seconds',
 ] as const satisfies readonly (keyof SequenceStep)[]
 
 /** Boolean fields on one `SequenceStep`. */

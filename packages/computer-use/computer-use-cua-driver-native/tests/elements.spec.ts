@@ -728,6 +728,17 @@ describe('desktop_fill', () => {
     expect(actions.filter(action => action.startsWith('pointer'))).toEqual([expect.stringContaining('700,560')])
   })
 
+  it('presses keys several times in one step', async () => {
+    const { backend } = fakeDesktop()
+    const pressed: string[][] = []
+    backend.keys = async (chords) => { pressed.push(chords.map(chord => chord.names.join('+'))) }
+    await mount(backend)
+    const done = await call('desktop_sequence', { steps: [{ action: 'keys', keys: 'shift+down', repeat: 3 }] })
+    expect(done.text).toContain('pressed shift+down x3 into')
+    expect(pressed).toEqual([['shift+down', 'shift+down', 'shift+down']])
+    expect((await call('desktop_sequence', { steps: [{ action: 'keys', keys: 'down', repeat: 90 }] })).text).toContain('repeat must be between 1 and 50')
+  })
+
   it('scrolls to a control below the visible part of an area, where another button is at its place', async () => {
     const { backend, actions } = fakeDesktop({ find: '=[8] CheckBox "Option 8" @(300,400)' })
     const view = { left: 100, top: 50, right: 500, bottom: 250 }
