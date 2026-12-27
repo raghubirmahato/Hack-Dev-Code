@@ -89,6 +89,10 @@ interface CommandUiRegistry {
   }): () => void
 }
 
+/** Longest time the system voice may take: a start, and slow reading of every character. */
+const SYSTEM_VOICE_BASE_MS = 4_000
+const SYSTEM_VOICE_CHAR_MS = 130
+
 /**
  * Speak with the operating system's voice through the browser's speech synthesis; needs no download.
  * @param text - plain text to read.
@@ -112,10 +116,17 @@ async function speakWithSystemVoice(text: string, languageHint: string | undefin
   const voice = findSystemVoice(voices, utterance.lang)
   if (voice !== undefined) utterance.voice = voice
   await new Promise<void>((resolve) => {
-    const stop = (): void => { synthesis.cancel(); resolve() }
+    const finish = (): void => {
+      clearTimeout(limit)
+      signal.removeEventListener('abort', stop)
+      resolve()
+    }
+    const stop = (): void => { synthesis.cancel(); finish() }
+    // Some systems accept the text and never speak or report anything; Live talk must not wait for them.
+    const limit = setTimeout(stop, SYSTEM_VOICE_BASE_MS + readable.length * SYSTEM_VOICE_CHAR_MS)
     signal.addEventListener('abort', stop, { once: true })
-    utterance.onend = () => { signal.removeEventListener('abort', stop); resolve() }
-    utterance.onerror = () => { signal.removeEventListener('abort', stop); resolve() }
+    utterance.onend = finish
+    utterance.onerror = finish
     synthesis.speak(utterance)
   })
 }

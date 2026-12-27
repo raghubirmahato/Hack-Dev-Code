@@ -284,6 +284,28 @@ describe('what the person hears', () => {
     await controller.stop()
   })
 
+  it('says once that it is working when a job takes long, and nothing when the answer came', async () => {
+    vi.useFakeTimers()
+    try {
+      let running = true
+      const { controller, said } = setUp(['tidy up my notes', 'what time is it'], { isTurnRunning: () => running })
+      await controller.start()
+      await controller.enqueueUtterance(WAV)
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(said).toEqual(['Working on it.'])
+      await controller.onAnnouncement({ id: 1, kind: 'reply', text: 'Your notes are sorted.' })
+      await controller.enqueueUtterance(WAV)
+      await vi.advanceTimersByTimeAsync(3_000)
+      await controller.onAnnouncement({ id: 2, kind: 'reply', text: 'It is noon.' })
+      running = false
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(said).toEqual(['Working on it.', 'Your notes are sorted.', 'It is noon.'])
+      await controller.stop()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('speaks each announcement once, and a failure in its own words', async () => {
     const { controller, said } = setUp([])
     await controller.start()

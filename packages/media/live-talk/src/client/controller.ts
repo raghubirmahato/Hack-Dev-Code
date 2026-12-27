@@ -156,6 +156,8 @@ const ECHO_START_MS = 500
 const ECHO_END_MS = 300
 /** Longest wait for the rest of a sentence that breaks off, such as "what is the capital of". */
 const UNFINISHED_WAIT_MS = 2_000
+/** Silence after a request before Live talk says that it is working on it. */
+const WORKING_AFTER_MS = 7_000
 /** Longest wait to join speech that goes on before the first part was sent. */
 const JOIN_WAIT_MS = 3_500
 /** Longest wait for the rest of a request cut for its length. */
@@ -734,6 +736,7 @@ export class LiveTalkController {
   private failureSaidAt = Number.NEGATIVE_INFINITY
   private phraseCount = 0
   private reconnecting = false
+  private workingTimer: ReturnType<typeof setTimeout> | undefined
 
   /** @param ports - injected capture, transcription, inbox submission, TTS, speculation, and playback seams. */
   constructor(private readonly ports: LiveTalkPorts) {}
@@ -777,6 +780,7 @@ export class LiveTalkController {
     this.sessionAbort = undefined
     this.captureGeneration += 1
     this.stopSpeaking()
+    this.cancelWorkNotice()
     this.dropHeld()
     this.speechActive = false
     this.wakeUntil = 0
@@ -813,6 +817,7 @@ export class LiveTalkController {
     this.state.set({ ...coreState(snap), paused: true, phase })
     this.captureGeneration += 1
     this.stopSpeaking()
+    this.cancelWorkNotice()
     this.dropHeld()
     this.speechActive = false
     const disposer = this.stopCapture
@@ -938,6 +943,24 @@ export class LiveTalkController {
     else void this.onAssistantReply(`phrase-${this.phraseCount}`, text)
   }
 
+  /** After a request, break a long silence once: someone who does not see the screen cannot tell work from a failure. */
+  private announceWork(): void {
+    this.cancelWorkNotice()
+    const watch = (): void => {
+      this.workingTimer = undefined
+      const snap = this.state.getSnapshot()
+      if (!snap.active || snap.paused || !this.ports.isTurnRunning() || this.isSpeaking()) return
+      // Not into the person's sentence; their words may be about the same job.
+      if (this.speechActive || this.heldText.length > 0) this.workingTimer = setTimeout(watch, WORKING_AFTER_MS)
+      else this.say('working')
+    }
+    this.workingTimer = setTimeout(watch, WORKING_AFTER_MS)
+  }
+
+  private cancelWorkNotice(): void {
+    if (this.workingTimer !== undefined) { clearTimeout(this.workingTimer); this.workingTimer = undefined }
+  }
+
   /** Tell the person, who may not see the screen, that a request got lost; not for every sound of a noisy room. */
   private sayFailure(phrase: LivePhrase): void {
     if (Date.now() - this.failureSaidAt < FAILURE_SAID_MS) return
@@ -955,6 +978,7 @@ export class LiveTalkController {
    * @param markdown - assistant reply text.
    */
   private async speakReply(markdown: string): Promise<void> {
+    this.cancelWorkNotice()
     const abort = new AbortController()
     this.speakAbort = abort
     const said = { text: markdown, from: Date.now(), until: Number.POSITIVE_INFINITY }
@@ -1336,6 +1360,7 @@ export class LiveTalkController {
   private async halt(text: string): Promise<void> {
     const running = this.ports.isTurnRunning()
     const held = this.heldText.length > 0
+    this.cancelWorkNotice()
     this.stopSpeaking()
     this.dropHeld()
     this.report(text, 'user-stop', running ? 'steer' : 'queue', running, ['voice-correction'])
@@ -1395,6 +1420,7 @@ export class LiveTalkController {
     })
     try {
       await this.ports.sendMessage(text, mode)
+      this.announceWork()
     } catch (error) {
       if (isAborted(signal) || !this.state.getSnapshot().active) return
       this.settlePhase(error instanceof Error ? error.message : String(error))
