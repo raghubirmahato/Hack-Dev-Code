@@ -76,7 +76,7 @@ describe('attempts that lose', () => {
     let calls = 0
     const answers: (Error | null)[] = []
     const throws: buildConnector.connector = () => { calls++; throw new Error('no such cipher') }
-    persistentConnector({ any: throws, ipv4: throws }, SOON)(target, (error) => { answers.push(error) })
+    persistentConnector({ any: throws, ipv4: throws }, SOON)(target, (...answer) => { answers.push(answer[0]) })
     await new Promise(resolve => setTimeout(resolve, 40))
     expect([calls, answers.map(String)]).toEqual([1, ['Error: no such cipher']])
   })
