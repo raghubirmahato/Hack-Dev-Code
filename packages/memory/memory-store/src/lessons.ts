@@ -12,7 +12,7 @@
 import type { UserMessage } from '@hackdevcode/dsh-llm'
 import { extractTextContent } from '@hackdevcode/dsh-llm/message'
 import type { SessionEvent } from '@hackdevcode/dsh-session'
-import { joinCalls, splitCalls } from './calls.ts'
+import { joinCalls, splitCalls, withoutMadeUp } from './calls.ts'
 import type { UpsertPlaybookInput } from './types.ts'
 
 declare module '@hackdevcode/dsh-llm' {
@@ -306,7 +306,7 @@ export function parseLesson(lesson: unknown, folder: string): UpsertPlaybookInpu
   const trigger = string('trigger', 300)
   const told = (Array.isArray(fields['steps']) ? fields['steps'] : [])
     .filter((step): step is string => typeof step === 'string' && step.trim() !== '').slice(0, MAX_STEPS)
-  const steps = joinCalls(told, CALL_CHARS).flatMap(fitted).slice(0, MAX_PARTS)
+  const steps = joinCalls(told.map(withoutMadeUp).filter(step => step !== ''), CALL_CHARS).flatMap(fitted).slice(0, MAX_PARTS)
   const avoid = string('avoid', 300)
   if (name === '' || trigger === '' || steps.length === 0) return undefined
   const input = {

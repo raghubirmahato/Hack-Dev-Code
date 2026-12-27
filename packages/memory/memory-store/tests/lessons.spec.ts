@@ -1,3 +1,4 @@
+import { withoutMadeUp } from '../src/calls.ts'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import { brandString } from '@hackdevcode/dsh-brand'
@@ -440,6 +441,9 @@ describe('lessons from finished tasks', () => {
     await ctx.memoryStore.finishLessons()
     expect(adapter.requests).toHaveLength(2)
     expect((await ctx.memoryStore.listPlaybooks()).map(({ name }) => name).toSorted()).toEqual(['deploy-script-needs-region', 'known-before'])
+    // Noted on the way or not, what the whole task cost is what later runs are compared with.
+    adapter.reply = ''
+    expect((await ctx.memoryStore.getPlaybook('deploy-script-needs-region'))?.bestCalls).toBe(8)
     // What the end of a task says nothing about stays, and so does all that a broken-off task taught.
     wrong = []
     await play(ctx, [...WORK, ...WORK], { kind: 'completed' }, 50)
@@ -479,6 +483,32 @@ describe('lessons from finished tasks', () => {
     expect((await ctx.memoryStore.listPlaybooks()).map(({ name }) => name)).toEqual(['deploy-script-needs-region'])
   })
 
+  it('tells what a known lesson cost to find out, and leaves out steps that no tool knows', async () => {
+    const { ctx, adapter } = await host()
+    const steps = ['desktop_sequence {"steps":[{"action":"open","target":"<file>"},{"action":"window_read","handle":null}]}']
+    adapter.reply = JSON.stringify({ lessons: [{ ...LESSON, name: 'open-report', steps }] })
+    await play(ctx, WORK)
+    await ctx.memoryStore.finishLessons()
+    const [lesson] = await ctx.memoryStore.listPlaybooks()
+    expect(lesson?.steps[0]).toBe('desktop_sequence {"steps":[{"action":"open","target":"<file>"}]}')
+    await play(ctx, [...WORK, ...WORK])
+    await ctx.memoryStore.finishLessons()
+    const sent = JSON.stringify(adapter.requests.at(-1)?.messages)
+    expect(sent).toContain('\\"bestRun\\":4')
+    expect(sent).toContain('\\"calls\\":8')
+  })
+
+  it('changes nothing but made-up actions of a sequence', () => {
+    for (const step of [
+      'Set it: desktop_element {"action":"set_value","name":"Item","value":"<item>"}', 'desktop_window {"action":"list"}',
+      'sed "s/[.,]//g" prices.txt', 'curl -d \'{"action":"start"}\' localhost', 'desktop_sequence {"steps":[{"action":"read"}]} then a[1,]',
+      'desktop_sequence {"steps":[{"action":"fill","fields":[{"field":"A","value":"{x}"}]},{"action":"read"}]}',
+    ]) expect(withoutMadeUp(step)).toBe(step)
+    expect(withoutMadeUp('First desktop_sequence {"steps":[{"action":"look"},{"action":"read"}]} and [1,]'))
+      .toBe('First desktop_sequence {"steps":[{"action":"read"}]} and [1,]')
+    expect(withoutMadeUp('desktop_sequence {"steps":[{"action":"look"}]}')).toBe('')
+  })
+
   it('counts no run that ended with a failure', async () => {
     const { ctx } = await host()
     await play(ctx, WORK)
@@ -486,8 +516,8 @@ describe('lessons from finished tasks', () => {
     await play(ctx, [['bash', { command: 'REGION=kx7 ./deploy.sh --two-phase' }], ['bash', { command: './check.sh' }, 'error: not reachable']])
     await ctx.memoryStore.finishLessons()
     const [lesson] = await ctx.memoryStore.listPlaybooks()
-    expect(lesson).toMatchObject({ successCount: 0 })
-    expect(lesson?.bestCalls).toBeUndefined()
+    // Its cost stays that of the task that taught it.
+    expect(lesson).toMatchObject({ successCount: 0, bestCalls: 4 })
   })
 
   it('shows a lesson again once what was wrong in it is corrected, however small the change', async () => {
@@ -572,7 +602,7 @@ describe('lessons from finished tasks', () => {
     expect(await best()).toBeUndefined()
     await ctx.memoryStore.recordPlaybookRun('deploy', 5, true)
     expect(await best()).toBe(5)
-    // Three calls without trouble: new steps, which still have to match the best run.
+    // Three calls that did not do its job: new steps, which still have to match the best run of the whole job.
     const reads: [string, object][] = [['read', { file_path: 'a' }], ['read', { file_path: 'b' }], ['read', { file_path: 'c' }]]
     adapter.reply = JSON.stringify({ lessons: [{ ...LESSON, name: 'deploy', steps: ['REGION=kx7 ./deploy.sh'] }] })
     await play(ctx, reads)

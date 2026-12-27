@@ -89,7 +89,7 @@ const MAX_OUTPUT_TOKENS = 5_000
 
 const SYSTEM = `You keep the memory of an agent that works on a computer for one person. Look back on a piece of conversation and keep only what makes LATER, other work go better. Most conversations hold nothing: then all lists stay empty.
 
-"lessons": something reusable a task had to find out that is not obvious: the option or value that made a command work, where something is kept, the order that works, an app's quirk, a dead end. Several tries of one command or program before it did its work always hold a lesson: what the last one had that the others lacked. Exact commands and values included, in ONE lesson for one program: everything it needs, in the order to do it, ending with a full command that worked. If a known lesson is about the same program, use its name and write the whole lesson again with what is new. An "unfinished" task was still running: write only what the record proves (a call that did its work, or what a program said it needs), nothing about what might work. A lesson must make later work shorter or surer. For work in windows with desktop_* tools, a lesson is the shortest way to do it again: as few desktop_sequence calls as possible, each with every step up to the next point where something unforeseen must be looked at, windows by title and controls by name; window handles, index numbers and coordinates change and never go into it. A dialog that opens the same way every time is foreseen: wait for its title and go on in the same call. Never write a step that only lists windows or reads; one read at the end of a call is enough. Write each call out in full, ready to copy, also when the task made single calls: desktop_sequence {"steps":[{"action":"element","element_action":"click","name":"Entry"},{"action":"element","element_action":"click","name":"Add entry..."},{"action":"fill","title":"Add entry","fields":[{"field":"Item","value":"<item>"}],"submit":"Add"},{"action":"read"}]}. Step actions: launch, open, keys, type, wait, read, element, fill, focus, close. What differs from task to task stands in <angle brackets>. How a long search was done, that something was not found, reading a program's own data files to check what its window already said, or advice to check more, look further or be careful is no lesson; neither is a fact that a studied source or a file already holds.
+"lessons": something reusable a task had to find out that is not obvious: the option or value that made a command work, where something is kept, the order that works, an app's quirk, a dead end. Several tries of one command or program before it did its work always hold a lesson: what the last one had that the others lacked. Exact commands and values included, in ONE lesson for one program: everything it needs, in the order to do it, ending with a full command that worked. If a known lesson is about the same program, use its name and write the whole lesson again with what is new. Its "bestRun" is the fewest calls its job took so far: when this task did the same job in more "calls", its way was worse, so keep what the lesson says, add at most what it lacked, and never a detour or a second way of doing the same. A step that changed nothing in the record is a dead end, not a step. An "unfinished" task was still running: write only what the record proves (a call that did its work, or what a program said it needs), nothing about what might work. A lesson must make later work shorter or surer. For work in windows with desktop_* tools, a lesson is the shortest way to do it again: as few desktop_sequence calls as possible, each with every step up to the next point where something unforeseen must be looked at, windows by title and controls by name; window handles, index numbers and coordinates change and never go into it. A dialog that opens the same way every time is foreseen: wait for its title and go on in the same call. Never write a step that only lists windows or reads; one read at the end of a call is enough. Write each call out in full, ready to copy, also when the task made single calls: desktop_sequence {"steps":[{"action":"element","element_action":"click","name":"Entry"},{"action":"element","element_action":"click","name":"Add entry..."},{"action":"fill","title":"Add entry","fields":[{"field":"Item","value":"<item>"}],"submit":"Add"},{"action":"read"}]}. Step actions: launch, open, keys, type, wait, read, element, fill, click, scroll, focus, close; there are no others. What differs from task to task stands in <angle brackets>. How a long search was done, that something was not found, reading a program's own data files to check what its window already said, or advice to check more, look further or be careful is no lesson; neither is a fact that a studied source or a file already holds.
 "remember": a lasting preference, a correction of how things are done, or a durable fact about the person, from "said", also their dates and appointments, with the full date. Something that is over after a day, such as an appointment, exam or trip, gets that last day as "until"; lasting facts and yearly dates such as birthdays get none. A wish for the task at hand is none. People also write Nepali and Hindi in Latin letters, where one letter turns a sentence round: "khanna", "khadina", "piudina", "pardaina", "chaina", "hudaina", "gardina", "nahi", "nahin", "mat" say NOT, while "khanchu", "khana", "piuchu", "parcha", "cha" do not: "Ma masu khanna" means the person eats no meat. Where you are not sure whether it was meant that way or the opposite, leave it out.
 "outdated": ids of "knownFacts" that something in "said" makes wrong.
 "forget": ids of "knownFacts" that the person asks to forget or delete. What they ask to forget never goes into "remember".
@@ -407,7 +407,9 @@ export class Reflector {
     const text = JSON.stringify({
       folder,
       ...tasks.length === 0 ? {} : {
-        knownLessons: lessons.map(({ name, trigger, steps }) => ({ name, trigger, steps: cut(steps.join('; '), 2_400) })), tasks: shown,
+        knownLessons: lessons.map(({ name, trigger, steps, bestCalls }) => ({
+          name, trigger, steps: cut(steps.join('; '), 2_400), ...bestCalls === undefined ? {} : { bestRun: bestCalls },
+        })), tasks: shown,
         ...notedEarly.length === 0 ? {} : { notedEarly },
       },
       // A weekday or "tomorrow" means a date only together with today's.
@@ -443,14 +445,22 @@ export class Reflector {
       // unless something it says failed here.
       const cost = Math.min(...tasks.map(task => task.calls))
       const trouble = failed.has(lesson.name) || tasks.some(task => task.actions.some(action => !action.endsWith('-> ok')))
-      if (known?.bestCalls !== undefined && known.bestCalls < cost && !trouble) {
+      if (known?.bestCalls !== undefined && known.successCount > 0 && known.bestCalls < cost && !trouble) {
         kept.add(lesson.name)
         continue
       }
       const { name } = await this.store.upsertPlaybook({ ...lesson, ...failed.has(lesson.name) ? { corrects: true } : {} })
       if (known === undefined) fresh.add(name)
+      // What it cost to find out is the first run to compare with, though nobody has followed it yet.
+      // One that was noted earlier, or known before, is measured by a task only that did what it says.
+      const [task] = tasks
+      const did = ended && tasks.length === 1 && task !== undefined && task.actions.at(-1)?.endsWith('-> ok') === true
+        && followed(lesson.steps, task.actions)
+      if (known === undefined ? ended && tasks.length === 1 : did && early.has(name)) await this.store.recordPlaybookRun(name, cost, false)
       // New steps start without a best run. When nothing failed, they still have to match the one the old steps had.
-      if (known?.bestCalls !== undefined && !trouble) await this.store.recordPlaybookRun(name, known.bestCalls, false)
+      if (known?.bestCalls !== undefined && !trouble) {
+        await this.store.recordPlaybookRun(name, did ? Math.min(known.bestCalls, cost) : known.bestCalls, false)
+      }
       kept.add(name)
       this.ctx.logger.info('memory-store: learned "%s" from session %s', name, session.id)
     }

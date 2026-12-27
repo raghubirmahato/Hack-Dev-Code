@@ -138,6 +138,33 @@ function sequenceSteps({ args }: WrittenCall): SequenceStep[] | undefined {
   return read.length === steps.length ? read : undefined
 }
 
+/** What a step of `desktop_sequence` can do. */
+const STEP_ACTIONS: ReadonlySet<string> = new Set([
+  'launch', 'open', 'keys', 'type', 'wait', 'read', 'screenshot', 'ocr', 'element', 'fill', 'focus', 'minimize', 'maximize',
+  'restore', 'close', 'move', 'click', 'drag', 'scroll', 'sleep', 'reserve', 'release',
+])
+
+/**
+ * A lesson step without the actions that a model made up: one of them makes a whole `desktop_sequence` fail when it is
+ * copied. Other calls and plain words stay exactly as they were written.
+ * @param step - the lesson step.
+ * @returns the step, empty when nothing else was in it.
+ */
+export function withoutMadeUp(step: string): string {
+  const read = writtenCalls(step)
+  if (read === undefined) return step
+  const parts = read.calls.map((call) => {
+    const { steps } = call.args
+    if (call.tool !== 'desktop_sequence' || !Array.isArray(steps)) return callText(call)
+    const kept: unknown[] = steps.filter(one => !isObject(one) || typeof one['action'] !== 'string' || STEP_ACTIONS.has(one['action']))
+    if (kept.length === steps.length) return callText(call)
+    return kept.length === 0 ? '' : callText({ ...call, args: { ...call.args, steps: kept } })
+  })
+  // Written again only when something went, so that every other step stays as it is, to the letter.
+  if (parts.every((part, index) => part === callText(read.calls[index] as WrittenCall))) return step
+  return parts.every(part => part === '') ? '' : `${parts.join('')}${read.rest}`.trim()
+}
+
 /** What a call does as steps of a sequence, or undefined for one that has no such steps. */
 function asSteps(call: WrittenCall): SequenceStep[] | undefined {
   const { tool, args } = call
