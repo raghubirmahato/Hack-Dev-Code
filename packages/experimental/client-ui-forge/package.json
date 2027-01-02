@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-experimental-client-ui-forge",
-  "description": "Session panel entries for a Session's change requests, with a worktree option for new Sessions and its Host Remote",
-  "version": "0.3.0-rc.4",
+  "description": "Session panel entries for a Session's change requests and local changes, the review page, and their Host Remote",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
@@ -63,7 +63,6 @@
   "peerDependencies": {
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-experimental-worktree": "workspace:*",
-    "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-timeout": "workspace:*",
     "@hackdevcode/dsh-experimental-forge": "workspace:*",
     "@hackdevcode/dsh-fs": "workspace:*"
@@ -75,7 +74,8 @@
     "zod": "4.6.6",
     "@hackdevcode/dsh-typert-protocol": "workspace:*",
     "@hackdevcode/dsh-storage-domain": "workspace:*",
-    "picomatch": "^4.0.7"
+    "picomatch": "^4.0.7",
+    "@hackdevcode/dsh-util-text-detection": "workspace:*"
   },
   "devDependencies": {
     "@hackdevcode/cordis": "workspace:~",

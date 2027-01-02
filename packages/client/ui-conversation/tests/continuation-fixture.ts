@@ -1,6 +1,6 @@
 /** Admitted input and a settled turn for manual-continuation tests. */
 import type { SessionEvent } from '@hackdevcode/dsh-session/types'
-import { createUserMessage } from '@hackdevcode/dsh-llm'
+import { createUserMessage } from '@hackdevcode/dsh-llm/src/message.ts'
 import { SessionSeq } from '@hackdevcode/dsh-session/types'
 import type { TurnEndReason } from '@hackdevcode/dsh-session/types'
 

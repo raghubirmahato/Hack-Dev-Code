@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-ui-message-feedback",
   "description": "The Web feedback surface: per-message Like/Dislike in the assistant-message action strip and the feedback dialog behind both ratings and /feedback, backed by the messageFeedback and sessionFeedback Host Remotes",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
@@ -34,7 +34,7 @@
         "@hackdevcode/dsh-client-locale",
         "@hackdevcode/dsh-client-ui-conversation",
         "@hackdevcode/dsh-client-ui-renderer",
-        "@hackdevcode/dsh-client-ui-commands"
+        "@hackdevcode/dsh-client-commands"
       ],
       "platform": "web"
     }
@@ -67,7 +67,7 @@
     "react-dom": "^19.3.1",
     "@hackdevcode/dsh-client-ui-chat": "workspace:*",
     "@hackdevcode/dsh-client-ui-session": "workspace:*",
-    "@hackdevcode/dsh-client-ui-commands": "workspace:*",
+    "@hackdevcode/dsh-client-commands": "workspace:*",
     "@hackdevcode/dsh-command-feedback": "workspace:*",
     "@hackdevcode/dsh-client-store": "workspace:*"
   },

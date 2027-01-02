@@ -1,11 +1,9 @@
 import { brandString } from '@hackdevcode/dsh-brand'
-import {
-  type ToolCallId, createMessage, createToolResultMessage, createUserMessage,
-} from '@hackdevcode/dsh-llm'
+import { createMessage, createToolResultMessage, createUserMessage } from '@hackdevcode/dsh-llm/src/message.ts'
 import { SessionSeq } from '@hackdevcode/dsh-session/types'
 // Minimal SessionEvent builders for orchestration tests (shape mirrors what the
 // host emits; only the fields the object layer reads).
-import type { ContentBlock } from '@hackdevcode/dsh-llm/types'
+import type { ContentBlock, ToolCallId } from '@hackdevcode/dsh-llm/types'
 import type { SessionEvent } from '@hackdevcode/dsh-session/types'
 import type {
   SessionEventEntry,
@@ -13,7 +11,7 @@ import type {
   SessionWireEvent,
 } from '../src/types.ts'
 
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     'compact-checkpoint': { kind: 'compact-checkpoint'; compactionId: string }
   }

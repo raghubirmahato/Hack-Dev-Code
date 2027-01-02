@@ -1,8 +1,7 @@
 /** Compiled worker for decoding one stored Conversation image through the production Client Session. */
 
 import { performance } from 'node:perf_hooks'
-import type { ImageAttachmentRef } from '@hackdevcode/dsh-attachment'
-import type { AttachmentId } from '@hackdevcode/dsh-attachment/types'
+import type { AttachmentId, ImageAttachmentRef } from '@hackdevcode/dsh-attachment/types'
 import type { SessionRemote } from '@hackdevcode/dsh-api-session-controller/client'
 import type { SessionAttachmentValue } from '@hackdevcode/dsh-api-session-controller/types'
 import { brandString } from '@hackdevcode/dsh-brand'
@@ -91,6 +90,7 @@ function positiveInteger(value: string | undefined, name: string): number {
 
 assertBuiltBenchmarkRuntime(import.meta.url, {
   '@hackdevcode/dsh-util-crypto': import.meta.resolve('@hackdevcode/dsh-util-crypto'),
+  '@hackdevcode/dsh-util-workspace-path': import.meta.resolve('@hackdevcode/dsh-util-workspace-path'),
 })
 const [bytesArgument, samplesArgument] = process.argv.slice(2)
 const bytes = positiveInteger(bytesArgument, 'bytes')

@@ -3,7 +3,7 @@ import { readFileSync, realpathSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { Context, FiberState, Service } from '@hackdevcode/cordis'
+import { Context, Service } from '@hackdevcode/cordis'
 import { applyEntryPatches, parseEntryYaml, type PatchOptions } from '@hackdevcode/cordis-plugin-include'
 import type { Entry, EntryOptions } from '@hackdevcode/cordis-plugin-loader'
 import type {} from '@hackdevcode/dsh-hmr'
@@ -230,7 +230,7 @@ export class ConfigEditor extends Service {
       const base = inherited(entry, target)
       const next = change(current, base)
       const fiber = entry.fiber
-      if (fiber?.state === FiberState.ACTIVE) fiber.resolveConfig(next)
+      if (fiber?.isReady) fiber.resolveConfig(next)
       else if (requireActive) throw new Error('Configuration plugin is no longer active')
       const home = target.layer === loaded.home ? { prefix: loaded.prefix, patches: loaded.home } : undefined
       await this.commit(beforePatches, new Map([[id, next]]), (document, items) => {

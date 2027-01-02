@@ -3,8 +3,7 @@ import type {
   SessionEventLike, SessionEventLikeEntry, SessionLiveEventEntry,
 } from '@hackdevcode/dsh-api-session-controller/client'
 import { brandString } from '@hackdevcode/dsh-brand'
-import type { LlmAttemptId, ToolCallId } from '@hackdevcode/dsh-llm/types'
-import type { StreamChunk } from '@hackdevcode/dsh-llm'
+import type { LlmAttemptId, ToolCallId, StreamChunk } from '@hackdevcode/dsh-llm/types'
 import { SessionSeq } from '@hackdevcode/dsh-session/types'
 import type { SessionEvent } from '@hackdevcode/dsh-session/types'
 import {

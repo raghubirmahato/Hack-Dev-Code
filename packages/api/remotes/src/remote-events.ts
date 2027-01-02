@@ -8,6 +8,7 @@
 
 import type {} from '@hackdevcode/dsh-api-session-controller/remote-events'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
+import type {} from '@hackdevcode/dsh-auxiliary-model/types'
 import type {} from '@hackdevcode/dsh-deepseek-account/types'
 import type {} from '@hackdevcode/dsh-permission-presets/types'
 import type {} from '@hackdevcode/dsh-plugin-manager/types'
@@ -32,6 +33,7 @@ export const API_REMOTE_FORWARDED_EVENTS = [
   { event: 'api-session/error', mode: 'emit', resources: { session: (sessionId): SessionId => sessionId } },
   { event: 'api-session/removed', mode: 'emit', resources: { session: (sessionId): SessionId => sessionId } },
   { event: 'api-session/status', mode: 'emit', resources: { session: (sessionId): SessionId => sessionId } },
+  { event: 'auxiliary-model/changed', mode: 'emit' },
   { event: 'commands/change', mode: 'emit' },
   { event: 'deepseek-account/session-expired', mode: 'emit' },
   { event: 'deepseek-account/model-sign-in-required', mode: 'emit' },

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-ui-input-trigger",
-  "description": "Input trigger pipeline: '/' and '@' detection, candidate menu, pick routing to registered sources",
-  "version": "0.3.0-rc.4",
+  "description": "Localized candidate menu for '/' and '@' input triggers",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
@@ -30,6 +30,7 @@
     "client": {
       "inject": [
         "@hackdevcode/dsh-api-session-controller",
+        "@hackdevcode/dsh-client-input-trigger",
         "@hackdevcode/dsh-client-locale",
         "@hackdevcode/dsh-client-ui-conversation",
         "@hackdevcode/dsh-client-ui-renderer"
@@ -46,6 +47,7 @@
     "@hackdevcode/cordis": "workspace:~"
   },
   "devDependencies": {
+    "@hackdevcode/dsh-client-input-trigger": "workspace:*",
     "@hackdevcode/dsh-client-locale": "workspace:*",
     "@hackdevcode/dsh-client-ui-conversation": "workspace:*",
     "@hackdevcode/dsh-client-ui-renderer": "workspace:*",
@@ -54,11 +56,9 @@
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
     "@hackdevcode/cordis": "workspace:~",
     "react": "^19.3.1",
-    "@hackdevcode/dsh-file-reference": "workspace:*",
     "@hackdevcode/dsh-api-session-controller": "workspace:*",
     "@hackdevcode/dsh-client-store": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
-    "@hackdevcode/dsh-util-values": "workspace:*",
     "@hackdevcode/dsh-client-ui-session": "workspace:*",
     "clsx": "^2.0.0"
   },

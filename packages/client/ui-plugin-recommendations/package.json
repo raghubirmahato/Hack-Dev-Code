@@ -1,5 +1,5 @@
 {
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
@@ -32,6 +32,7 @@
       "platform": "web",
       "inject": [
         "@hackdevcode/dsh-api-remotes",
+        "@hackdevcode/dsh-client-connection",
         "@hackdevcode/dsh-client-locale",
         "@hackdevcode/dsh-client-ui-plugin-manager",
         "@hackdevcode/dsh-client-ui-action-cards"
@@ -46,13 +47,16 @@
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-session": "workspace:*",
     "@hackdevcode/dsh-api-remotes": "workspace:*",
+    "@hackdevcode/dsh-client-connection": "workspace:*",
     "@hackdevcode/dsh-client-locale": "workspace:*",
+    "@hackdevcode/dsh-client-ui-renderer": "workspace:*",
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
     "@hackdevcode/dsh-client-ui-primitives": "workspace:*",
     "react": "^19.3.1",
     "@hackdevcode/dsh-plugin-recommendations": "workspace:*",
     "@hackdevcode/dsh-client-store": "workspace:*",
     "@hackdevcode/dsh-client-ui-plugin-manager": "workspace:*",
+    "@hackdevcode/dsh-official-bundles": "workspace:*",
     "@hackdevcode/dsh-package-manifest": "workspace:*",
     "@hackdevcode/dsh-client-ui-action-cards": "workspace:*",
     "@hackdevcode/dsh-action-cards": "workspace:*",

@@ -1,41 +1,32 @@
-/** Locale-owned approval text; reviewer reasons remain verbatim in every language. */
+/** Locale-owned text of the prompt that asks the user when Auto authorization couldn't run; the cause stays verbatim. */
 
-/** English approval messages. */
-export const en = {
-  denied: 'Auto review denied this call.',
-  deniedWithReason: (reason: string): string => `Auto review denied this call: ${reason}`,
-}
-/** Japanese approval messages. */
-export const ja = {
-  denied: '自動認可レビューがこの呼び出しを拒否しました。',
-  deniedWithReason: (reason: string): string => `自動認可レビューがこの呼び出しを拒否しました：${reason}`,
-} satisfies typeof en
-/** French dictionary, checked against the English keys. */
-export const fr = {
-  denied: 'Auto review a refusé cet appel.',
-  deniedWithReason: (reason: string): string => `Auto review a refusé cet appel : ${reason}`,
-} satisfies typeof en
-/** Russian dictionary, checked against the English keys. */
-export const ru = {
-  denied: 'Auto review отклонила этот вызов.',
-  deniedWithReason: (reason: string): string => `Auto review отклонила этот вызов: ${reason}`,
-} satisfies typeof en
+/** Text of one locale's failure prompt. */
+type FailurePrompt = (count: number, cause: string) => string
+
 /**
- * Build all display translations without translating the reviewer's raw reason.
- * @param reason - optional reviewer explanation.
+ * English prompt.
+ * @param count - number of tool calls in the response.
+ * @param cause - English cause, kept verbatim.
+ * @returns the prompt text.
+ */
+export const en: FailurePrompt = (count, cause) =>
+  `Auto authorization couldn't run for ${count === 1 ? 'this tool call' : `these ${count} tool calls`}: ${cause}. `
+  + `Allow runs ${count === 1 ? 'it' : 'them'} without review. To fix this, choose another review model in Plugins → Auto permission mode, or switch to another permission mode.`
+/**
+ * Build every translation of the failure prompt.
+ * @param count - number of tool calls in the response.
+ * @param cause - English cause, kept verbatim.
  * @returns text for the Client's localized-text resolver.
  */
-export function deniedDisplayReason(reason?: string): Record<'en' | 'zh' | 'ja' | 'es' | 'fr' | 'de' | 'ru' | 'pt', string> {
-  return reason === undefined
-    ? { en: en.denied, zh: zh.denied, ja: ja.denied, es: es.denied, fr: fr.denied, de: de.denied, ru: ru.denied, pt: pt.denied }
-    : {
-      en: en.deniedWithReason(reason),
-      zh: zh.deniedWithReason(reason),
-      ja: ja.deniedWithReason(reason),
-      es: es.deniedWithReason(reason),
-      fr: fr.deniedWithReason(reason),
-      de: de.deniedWithReason(reason),
-      ru: ru.deniedWithReason(reason),
-      pt: pt.deniedWithReason(reason),
-    }
+export function failurePrompt(count: number, cause: string): Record<'en' | 'zh' | 'ja' | 'es' | 'fr' | 'de' | 'ru' | 'pt', string> {
+  return {
+    en: en(count, cause),
+    zh: zh(count, cause),
+    ja: ja(count, cause),
+    es: es(count, cause),
+    fr: fr(count, cause),
+    de: de(count, cause),
+    ru: ru(count, cause),
+    pt: pt(count, cause),
+  }
 }

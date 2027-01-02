@@ -3,10 +3,11 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { SessionSeq } from '@hackdevcode/dsh-session/types'
 import type { SessionEvent, SessionId } from '@hackdevcode/dsh-session/types'
 import { brandString } from '@hackdevcode/dsh-brand'
-import { createAssistantMessage, type LlmAttemptId } from '@hackdevcode/dsh-llm'
+import { createAssistantMessage } from '@hackdevcode/dsh-llm/src/message.ts'
+import type { LlmAttemptId } from '@hackdevcode/dsh-llm/types'
 import { createSnapshotStore, type SnapshotStore } from '@hackdevcode/dsh-client-store'
 import {
-  createScope, MutableSessionEventSource,
+  createScope, EMPTY_INBOX_DISPLAY, MutableSessionEventSource,
 } from '@hackdevcode/dsh-api-session-controller/client'
 import type {
   ISessions, SessionBinding, SessionEventLike, SessionFace, SessionListState, SessionSnapshot,
@@ -33,7 +34,7 @@ afterEach(() => { vi.unstubAllGlobals() })
 function sessionSnapshot(): SessionSnapshot {
   return {
     sessionId: SESSION_ID,
-    pendingSubmissions: [],
+    inbox: EMPTY_INBOX_DISPLAY,
     running: false,
     subagent: null,
     removed: false,
@@ -54,12 +55,15 @@ function fakeSession(): SessionFace {
   return {
     sessionId: SESSION_ID,
     projections: { faceOf: () => createSnapshotStore<unknown>(undefined) },
+    workingDirectory: () => snapshot.getSnapshot().cwd,
+    executionWorkingDirectory: () => snapshot.getSnapshot().cwd,
     getSnapshot: () => snapshot.getSnapshot(),
     subscribe: listener => snapshot.subscribe(listener),
     beginSubmission: () => ({ requestId: 'test-req' as never, abandon: () => {} }),
     prompt: () => Promise.reject(new Error('unused fake Session operation')),
     readAttachment: () => Promise.reject(new Error('unused fake Session operation')),
     updateQueue: () => Promise.reject(new Error('unused fake Session operation')),
+    resumeQueue: () => Promise.reject(new Error('unused fake Session operation')),
     cancel: () => Promise.reject(new Error('unused fake Session operation')),
     rename: () => Promise.reject(new Error('unused fake Session operation')),
     loadOlder: () => Promise.reject(new Error('unused fake Session operation')),
@@ -110,7 +114,7 @@ function fakeSessions(ctx: Context): {
     subagentAddress: () => undefined,
     refreshProjections: () => Promise.reject(new Error('unused fake Sessions operation')),
     refresh: () => Promise.reject(new Error('unused fake Sessions operation')),
-    search: () => Promise.reject(new Error('unused fake Sessions operation')),
+    searchStream: () => { throw new Error('unused fake Sessions operation') },
     fork: () => Promise.reject(new Error('unused fake Sessions operation')),
     scope: id => id === SESSION_ID ? binding.ctx : undefined,
     scopeOf: candidate => candidate === binding.ctx ? SESSION_ID : undefined,
@@ -957,7 +961,7 @@ describe('Conversation registries', () => {
       featureCtx.uiConversation.events.registerFallback(eventDefinition('unknown'))
       featureCtx.uiConversation.views.register(viewDefinition('chat'))
     })
-    await feature.await()
+    await feature
 
     expect(events.entries()).toHaveLength(1)
     expect(events.fallbackEntry()).toBeDefined()

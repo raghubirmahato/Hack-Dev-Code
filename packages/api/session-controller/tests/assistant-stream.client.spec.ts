@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { brandString } from '@hackdevcode/dsh-brand'
-import { type LlmAttemptId, createAssistantMessage } from '@hackdevcode/dsh-llm'
-import { SessionSeq, type SessionEvent } from '@hackdevcode/dsh-session'
+import { createAssistantMessage } from '@hackdevcode/dsh-llm/src/message.ts'
+import type { LlmAttemptId } from '@hackdevcode/dsh-llm/types'
+import { SessionSeq, type SessionEvent } from '@hackdevcode/dsh-session/types'
 import type {
   SessionAssistantStreamBaseline,
   SessionAssistantStreamFrame,

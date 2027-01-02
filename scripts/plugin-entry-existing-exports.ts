@@ -10,7 +10,7 @@ export const EXISTING_PLUGIN_ENTRY_EXPORTS = {
   '@hackdevcode/dsh-acp-app': ['ACP_APP_STARTUP_SERVICE'],
   '@hackdevcode/dsh-action-cards': ['isPluginStopping'],
   '@hackdevcode/dsh-agent': [
-    'AgentModel', 'agentCarrier', 'agentEvents', 'assembleContextFor', 'emitAgentEvent', 'foldConsumedWork',
+    'AgentModel', 'agentEvents', 'assembleContextFor', 'emitAgentEvent', 'foldConsumedWork',
     'foldConsumedWorkForEvent', 'installModelSelection', 'modelSelectionProjectionDefinition',
   ],
   '@hackdevcode/dsh-agent-instructions': [
@@ -31,7 +31,7 @@ export const EXISTING_PLUGIN_ENTRY_EXPORTS = {
     'commitPreparedImageFile', 'normalizeImage', 'prepareImageFile', 'readImageFile', 'readRequestImageFile',
     'requestImageVariantId', 'saveImageFile', 'validateImageFile',
   ],
-  '@hackdevcode/dsh-bash-local': ['ENV_OVERRIDES', 'assertServiceableBashConfig'],
+  '@hackdevcode/dsh-bash-local': ['ENV_OVERRIDES'],
   '@hackdevcode/dsh-client-connection': [
     'API_PATH', 'CONNECT_PATH', 'Peer', 'RpcId', 'clientRequestSchema', 'rpcErrorSchema', 'rpcIdSchema',
     'rpcMessageSchema', 'rpcResultSchema', 'serverResponseSchema', 'transportError',
@@ -68,9 +68,6 @@ export const EXISTING_PLUGIN_ENTRY_EXPORTS = {
   ],
   '@hackdevcode/dsh-experimental-forge': ['changeRequestKey'],
   '@hackdevcode/dsh-experimental-inspector': ['resolveInspectorOptions', 'startInspector'],
-  '@hackdevcode/dsh-experimental-worktree': [
-    'CREATED_RECORD', 'createdWorktreeSchema', 'generatedWorktreeName', 'worktreeProjection',
-  ],
   '@hackdevcode/dsh-goal': [
     'GOAL_CHANGE_VERSION', 'GoalId', 'applyGoalProjection', 'decodeGoalChange', 'foldGoal', 'goalChangeRef',
     'goalProjectionDefinition',
@@ -117,7 +114,7 @@ export const EXISTING_PLUGIN_ENTRY_EXPORTS = {
   '@hackdevcode/dsh-plan-mode': ['EXIT_PLAN_MODE', 'planProjectionDefinition', 'resolveConfig'],
   '@hackdevcode/dsh-plugin-manager': ['classifyInstallFailure', 'parseInstallSpec', 'pinnedGitOrigin'],
   '@hackdevcode/dsh-pwsh-local': [
-    'ENCODING_PREAMBLE', 'ENV_OVERRIDES', 'assertServiceablePwshConfig', 'candidatePwshPaths', 'resolvePwshPath',
+    'ENCODING_PREAMBLE', 'ENV_OVERRIDES', 'candidatePwshPaths', 'resolvePwshPath',
   ],
   '@hackdevcode/dsh-sandbox-policy': ['SANDBOX_MODES', 'setSandboxMode'],
   '@hackdevcode/dsh-schedule': [
@@ -176,11 +173,11 @@ export const EXISTING_PLUGIN_ENTRY_EXPORTS = {
   '@hackdevcode/dsh-storage-json': ['JsonStorageBackend'],
   '@hackdevcode/dsh-storage-sqlite': ['STORAGE_SQLITE_SCHEMA_VERSION', 'SqliteStorageBackend'],
   '@hackdevcode/dsh-subagent': [
-    'AssistantOutputFold', 'NO_START_CAPABILITIES', 'ROOT_AGENT_NAME', 'STRUCTURED_OUTPUT_TOOL',
+    'AssistantOutputFold', 'NO_START_CAPABILITIES', 'ROOT_AGENT_NAME',
     'SUBAGENT_DESCRIPTOR_VERSION', 'SubagentRunId', 'appendDelegatedPolicyOverrides', 'applyChildComposition',
     'assertPositiveFinite', 'assertSubagentMaxDepth', 'assertUsableCwd', 'captureDelegatedPolicyOverrides',
     'childSessionMeta', 'delegationDepthOf', 'finalAssistantOutput', 'foldSubagentDescriptor',
-    'parentAgentOptionsForDelegation', 'resolveChildAgentOptions', 'resolveChildDepth', 'settleRunResult',
+    'resolveChildAgentOptions', 'resolveChildDepth', 'settleRunResult',
     'snapshotSubagentDescriptor', 'subprocessRunHandle',
   ],
   '@hackdevcode/dsh-system-prompt': [

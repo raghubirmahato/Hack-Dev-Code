@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import { brandString } from '@hackdevcode/dsh-brand'
-import type { ToolCallId } from '@hackdevcode/dsh-llm'
+import type { ToolCallId } from '@hackdevcode/dsh-llm/types'
 import { createWaterfallRequest, PendingQuestion } from '../src/client/contract/slots.ts'
 
 const SID = 's1' as SessionId

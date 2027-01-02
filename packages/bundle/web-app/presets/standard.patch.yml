@@ -6,7 +6,8 @@
       name: '@hackdevcode/dsh-agent-preset'
       config:
         id: standard
-        order: 1
+        order: 3
+        availability: legacy
         plugins:
           - id: persona
             name: '@hackdevcode/dsh-persona'
@@ -34,6 +35,10 @@
               sampleOverCapGlobResults: false
           - id: tool-jobs
             name: '@hackdevcode/dsh-tool-jobs'
+          - id: tool-cua
+            name: '@hackdevcode/dsh-tool-cua'
+            config:
+              exposedTool: cua_run_code
           - id: tool-schedule
             name: '@hackdevcode/dsh-tool-schedule'
           - id: skill-filesystem

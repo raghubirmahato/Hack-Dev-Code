@@ -13,7 +13,7 @@ import { gunzipSync } from 'node:zlib'
 import { resolveConfigPath } from '@hackdevcode/dsh-app-boot'
 import { recordFeedback } from '@hackdevcode/dsh-command-feedback'
 import { runFixtureTurn } from '@hackdevcode/dsh-loader-smoke'
-import { bootProductionProfile } from '../../../../test-support/loader-smoke/tests/fixtures/production-profile.ts'
+import { bootProductionProfile, NATIVE_TOOLS_PATCH } from '../../../../test-support/loader-smoke/tests/fixtures/production-profile.ts'
 
 const configPath = process.argv[2]
 if (configPath === undefined) throw new Error('session-telemetry-otel driver requires a config path')
@@ -42,7 +42,7 @@ try {
   const ctx = await bootProductionProfile({
     binName: 'telemetry-otel-e2e',
     profile: 'headless',
-    overlayPaths: [resolveConfigPath(configPath, undefined)],
+    overlayPaths: [NATIVE_TOOLS_PATCH, resolveConfigPath(configPath, undefined)],
   })
   try {
     await runFixtureTurn(ctx, { task: 'prove telemetry with key sk-e2efixture1234567890' })

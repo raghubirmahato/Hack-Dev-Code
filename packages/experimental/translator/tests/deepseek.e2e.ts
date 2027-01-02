@@ -1,6 +1,8 @@
 /** Explicitly enabled billed Flash smoke through the actual native official provider. */
 import type { ModuleLoaderV2 } from '@hackdevcode/cordis-plugin-loader'
 import { boot } from '@hackdevcode/dsh-app-boot'
+import AuxiliaryModel from '@hackdevcode/dsh-auxiliary-model'
+import * as ModelSlot from '@hackdevcode/dsh-auxiliary-model/slot'
 import LlmRuntime from '@hackdevcode/dsh-llm'
 import { type SessionId } from '@hackdevcode/dsh-session'
 import SessionStore from '@hackdevcode/dsh-session-store'
@@ -26,13 +28,18 @@ it.skipIf(!enabled)('translates a small independent billed query with exact Flas
     const configPath = join(root, 'cordis.yml')
     await writeFile(configPath, JSON.stringify([
       { id: 'llm', name: '@hackdevcode/dsh-llm' },
+      { id: 'auxiliary-model', name: '@hackdevcode/dsh-auxiliary-model' },
+      { id: 'auxiliary-model-translation', name: '@hackdevcode/dsh-auxiliary-model/slot',
+        config: { model: { provider: 'deepseek-official', model: 'deepseek-flash' }, reasoningEffort: 'off' } },
       { id: 'sessions', name: '@hackdevcode/dsh-session-store' },
       { id: 'storage', name: '@hackdevcode/dsh-session-persistence-jsonl', config: { root: join(root, 'sessions'), compression: 'none' } },
       { id: 'deepseek-auth', name: '@hackdevcode/dsh-deepseek-auth' },
       { id: 'official-live-owner', name: '@hackdevcode/dsh-llm-deepseek-api-key' },
-      { id: 'translator', name: '@hackdevcode/dsh-experimental-translator', config: { deepseekMaxOutputTokens: 128 } },
+      { id: 'translator', name: '@hackdevcode/dsh-experimental-translator', config: { llmMaxOutputTokens: 128 } },
     ]))
     const modules = new Map<string, unknown>([
+      ['@hackdevcode/dsh-auxiliary-model', AuxiliaryModel],
+      ['@hackdevcode/dsh-auxiliary-model/slot', ModelSlot],
       ['@hackdevcode/dsh-llm', LlmRuntime], ['@hackdevcode/dsh-session-store', SessionStore],
       ['@hackdevcode/dsh-session-persistence-jsonl', JsonlPersistence],
       ['@hackdevcode/dsh-deepseek-auth', DeepSeekAuth],
@@ -53,11 +60,11 @@ it.skipIf(!enabled)('translates a small independent billed query with exact Flas
       host.loader.internal = source
     })
     close = async () => { await ctx.fiber.dispose() }
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('paid-live-translation'), meta: { cwd: root } })
     await using _writer = await ctx.sessionPersistence.create(session.header)
-    expect(await ctx.translator.availableProviders()).toContain('deepseek-official')
-    const result = await ctx.translator.translate(ctx.translator.resolve({ provider: 'deepseek-official', text: 'Hello world.',
+    expect(await ctx.translator.availableProviders()).toContain('llm')
+    const result = await ctx.translator.translate(ctx.translator.resolve({ provider: 'llm', text: 'Hello world.',
       targetLanguage: 'zh', sourceLanguage: 'en', sessionId: session.id }))
     expect(result).toContain('世界')
     expect(session.deriveMessages()).toEqual([])

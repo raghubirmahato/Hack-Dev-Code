@@ -5,7 +5,7 @@
 import type { CommandId } from '@hackdevcode/dsh-commands/types'
 import type { MessageId } from '@hackdevcode/dsh-llm/types'
 import type { ContentBlock } from '@hackdevcode/dsh-llm/types'
-import type { ImageAttachmentRef } from '@hackdevcode/dsh-attachment'
+import type { ImageAttachmentRef } from '@hackdevcode/dsh-attachment/types'
 import type { LlmRetryEventData } from '@hackdevcode/dsh-llm-retry/types'
 import type { TodoItem } from '@hackdevcode/dsh-tool-todo/client'
 import type { ContextProducerView, KnownContextForm } from './context-producer.ts'

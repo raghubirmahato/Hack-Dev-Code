@@ -3,7 +3,7 @@
 import type { ComponentProps } from 'react'
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import type { SessionId } from '@hackdevcode/dsh-session'
+import type { SessionId } from '@hackdevcode/dsh-session/types'
 import { makeTranslate } from '@hackdevcode/dsh-client-test-runtime'
 import type { Button } from '@hackdevcode/dsh-client-ui-primitives/client'
 import { TeamDisableConfirmation, type TeamDisableConfirmationProps } from '../src/client/TeamDisableConfirmation.tsx'

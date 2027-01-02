@@ -52,7 +52,7 @@ export interface GoalMessageSource {
   readonly round: number
 }
 
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     goal: GoalMessageSource
   }

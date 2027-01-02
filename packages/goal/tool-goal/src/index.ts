@@ -10,7 +10,7 @@ import { brandString } from '@hackdevcode/dsh-brand'
 import type { GoalId, GoalRef, GoalView } from '@hackdevcode/dsh-goal/types'
 import { boundContextSummary, createUserMessage, HarnessError } from '@hackdevcode/dsh-llm'
 import type { ContextFormed } from '@hackdevcode/dsh-llm'
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     'tool-goal': { kind: 'tool-goal' } & ContextFormed
   }

@@ -3,6 +3,8 @@
       name: '@hackdevcode/dsh-experimental-worktree'
     - id: tool-worktree
       name: '@hackdevcode/dsh-experimental-tool-worktree'
+    - id: worktree-ui
+      name: '@hackdevcode/dsh-client-ui-worktree'
     - id: forge
       name: '@hackdevcode/dsh-experimental-forge'
     - id: forge-github

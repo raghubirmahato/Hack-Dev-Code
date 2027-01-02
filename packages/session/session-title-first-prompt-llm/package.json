@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-session-title-first-prompt-llm",
   "description": "First-message LLM provider plugin for Hack Dev Code session titles",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
@@ -45,6 +45,7 @@
   "devDependencies": {
     "@hackdevcode/cordis-plugin-include": "workspace:~",
     "@hackdevcode/cordis-plugin-loader": "workspace:~",
+    "@hackdevcode/dsh-auxiliary-model": "workspace:*",
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-llm-deepseek": "workspace:*",
     "@hackdevcode/dsh-llm-deepseek-api-key": "workspace:*",

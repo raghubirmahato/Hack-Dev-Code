@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-deepseek-auth",
   "description": "DeepSeek request authentication (ctx.deepseekAuth): choose between the API key and the account sign-in for one DeepSeek API request and release its headers",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
@@ -39,19 +39,12 @@
   "peerDependencies": {
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-credentials": "workspace:*",
-    "@hackdevcode/dsh-deepseek-account": "workspace:*",
     "@hackdevcode/dsh-error": "workspace:*",
     "@hackdevcode/dsh-launch-environment": "workspace:*"
-  },
-  "peerDependenciesMeta": {
-    "@hackdevcode/dsh-deepseek-account": {
-      "optional": true
-    }
   },
   "devDependencies": {
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-credentials": "workspace:*",
-    "@hackdevcode/dsh-deepseek-account": "workspace:*",
     "@hackdevcode/dsh-error": "workspace:*",
     "@hackdevcode/dsh-launch-environment": "workspace:*"
   }

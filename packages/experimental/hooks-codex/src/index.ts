@@ -19,7 +19,7 @@ import type { Agent, PreStepDecision } from '@hackdevcode/dsh-agent'
 import { extractTextContent } from '@hackdevcode/dsh-llm/message'
 import { createUserMessage } from '@hackdevcode/dsh-llm'
 import type { ContextFormed } from '@hackdevcode/dsh-llm'
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     'hooks-codex': { kind: 'hooks-codex' } & ContextFormed
   }

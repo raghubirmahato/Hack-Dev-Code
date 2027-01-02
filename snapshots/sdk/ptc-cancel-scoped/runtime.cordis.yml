@@ -2,7 +2,6 @@
 - insert:
     - id: ptc-runtime
       name: '@hackdevcode/dsh-ptc-runtime-node'
-      config:
-        executionMode: persistent-in-memory
+      config: {}
     - id: ptc-cancel-fixture
-      name: '../ptc-cancel/cancel.mjs'
+      name: './cancel.mjs'

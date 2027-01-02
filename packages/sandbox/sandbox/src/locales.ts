@@ -8,24 +8,6 @@ export const en = {
   escalationIn: (mode: string, host: string, directory: string, justification: string): string =>
     `Allow this operation on ${host} in ${directory} with ${mode} permissions: ${justification}`,
 }
-/** Japanese escalation messages. */
-export const ja = {
-  escalation: (mode: string, justification: string): string => `${mode} 権限でこの操作を許可します：${justification}`,
-  escalationIn: (mode: string, host: string, directory: string, justification: string): string =>
-    `${mode} 権限で ${host} の ${directory} におけるこの操作を許可します：${justification}`,
-} satisfies typeof en
-/** French dictionary, checked against the English keys. */
-export const fr = {
-  escalation: (mode: string, justification: string): string => `Autoriser cette opération avec les permissions ${mode} : ${justification}`,
-  escalationIn: (mode: string, host: string, directory: string, justification: string): string =>
-    `Autoriser cette opération sur ${host} dans ${directory} avec les permissions ${mode} : ${justification}`,
-} satisfies typeof en
-/** Russian dictionary, checked against the English keys. */
-export const ru = {
-  escalation: (mode: string, justification: string): string => `Разрешить эту операцию с правами ${mode}: ${justification}`,
-  escalationIn: (mode: string, host: string, directory: string, justification: string): string =>
-    `Разрешить эту операцию на ${host} в ${directory} с правами ${mode}: ${justification}`,
-} satisfies typeof en
 /**
  * Build translations for the existing Client localized-text resolver.
  * @param mode - requested sandbox mode.

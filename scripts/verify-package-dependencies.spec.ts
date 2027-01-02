@@ -239,27 +239,32 @@ describe('package dependency scope', () => {
     })
     expect(PACKAGE_DEPENDENCY_POLICY.duplicateSafePackages).toEqual([
       '@hackdevcode/dsh-brand',
+      '@hackdevcode/dsh-file-lock',
       '@hackdevcode/dsh-lazy-require',
       '@hackdevcode/dsh-typert-protocol',
       '@hackdevcode/dsh-util-code-language',
       '@hackdevcode/dsh-util-crypto',
+      '@hackdevcode/dsh-util-text-detection',
       '@hackdevcode/dsh-util-text-search',
+      '@hackdevcode/dsh-util-text-secrets',
       '@hackdevcode/dsh-util-values',
+      '@hackdevcode/dsh-util-workspace-path',
     ])
     expect(PACKAGE_DEPENDENCY_POLICY.safeHostDependencyExports['@hackdevcode/dsh-deque']).toEqual(['Deque'])
     expect(PACKAGE_DEPENDENCY_POLICY.safeHostDependencyExports['@hackdevcode/schemastery']).toEqual(['default'])
     expect(PACKAGE_DEPENDENCY_POLICY.safeHostDependencyExports['@hackdevcode/dsh-session/types']).toBeUndefined()
     expect(PACKAGE_DEPENDENCY_POLICY.safeHostDependencyExports['@hackdevcode/dsh-typert-protocol']).toBeUndefined()
     expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@hackdevcode/dsh-scope']).toEqual([
-      'carrierKeyOf', 'createScope', 'scopeChainOf', 'scopeOf', 'scopeTarget',
+      'carrierKeyOf', 'createScope', 'scopeChainOf', 'scopeOf', 'scopeParentOf', 'scopeTarget',
     ])
+    expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@hackdevcode/dsh-tools/pipeline']).toEqual(['AgentToolRegistry'])
     expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@hackdevcode/dsh-typert-protocol']).toBeUndefined()
     expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@hackdevcode/dsh-experimental-translator'])
-      .toEqual(['TranslationError'])
+      .toEqual(['default', 'TranslationError'])
     expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@hackdevcode/dsh-experimental-forge'])
       .toEqual(['changeRequestKey'])
     expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@hackdevcode/dsh-experimental-worktree'])
-      .toEqual(['generatedWorktreeName', 'CREATED_RECORD', 'createdWorktreeSchema'])
+      .toEqual(['WorktreeError'])
     expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@hackdevcode/dsh-fs']).toEqual(['FsError'])
     expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@hackdevcode/dsh-agent']).toEqual(['emitAgentEvent'])
     expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@hackdevcode/dsh-session']).toEqual([

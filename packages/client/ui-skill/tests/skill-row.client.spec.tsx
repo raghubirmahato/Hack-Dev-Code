@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { StartedToolCall, ToolResultNode } from '@hackdevcode/dsh-client-ui-chat/client'
 import type { ToolCallOwnerProps } from '@hackdevcode/dsh-client-ui-tool/client'
 import { makeTranslate } from '@hackdevcode/dsh-client-test-runtime'
+import { DisclosureAccessoryProvider } from '@hackdevcode/dsh-client-ui-primitives/client'
 import { zh as commonZh } from '@hackdevcode/dsh-client-locale/src/locales/zh.ts'
 import { PartialArguments } from '@hackdevcode/dsh-util-values'
 import { SkillRow } from '../src/client/SkillRow.tsx'
@@ -62,6 +63,20 @@ describe('SkillRow', () => {
     expect(view.container.querySelector('svg')).not.toBeNull()
     expect(view.queryByRole('button')).toBeNull()
     expect(view.container.querySelector('pre')).toBeNull()
+  })
+
+  it('shows accessory content from its call after the summary line, outside the disclosure target', () => {
+    render(
+      <DisclosureAccessoryProvider accessory={<span data-testid="mark">Reviewed</span>}>
+        <SkillRow {...props(settled())} />
+      </DisclosureAccessoryProvider>,
+    )
+    const row = screen.getByRole('button', { name: '加载技能dsh-manage-issues' })
+    const mark = screen.getByTestId('mark')
+    expect(mark.closest('[role="button"]')).toBeNull()
+    expect(mark.closest('[data-disclosure-accessory]')?.previousElementSibling).toBe(row)
+    fireEvent.click(mark)
+    expect(row.getAttribute('aria-expanded')).toBe('false')
   })
 
   it('renders a compact Bash-shaped summary and discloses the exact instructions', () => {

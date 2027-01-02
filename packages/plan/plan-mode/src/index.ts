@@ -22,7 +22,7 @@ import type {} from '@hackdevcode/dsh-session-projection'
 import type { ProjectionDefinition, ProjectionHandle } from '@hackdevcode/dsh-session-projection'
 import type { PlanProjection, PlanUnitState } from './types.ts'
 import { PlanModeError } from './error.ts'
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     'plan-mode': { kind: 'plan-mode' } & ContextFormed
   }

@@ -1,34 +1,17 @@
-/** Locale-owned code renderer name and CodeBlock controls. */
-import type {} from '@hackdevcode/dsh-client-ui-slots/client'
+/** Locale-owned code document renderer copy across shipped languages. */
+import type { PropsLocale } from '@hackdevcode/dsh-client-ui-slots/client'
+
+/** Translation binding for the source renderer's title and failure notice. */
+export type CodeBodyLocale = PropsLocale<'sidebarCodePreview'>
 
 declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
-    /** Code document implementation name and copy controls. */
+    /** Code document renderer name shown in the viewer switcher. */
     sidebarCodePreview: keyof typeof en
   }
 }
 /** English dictionary with the same keys. */
 export const en = {
   title: 'Code',
-  copy: 'Copy',
-  copied: 'Copied',
-} satisfies Record<keyof typeof en, string>
-
-/** Japanese copy, checked against the English keys. */
-export const ja = {
-  'title': 'コード',
-  'copy': 'コピー',
-  'copied': 'コピーしました',
-} satisfies Record<keyof typeof en, string>
-/** French dictionary, checked against the English keys. */
-export const fr = {
-  title: 'Coder',
-  copy: 'Copier',
-  copied: 'Copié',
-} satisfies Record<keyof typeof en, string>
-/** Russian dictionary, checked against the English keys. */
-export const ru = {
-  title: 'Код',
-  copy: 'Копировать',
-  copied: 'Скопировано',
+  failed: 'Could not load the code viewer',
 } satisfies Record<keyof typeof en, string>

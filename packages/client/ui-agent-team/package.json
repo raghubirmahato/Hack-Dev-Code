@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-ui-agent-team",
   "description": "Web shared task board for a subagent tree",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
@@ -60,6 +60,7 @@
     "@hackdevcode/dsh-util-values": "workspace:*",
     "@hackdevcode/dsh-client-ui-primitives": "workspace:*",
     "@hackdevcode/dsh-client-ui-renderer": "workspace:*",
+    "@hackdevcode/dsh-client-ui-settings": "workspace:*",
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
     "@hackdevcode/dsh-agent-team": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",

@@ -4,7 +4,7 @@
 import { resolveConfigPath } from '@hackdevcode/dsh-app-boot'
 import type { SessionId } from '@hackdevcode/dsh-session'
 import { runFixtureTurn } from '@hackdevcode/dsh-loader-smoke'
-import { bootProductionProfile } from '../../../../../test-support/loader-smoke/tests/fixtures/production-profile.ts'
+import { bootProductionProfile, NATIVE_TOOLS_PATCH } from '../../../../../test-support/loader-smoke/tests/fixtures/production-profile.ts'
 import { brandString } from '@hackdevcode/dsh-brand'
 
 const configPath = process.argv[2]
@@ -13,7 +13,7 @@ if (configPath === undefined) throw new Error('sdk-subagent cwd driver requires 
 const ctx = await bootProductionProfile({
   binName: 'sdk-subagent-cwd-e2e',
   profile: 'headless',
-  overlayPaths: [resolveConfigPath(configPath, undefined)],
+  overlayPaths: [NATIVE_TOOLS_PATCH, resolveConfigPath(configPath, undefined)],
 })
 try {
   const result = await runFixtureTurn(ctx, { task: 'delegate' })

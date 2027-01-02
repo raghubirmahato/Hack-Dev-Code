@@ -7,7 +7,7 @@ import {
   Fragment, useCallback, useEffect, useMemo, useState,
   type ReactElement, type ReactNode,
 } from 'react'
-import type { ImageAttachmentRef } from '@hackdevcode/dsh-attachment'
+import type { ImageAttachmentRef } from '@hackdevcode/dsh-attachment/types'
 import type { ObservableSnapshot } from '@hackdevcode/dsh-client-store'
 import { HoverCard, ImageLightbox, MarkdownText } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { MarkdownLabels } from '@hackdevcode/dsh-client-ui-primitives/client'

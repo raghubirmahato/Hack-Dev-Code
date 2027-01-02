@@ -7,8 +7,8 @@
  */
 
 import type { Branded } from '@hackdevcode/dsh-brand'
-import type { ToolCallId } from '@hackdevcode/dsh-llm'
-import type { SessionId } from '@hackdevcode/dsh-session'
+import type { ToolCallId } from '@hackdevcode/dsh-llm/types'
+import type { SessionId } from '@hackdevcode/dsh-session/types'
 
 /**
  * Opaque model-facing handle for one spilled artifact. A local backend may use a

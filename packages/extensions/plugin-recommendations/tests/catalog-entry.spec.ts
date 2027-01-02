@@ -7,9 +7,9 @@ import { fixture } from './fixture.ts'
 const SKILL = 'official-plugins'
 const FEISHU = '@hackdevcode/dsh-feishu'
 const LINEAR = '@hackdevcode/dsh-linear'
-const ALL_APPS = 'Check DSH’s plugins when the user asks how to do something in this app, whether it can, or says a capability is missing or should change: input, thinking or title display, session search, terminals, worktrees, desktop control, automation, access, approvals, badges or signatures, plugin sources; or a task needs Feishu, WeCom, DingTalk, Tencent Meeting, Notion, Tencent Docs or Linear. Not a request to develop DSH, even in its repo: load before reading files. Not for other tasks or quoted wishes.'
-const LINEAR_ONLY = 'Check DSH’s plugins when the user asks how to do something in this app, whether it can, or says a capability is missing or should change: input, thinking or title display, session search, terminals, worktrees, desktop control, automation, access, approvals, badges or signatures, plugin sources; or a task needs Linear. Not a request to develop DSH, even in its repo: load before reading files. Not for other tasks or quoted wishes.'
-const NO_APP = 'Check DSH’s plugins when the user asks how to do something in this app, whether it can, or says a capability is missing or should change: input, thinking or title display, session search, terminals, worktrees, desktop control, automation, access, approvals, badges or signatures, plugin sources. Not a request to develop DSH, even in its repo: load before reading files. Not for other tasks or quoted wishes.'
+const ALL_APPS = 'Check DSH’s plugins when the user asks how to do something in this app, whether it can, or says a capability is missing or should change: input, thinking or title display, terminals, worktrees, desktop control, automation, access, approvals, badges or signatures, plugin sources; or a task needs Feishu, WeCom, DingTalk, Tencent Meeting, Notion, Tencent Docs or Linear. Not a request to develop DSH, even in its repo: load before reading files. Not for other tasks or quoted wishes.'
+const LINEAR_ONLY = 'Check DSH’s plugins when the user asks how to do something in this app, whether it can, or says a capability is missing or should change: input, thinking or title display, terminals, worktrees, desktop control, automation, access, approvals, badges or signatures, plugin sources; or a task needs Linear. Not a request to develop DSH, even in its repo: load before reading files. Not for other tasks or quoted wishes.'
+const NO_APP = 'Check DSH’s plugins when the user asks how to do something in this app, whether it can, or says a capability is missing or should change: input, thinking or title display, terminals, worktrees, desktop control, automation, access, approvals, badges or signatures, plugin sources. Not a request to develop DSH, even in its repo: load before reading files. Not for other tasks or quoted wishes.'
 const WITHOUT_FEISHU = ALL_APPS.replace('Feishu, ', '')
 const CONNECTORS = [FEISHU, '@hackdevcode/dsh-wecom', '@hackdevcode/dsh-dingtalk', '@hackdevcode/dsh-tencent-meeting',
   '@hackdevcode/dsh-notion', '@hackdevcode/dsh-tencent-docs', LINEAR]
@@ -31,8 +31,8 @@ describe('the official-plugins catalog entry', () => {
     expect(await entry(f)).toBe(ALL_APPS)
     // tool-skill's default `catalogDescriptionMaxLength` is 500; a longer entry would lose the exclusions at its end.
     expect(ALL_APPS.length).toBeLessThanOrEqual(500)
-    expect(ALL_APPS).toHaveLength(498)
-    expect(NO_APP).toHaveLength(408)
+    expect(ALL_APPS).toHaveLength(482)
+    expect(NO_APP).toHaveLength(392)
     // Only the connectors' records compose the entry, so the lookup reads no other bundle.
     expect(f.manager.listBundles).toHaveBeenCalledExactlyOnceWith({ names: CONNECTORS })
   })

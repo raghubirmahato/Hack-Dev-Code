@@ -1,6 +1,6 @@
 /** Browser-safe formatting and recognition of persisted spill-policy notices. */
 import { describeOmitted, type Omitted } from '@hackdevcode/dsh-output-retention'
-import type { SpillRef } from '@hackdevcode/dsh-spill'
+import type { SpillRef } from '@hackdevcode/dsh-spill/types'
 
 const OPEN = '('
 const CLOSE = ')'

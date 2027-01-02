@@ -20,7 +20,7 @@ import type { SessionAccess, SessionHandle } from '@hackdevcode/dsh-session-pers
 import { ConnectionAuthentication, HostConnectionService } from '@hackdevcode/dsh-client-connection'
 import * as SessionLogExport from '../src/index.ts'
 
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface ContentBlockMap {
     'plugin:vendor': { type: 'plugin:vendor'; data: { content: readonly unknown[] }; content: readonly unknown[] }
   }
@@ -173,12 +173,12 @@ async function buildApi(
   if (services.sessions !== undefined) ctx.provide('sessions', services.sessions as never)
   new ConnectionAuthentication(ctx)
   const connection = new HostConnectionService(ctx, [])
-  const fiber = ctx.plugin(SessionLogExport, {
+  const fiber = ctx.use(SessionLogExport, {
     ...services.compressionLevel === undefined
       ? {}
       : { compressionLevel: services.compressionLevel },
   })
-  await fiber.await()
+  await fiber
   const handler = connection.createSharedFetchHandler('/api')
   return {
     fetch: { fetch: (request: Request) => handler.fetch(request, connection.browserPeer) },

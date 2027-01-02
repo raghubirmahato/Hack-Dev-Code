@@ -28,7 +28,7 @@ import type { ProjectionHandle } from '@hackdevcode/dsh-session-projection'
 import { goalToolTurnProjectionDefinition } from '@hackdevcode/dsh-tool-goal/src/projection.ts'
 import type { GoalToolTurnState } from '@hackdevcode/dsh-tool-goal/src/projection.ts'
 
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     'test': { kind: 'test' } & ContextFormed
   }
@@ -49,10 +49,10 @@ afterEach(async () => {
 async function bench(): Promise<Bench> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionStore)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
   const handle = await ctx.sessionProjections.register(goalToolTurnProjectionDefinition)
   return { ctx, handle }
 }

@@ -4,7 +4,7 @@ import type {
   ConversationMatch, ConversationNodeContext, ConversationNodeDefinition,
   RequestView,
 } from '@hackdevcode/dsh-client-ui-conversation/client'
-import type { StreamChunk } from '@hackdevcode/dsh-llm'
+import type { StreamChunk } from '@hackdevcode/dsh-llm/types'
 import { assistantStreamFirstTokenTime } from '@hackdevcode/dsh-llm/assistant-stream'
 import type { SessionEvent } from '@hackdevcode/dsh-session/types'
 import { trajectoryNode } from './trajectory-definition-common.ts'

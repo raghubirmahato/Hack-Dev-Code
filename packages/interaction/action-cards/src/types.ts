@@ -1,6 +1,6 @@
 /** Card proposals, recorded decisions and user-action results shared by every action kind. */
 import type { Branded } from '@hackdevcode/dsh-brand'
-import type { ContextFormed } from '@hackdevcode/dsh-llm'
+import type { ContextFormed } from '@hackdevcode/dsh-llm/types'
 import type { SessionSeq } from '@hackdevcode/dsh-session/types'
 import type { SessionProjectionSummaryExcluded } from '@hackdevcode/dsh-session-projection/types'
 import type { JsonValue } from '@hackdevcode/dsh-util-values'
@@ -55,7 +55,7 @@ export type ActionCardResult =
   | { readonly status: 'refused'; readonly reason: string }
   | { readonly status: 'unconfirmed'; readonly reason: string }
 
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     /** Card status notice; other readers preserve the recorded text without this plugin.
      * The producer uses through only to acknowledge delivered decisions.

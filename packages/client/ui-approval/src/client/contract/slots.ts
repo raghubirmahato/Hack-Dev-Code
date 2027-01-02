@@ -1,5 +1,5 @@
 /** Approval composer and optional correlated-detail contracts. */
-import type { ToolCallId } from '@hackdevcode/dsh-llm'
+import type { ToolCallId } from '@hackdevcode/dsh-llm/types'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import type {
   PropsLocale, PropsRenderFactories, PropsRuntime,

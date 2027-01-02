@@ -15,7 +15,7 @@ import { Context } from '@hackdevcode/cordis'
 import HTTP from '@hackdevcode/cordis-plugin-http'
 
 const ctx = new Context()
-ctx.plugin(HTTP)
+ctx.use(HTTP)
 
 const data = await ctx.http.get('https://example.com')
 const data = await ctx.http.post('https://example.com', body)

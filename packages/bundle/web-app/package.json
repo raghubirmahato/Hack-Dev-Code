@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-web-app",
   "description": "The dsh browser-surface bundle: the web patch layer over dsh-base plus the runtime glue plugin (frontend dist serving, bash runtime variables, URL line)",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
@@ -37,11 +37,10 @@
     "lib/startup.js",
     "cordis.patch.yml",
     "cua.patch.yml",
-    "presets/standard.patch.yml",
-    "presets/chat.patch.yml",
     "presets/ptc.patch.yml",
+    "presets/chat.patch.yml",
+    "presets/standard.patch.yml",
     "presets/minimal.patch.yml",
-    "presets/cordis.patch.yml",
     "lib/public-url-*.js",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
@@ -54,11 +53,10 @@
       "patch": [
         "./cordis.patch.yml",
         "./cua.patch.yml",
-        "./presets/standard.patch.yml",
-        "./presets/chat.patch.yml",
         "./presets/ptc.patch.yml",
-        "./presets/minimal.patch.yml",
-        "./presets/cordis.patch.yml"
+        "./presets/chat.patch.yml",
+        "./presets/standard.patch.yml",
+        "./presets/minimal.patch.yml"
       ]
     }
   },
@@ -72,7 +70,6 @@
     "@hackdevcode/dsh-agent-instructions": "workspace:*",
     "@hackdevcode/dsh-agent-preset": "workspace:*",
     "@hackdevcode/dsh-agent-preset-registry": "workspace:*",
-    "@hackdevcode/dsh-agent-tool-presentation": "workspace:*",
     "@hackdevcode/dsh-api-job-controller": "workspace:*",
     "@hackdevcode/dsh-api-remotes": "workspace:*",
     "@hackdevcode/dsh-api-session-controller": "workspace:*",
@@ -81,6 +78,7 @@
     "@hackdevcode/dsh-api-workspace-controller": "workspace:*",
     "@hackdevcode/dsh-api-workspace-files": "workspace:*",
     "@hackdevcode/dsh-app-boot": "workspace:*",
+    "@hackdevcode/dsh-client-commands": "workspace:*",
     "@hackdevcode/dsh-client-connection": "workspace:*",
     "@hackdevcode/dsh-client-file-upload": "workspace:*",
     "@hackdevcode/dsh-client-hmr": "workspace:*",
@@ -98,6 +96,7 @@
     "@hackdevcode/dsh-client-ui-attachment": "workspace:*",
     "@hackdevcode/dsh-client-ui-brand-official": "workspace:*",
     "@hackdevcode/dsh-client-ui-chat": "workspace:*",
+    "@hackdevcode/dsh-client-ui-code-viewer": "workspace:*",
     "@hackdevcode/dsh-client-ui-commands": "workspace:*",
     "@hackdevcode/dsh-client-ui-connector-account": "workspace:*",
     "@hackdevcode/dsh-client-ui-context-menu": "workspace:*",
@@ -110,6 +109,7 @@
     "@hackdevcode/dsh-client-ui-file-actions": "workspace:*",
     "@hackdevcode/dsh-client-ui-file-drag": "workspace:*",
     "@hackdevcode/dsh-client-ui-goal": "workspace:*",
+    "@hackdevcode/dsh-client-input-trigger": "workspace:*",
     "@hackdevcode/dsh-client-ui-input-trigger": "workspace:*",
     "@hackdevcode/dsh-client-ui-jobs": "workspace:*",
     "@hackdevcode/dsh-client-ui-layout": "workspace:*",
@@ -207,6 +207,7 @@
     "@hackdevcode/dsh-tool-present": "workspace:*",
     "@hackdevcode/dsh-tool-pwsh": "workspace:*",
     "@hackdevcode/dsh-tool-pwsh-persistent": "workspace:*",
+    "@hackdevcode/dsh-tool-cua": "workspace:*",
     "@hackdevcode/dsh-tool-schedule": "workspace:*",
     "@hackdevcode/dsh-tool-session-control": "workspace:*",
     "@hackdevcode/dsh-tool-skill": "workspace:*",
@@ -235,6 +236,7 @@
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
     "@hackdevcode/dsh-client-ui-primitives": "workspace:*",
     "@hackdevcode/dsh-client-ui-dockkit": "workspace:*",
+    "@hackdevcode/dsh-deepseek-account-notifications": "workspace:*",
     "@hackdevcode/dsh-deepseek-chat-import": "workspace:*"
   },
   "optionalDependencies": {
@@ -252,6 +254,8 @@
     "@hackdevcode/cordis-plugin-loader": "workspace:~",
     "@hackdevcode/dsh-agent": "workspace:*",
     "@hackdevcode/dsh-agent-loop-testkit": "workspace:*",
+    "@hackdevcode/dsh-api-gateway": "workspace:*",
+    "@hackdevcode/dsh-api-remote-access": "workspace:*",
     "@hackdevcode/dsh-brand": "workspace:*",
     "@hackdevcode/dsh-fs": "workspace:*",
     "@hackdevcode/dsh-fs-local": "workspace:*",
@@ -266,6 +270,7 @@
     "@hackdevcode/dsh-system-prompt": "workspace:*",
     "@hackdevcode/dsh-tool-testkit": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
+    "@hackdevcode/dsh-typert-protocol": "workspace:*",
     "@hackdevcode/dsh-typert-registry": "workspace:*",
     "@deepseek-ai/libreoffice-kit": "0.2.5",
     "@hackdevcode/dsh-otel": "workspace:*"

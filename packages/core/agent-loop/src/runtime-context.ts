@@ -9,7 +9,7 @@ import type { Session, SessionEvent, SessionSeq, UserMessage } from '@hackdevcod
 import { isReplacementSurfaceEvent } from '@hackdevcode/dsh-session'
 import { deepEqualJson } from '@hackdevcode/dsh-util-values'
 import type { Context } from '@hackdevcode/cordis'
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     'runtime-context': { kind: 'runtime-context' } & ContextFormed
   }

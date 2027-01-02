@@ -1,7 +1,7 @@
 import { randomUUID } from '@hackdevcode/dsh-util-crypto'
 // Shared durable data and legacy Session record readers.
 import { z } from 'zod'
-import type { GenerateOptions } from '@hackdevcode/dsh-llm'
+import type { GenerateOptions } from '@hackdevcode/dsh-llm/types'
 import type { PluginRecordMap, SessionId } from '@hackdevcode/dsh-session/types'
 
 const id = z.string().trim().min(1).max(80)

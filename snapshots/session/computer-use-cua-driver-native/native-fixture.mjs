@@ -17,5 +17,5 @@ export async function apply(ctx) {
     return () => hooks.deregister()
   }, 'computer-use-native-fixture.module')
   const provider = await import('@hackdevcode/dsh-experimental-computer-use-cua-driver-native')
-  await ctx.plugin(provider)
+  await ctx.use(provider)
 }

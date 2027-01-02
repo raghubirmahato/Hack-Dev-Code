@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-ui-model-selection",
   "description": "Model selection over the shared model catalog, Session projection, and session.selectModel",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
@@ -31,7 +31,7 @@
       "inject": [
         "@hackdevcode/dsh-api-session-controller",
         "@hackdevcode/dsh-client-locale",
-        "@hackdevcode/dsh-client-ui-commands",
+        "@hackdevcode/dsh-client-commands",
         "@hackdevcode/dsh-api-remotes",
         "@hackdevcode/dsh-client-ui-responsive"
       ],
@@ -55,7 +55,7 @@
     "@hackdevcode/dsh-api-settings-controller": "workspace:*",
     "@hackdevcode/dsh-client-locale": "workspace:*",
     "@hackdevcode/dsh-client-test-runtime": "workspace:*",
-    "@hackdevcode/dsh-client-ui-commands": "workspace:*",
+    "@hackdevcode/dsh-client-commands": "workspace:*",
     "@hackdevcode/dsh-client-ui-conversation": "workspace:*",
     "@hackdevcode/dsh-client-ui-input-trigger": "workspace:*",
     "@hackdevcode/dsh-client-ui-primitives": "workspace:*",

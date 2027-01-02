@@ -2,8 +2,8 @@
 
 import { extractTextContent } from '@hackdevcode/dsh-llm/message'
 import type { SessionEventLike } from '@hackdevcode/dsh-api-session-controller/client'
-import type { ImageAttachmentRef } from '@hackdevcode/dsh-attachment'
-import type { AssistantMessage, ContentBlock, StreamChunk, UserMessage } from '@hackdevcode/dsh-llm'
+import type { ImageAttachmentRef } from '@hackdevcode/dsh-attachment/types'
+import type { AssistantMessage, ContentBlock, StreamChunk, UserMessage } from '@hackdevcode/dsh-llm/types'
 import { assistantStreamFirstTokenTime } from '@hackdevcode/dsh-llm/assistant-stream'
 // Type-only: the PTC event members this fold reads.
 import type {} from '@hackdevcode/dsh-tool-registry-ptc/types'

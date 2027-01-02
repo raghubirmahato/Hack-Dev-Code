@@ -9,7 +9,7 @@
  *
  * @module dsh-llm-pi-ai/registry
  */
-import { FiberState, Service } from '@hackdevcode/cordis'
+import { Service } from '@hackdevcode/cordis'
 import type { Context } from '@hackdevcode/cordis'
 
 import type {} from '@hackdevcode/cordis-plugin-loader'
@@ -169,7 +169,7 @@ export class PiAiProviderRegistry extends Service implements PiAiProviders {
         registration = undefined
         this.registrations.delete(added)
         // A stopping adapter releases its routes itself.
-        if (this.owner.fiber.state === FiberState.ACTIVE) this.commit()
+        if (this.owner.fiber.isLive) this.commit()
       }
     }.bind(this), 'piAiProviders.register()')
     const handle = (() => void dispose()) as PiAiProviderRegistration

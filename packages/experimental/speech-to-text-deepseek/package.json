@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-speech-to-text-deepseek",
   "description": "DeepSeek speech recognition through the /v1/tools/asr API, authenticated by the DeepSeek account or API key",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
@@ -46,7 +46,6 @@
   "devDependencies": {
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-credentials": "workspace:*",
-    "@hackdevcode/dsh-deepseek-account": "workspace:*",
     "@hackdevcode/dsh-deepseek-auth": "workspace:*",
     "@hackdevcode/dsh-experimental-speech-to-text": "workspace:*"
   }

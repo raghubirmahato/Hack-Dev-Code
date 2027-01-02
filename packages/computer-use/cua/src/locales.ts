@@ -7,27 +7,6 @@ export const en = {
   sessionDetail: 'Once allowed, the agent can view and operate this app for this session.',
   approve: 'Allow for this session',
 }
-/** Japanese application-access messages. */
-export const ja = {
-  question: 'エージェントが Computer Use でこのアプリを操作することを許可しますか？',
-  detail: '許可すると、エージェントはこのアプリの内容を確認して操作できます。アプリの権限はプラグイン設定からいつでも管理できます。',
-  sessionDetail: '許可すると、エージェントはこのセッション中にこのアプリの内容を確認して操作できます。',
-  approve: 'このセッションで許可',
-} satisfies Record<keyof typeof en, string>
-/** French dictionary, checked against the English keys. */
-export const fr = {
-  question: 'Autoriser l’agent à contrôler cette application via Computer Use ?',
-  detail: 'Une fois autorisé, l’agent peut consulter et utiliser cette application. Vous pouvez gérer les autorisations des applications à tout moment dans les paramètres du plugin.',
-  sessionDetail: 'Une fois autorisé, l’agent peut consulter et utiliser cette application pendant cette session.',
-  approve: 'Autoriser pour cette session',
-} satisfies Record<keyof typeof en, string>
-/** Russian dictionary, checked against the English keys. */
-export const ru = {
-  question: 'Разрешить агенту управлять этим приложением через Computer Use?',
-  detail: 'После разрешения агент сможет просматривать это приложение и управлять им. Управлять разрешениями приложений можно в любое время в настройках плагина.',
-  sessionDetail: 'После разрешения агент сможет просматривать это приложение и управлять им в этом сеансе.',
-  approve: 'Разрешить для этого сеанса',
-} satisfies Record<keyof typeof en, string>
 /** Display translations resolved by the Client; wire choices stay unchanged. */
 export const applicationAccessDisplay = {
   question: {
@@ -69,7 +48,7 @@ export const windowAccessQuestion = {
   es: '¿Permitir leer, capturar y controlar esta ventana?',
   fr: 'Autoriser la lecture, la capture et le contrôle de cette fenêtre ?',
   de: 'Lesen, Aufnehmen und Steuern dieses Fensters erlauben?',
-  ru: 'Разрешить чтение, снимки и управление этим окном?',
+  ru: 'Разрешить агенту читать содержимое этого окна, делать его снимки и управлять им?',
   pt: 'Permitir ler, capturar e controlar esta janela?',
 }
 /** Launch consent does not grant access to resulting windows. */
@@ -80,6 +59,6 @@ export const launchAccessQuestion = {
   es: '¿Permitir iniciar esta entrada? El acceso a ventanas se solicita por separado.',
   fr: 'Autoriser le lancement de cette entrée ? L’accès aux fenêtres sera demandé séparément.',
   de: 'Diesen Eintrag starten? Fensterzugriff wird separat angefragt.',
-  ru: 'Разрешить запуск? Доступ к окнам запрашивается отдельно.',
+  ru: 'Разрешить агенту запустить этот элемент? Доступ к окнам запрашивается отдельно.',
   pt: 'Permitir iniciar esta entrada? O acesso às janelas é solicitado separadamente.',
 }

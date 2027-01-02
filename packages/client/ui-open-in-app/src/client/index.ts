@@ -1,3 +1,4 @@
+import { listedWorkingDirectory } from '@hackdevcode/dsh-util-workspace-path'
 import { IconFolderOpenOutlineRegular, IconCopyOutlineRegular, IconPanelLeftOutlineRegular, IconRightUpOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives/client'
 import { ContextMenuApplicationIcon, registerContextMenus } from './context-menus.tsx'
 import type {} from '@hackdevcode/dsh-client-ui-context-menu/client'
@@ -18,7 +19,6 @@ import type {} from '@hackdevcode/dsh-client-ui-sidebar-documentpreview/client'
 import type {} from '@hackdevcode/dsh-client-ui-sidebar-files/client'
 import type {} from '@hackdevcode/dsh-api-gateway/client'
 import type {} from '@hackdevcode/dsh-api-remotes/client'
-import { selectSessionDirectory } from '@hackdevcode/dsh-api-session-controller/client/directories'
 import type {} from '@hackdevcode/dsh-api-workspace-files/remote'
 import { OPEN_IN_APP_ICON_PREFIX_ROUTE } from '@hackdevcode/dsh-host-open-in-app/shared'
 import { OpenInAppController } from './controller.ts'
@@ -46,7 +46,7 @@ export type { OpenPathActionProps, OpenPathInjected } from './OpenPathAction.tsx
 export type { OpenPathEmptyActionProps } from './OpenPathEmptyAction.tsx'
 
 /** Required services: sessions, layout selection, the slot registry, copy, Remote calls, and shortcuts. */
-export const inject = ['contextMenus', 'sidebarRight', 'sidebarRightTabs', 'sessions', 'slots', 'locale', 'remote', 'remote.desktopFiles', 'remote.workspaceFiles', 'shortcuts', 'layout']
+export const inject = ['contextMenus', 'sidebarRight', 'sidebarRightTabs', 'sessions', 'slots', 'locale', 'remote', 'remote:desktopFiles', 'remote:workspaceFiles', 'shortcuts', 'layout']
 
 /**
  * Client plugin body: register dictionaries, workspace directory controls, and
@@ -79,7 +79,7 @@ export function apply(ctx: ClientContext): void {
     if (ctx.layout.panelInfo.getSnapshot().activePanelId !== null) return undefined
     const list = ctx.sessions.list.getSnapshot()
     const session = Object.values(list.byId).find(row => (row.retainedBy.mainView ?? 0) > 0)
-    const root = session === undefined ? undefined : selectSessionDirectory(list, session.id)
+    const root = session === undefined ? undefined : listedWorkingDirectory(list, session.id)
     const appId = controller.currentApp()
     return root && appId !== undefined ? { appId, path: root } : undefined
   }

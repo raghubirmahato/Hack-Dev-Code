@@ -9,7 +9,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, isAbsolute, join, parse } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { FiberState, type Context } from '@hackdevcode/cordis'
+import type { Context } from '@hackdevcode/cordis'
 import z from '@hackdevcode/schemastery'
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { EntryTree } from '@hackdevcode/cordis-plugin-loader'
@@ -138,7 +138,7 @@ function activeEntries(tree: EntryTree): ActiveEntry[] {
   return [...tree.entries()]
     .filter(entry => !entry.options.group
       && !entry.disabled
-      && entry.fiber?.state === FiberState.ACTIVE)
+      && entry.fiber?.isReady)
     .map(entry => ({
       moduleName: entry.options.name,
       ...entry.parent.tree.ctx.baseUrl === undefined ? {} : { baseUrl: entry.parent.tree.ctx.baseUrl },

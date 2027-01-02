@@ -13,14 +13,10 @@
           name: '@hackdevcode/dsh-cua-macos'
           inject: [cuaEnabled]
           disabled: !!js process.platform !== 'darwin'
-          config:
-            agentPreset: ptc
         - id: cua-windows
           name: '@hackdevcode/dsh-cua-windows'
           inject: [cuaEnabled]
           disabled: !!js process.platform !== 'win32'
-          config:
-            agentPreset: ptc
         - id: frame-forwarding
           name: '@hackdevcode/dsh-frame-forwarding'
           inject: [cuaEnabled]

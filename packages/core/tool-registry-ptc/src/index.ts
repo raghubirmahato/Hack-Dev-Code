@@ -3,12 +3,12 @@ import type { Agent } from '@hackdevcode/dsh-agent'
 import type { Context } from '@hackdevcode/cordis'
 import type { PtcRuntime } from '@hackdevcode/dsh-ptc-runtime'
 import type { ScopeKey } from '@hackdevcode/dsh-scope'
-import { RUN_CODE_NAME, projectToolSchema } from '@hackdevcode/dsh-tools'
+import { RUN_CODE_NAME } from '@hackdevcode/dsh-tools'
 import type { ToolDefinition, ToolHostMode, ToolRegistry, ToolStep } from '@hackdevcode/dsh-tools'
 import { ToolEntries, ToolExecutionPipeline } from '@hackdevcode/dsh-tools/pipeline'
 import { errorMessage } from '@hackdevcode/dsh-error'
 import { createRunCodeTransport, requirePtcRuntime, requireRuntimeLanguage } from './ptc.ts'
-import { renderToolsSdk } from './ts-types.ts'
+import { projectBindingSchema, renderToolsSdk } from './ts-types.ts'
 import { Config } from './config.ts'
 import { PtcCalls } from './ptc-calls.ts'
 import { CodeResetFailedError } from './errors.ts'
@@ -132,14 +132,18 @@ export class PtcToolRegistry implements ToolRegistry {
 
   /**
    * Render TypeScript declarations for the bindings a step's programs call.
+   * When the active runtime supports confinement, canonical per-call escalation
+   * parameters are omitted from inner tool declarations so escalation happens
+   * once on the outer `run_code` call.
    * @param toolStep - model step that declares this registry's entry.
    * @returns the SDK section text.
    * @throws ToolContextUnavailableError when no TypeScript runtime is available.
    */
   renderSdk(toolStep: ToolStep): string {
     const runtime = this.options.runtime ?? requirePtcRuntime(this.ctx)
+    const confine = runtime.sandboxMode !== undefined
     return renderToolsSdk(this.bindings(toolStep.agent, toolStep).map(definition => ({
-      ...projectToolSchema(definition, false),
+      ...projectBindingSchema(definition, false, confine),
       output: definition.output.schema,
     })), runtime.programFormat)
   }

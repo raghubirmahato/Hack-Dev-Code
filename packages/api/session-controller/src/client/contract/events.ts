@@ -1,6 +1,6 @@
 /** Observable contiguous Session event window consumed by domain assemblers. */
 import { notifySubscribers, type ObservableSnapshot } from '@hackdevcode/dsh-client-store'
-import type { LlmAttemptId, StreamChunk } from '@hackdevcode/dsh-llm'
+import type { LlmAttemptId, StreamChunk } from '@hackdevcode/dsh-llm/types'
 import type { SessionEvent } from '@hackdevcode/dsh-session/types'
 
 /** Client-only live chunk presentation; `seq` orders the transient row between durable Session seqs. */

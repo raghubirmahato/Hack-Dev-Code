@@ -1,13 +1,6 @@
 
 /** English file drag failure copy. */
 export const en = { failed: 'Drag failed. Try again.' } satisfies Record<keyof typeof en, string>
-
-/** Japanese file drag failure copy. */
-export const ja = { failed: 'ドラッグ＆ドロップに失敗しました。もう一度お試しください。' } satisfies Record<keyof typeof en, string>
-/** French dictionary, checked against the English keys. */
-export const fr = { failed: 'Le glissement a échoué. Essayer à nouveau.' } satisfies Record<keyof typeof en, string>
-/** Russian dictionary, checked against the English keys. */
-export const ru = { failed: 'Перетащить не удалось. Попробуйте еще раз.' } satisfies Record<keyof typeof en, string>
 declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** File transfer failure feedback. */

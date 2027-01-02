@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-ui-permission-presets",
   "description": "Permission surfaces: a new-session default in General settings and a current-session /permission popup over the permissions projection",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
@@ -32,8 +32,9 @@
         "@hackdevcode/dsh-api-session-controller",
         "@hackdevcode/dsh-client-connection",
         "@hackdevcode/dsh-client-locale",
-        "@hackdevcode/dsh-client-ui-commands",
+        "@hackdevcode/dsh-client-commands",
         "@hackdevcode/dsh-client-ui-conversation",
+        "@hackdevcode/dsh-client-ui-layout",
         "@hackdevcode/dsh-api-remotes",
         "@hackdevcode/dsh-client-ui-settings"
       ],
@@ -57,11 +58,13 @@
     "@hackdevcode/dsh-client-locale": "workspace:*",
     "@hackdevcode/dsh-client-store": "workspace:*",
     "@hackdevcode/dsh-client-test-runtime": "workspace:*",
+    "@hackdevcode/dsh-client-commands": "workspace:*",
     "@hackdevcode/dsh-client-ui-commands": "workspace:*",
     "@hackdevcode/dsh-client-ui-conversation": "workspace:*",
+    "@hackdevcode/dsh-client-ui-layout": "workspace:*",
     "@hackdevcode/dsh-client-ui-primitives": "workspace:*",
     "@hackdevcode/dsh-client-ui-settings": "workspace:*",
-    "@hackdevcode/dsh-client-ui-input-trigger": "workspace:*",
+    "@hackdevcode/dsh-client-input-trigger": "workspace:*",
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
     "@hackdevcode/dsh-permission-presets": "workspace:*",
     "clsx": "^2.0.0",

@@ -3,7 +3,7 @@
  * slot without defining a service.
  */
 import type { Context } from '@hackdevcode/cordis'
-import type { ImageAttachmentRef } from '@hackdevcode/dsh-attachment'
+import type { ImageAttachmentRef } from '@hackdevcode/dsh-attachment/types'
 import type { SessionBinding } from '@hackdevcode/dsh-api-session-controller/client'
 import type { ObservableSnapshot } from '@hackdevcode/dsh-client-store'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
@@ -39,7 +39,7 @@ export type {
 } from './trajectory-contract.ts'
 
 /** Required services: the conversation slot, registries, ordinary Session paging, and the locale service. */
-export const inject = ['slots', 'sessions', 'uiSession', 'uiConversation', 'locale', 'remote', 'remote.toolResults']
+export const inject = ['slots', 'sessions', 'uiSession', 'uiConversation', 'locale', 'remote', 'remote:toolResults']
 
 /**
  * Client plugin body: register the trajectory view tab. The registration

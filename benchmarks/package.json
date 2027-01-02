@@ -39,6 +39,7 @@
     "@hackdevcode/dsh-session-projection-cache": "workspace:*",
     "@hackdevcode/dsh-session-query": "workspace:*",
     "@hackdevcode/dsh-session-query-sqlite": "workspace:*",
+    "@hackdevcode/dsh-session-search-sqlite": "workspace:*",
     "@hackdevcode/dsh-session-stats": "workspace:*",
     "@hackdevcode/dsh-session-title": "workspace:*",
     "@hackdevcode/dsh-session-turn-outline": "workspace:*",
@@ -51,7 +52,9 @@
     "@hackdevcode/dsh-token-meter": "workspace:*",
     "@hackdevcode/dsh-typert-protocol": "workspace:*",
     "@hackdevcode/dsh-util-crypto": "workspace:*",
+    "@hackdevcode/dsh-util-text-secrets": "workspace:*",
     "@hackdevcode/dsh-util-values": "workspace:*",
+    "@hackdevcode/dsh-util-workspace-path": "workspace:*",
     "@hackdevcode/dsh-workspace": "workspace:*",
     "zod": "4.6.6"
   },

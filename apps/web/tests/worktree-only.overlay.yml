@@ -1,0 +1,6 @@
+# The worktree service and its surfaces as a composition of their own, without the forge bundle that ships them.
+- insert:
+    - id: worktree
+      name: '@hackdevcode/dsh-experimental-worktree'
+    - id: worktree-ui
+      name: '@hackdevcode/dsh-client-ui-worktree'

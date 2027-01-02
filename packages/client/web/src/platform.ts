@@ -6,12 +6,13 @@
 
 /**
  * Module specifiers every dynamic Client bundle requires from the module table without declaring them: the shell
- * seeds Cordis, Zod, and the `staticLinked` client-store; the `immediately` row `@hackdevcode/dsh-client-ui-react`
+ * seeds Cordis under its published name `@hackdevcode/cordis` and its upstream name `cordis` as one module, Zod, and
+ * the `staticLinked` client-store; the `immediately` row `@hackdevcode/dsh-client-ui-react`
  * provides React, React DOM, and TanStack Virtual from its own bundle; and each other workspace package in the list
  * is a dynamic Client package with `immediately: true` that registers through its own Client row.
  */
 export const PLATFORM_MODULES = [
-  'react', 'react/jsx-runtime', 'react-dom', 'react-dom/client', '@hackdevcode/cordis',
+  'react', 'react/jsx-runtime', 'react-dom', 'react-dom/client', '@hackdevcode/cordis', 'cordis',
   'zod', '@tanstack/react-virtual',
   '@hackdevcode/dsh-client-store',
   '@hackdevcode/dsh-client-ui-slots',

@@ -10,7 +10,7 @@ import { ConversationNodeAssembler, inspectRequestPrompt } from '@hackdevcode/ds
 import type { SessionEvent } from '@hackdevcode/dsh-session/types'
 import { inspectSystemPrompt } from '../../ui-conversation/src/client/contract/system-prompt.ts'
 import { AssistantStreamAccumulator } from '@hackdevcode/dsh-llm/assistant-stream'
-import type { StreamChunk } from '@hackdevcode/dsh-llm'
+import type { StreamChunk } from '@hackdevcode/dsh-llm/types'
 import { registerTrajectoryAssistantDefinition } from '../src/client/trajectory-assistant-definition.ts'
 import { registerTrajectoryCompactionDefinitions } from '../src/client/trajectory-compaction-definition.ts'
 import type { TrajectorySnapshot } from '../src/client/trajectory-contract.ts'

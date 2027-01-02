@@ -14,7 +14,7 @@ import type { ContextFormed, UserMessage } from '@hackdevcode/dsh-llm'
 import { REMINDER_LANGUAGES, reminderLanguage, renderReminder } from './reminder.ts'
 import type { ReminderLanguage } from './reminder.ts'
 
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     /**
      * One reminder line appended behind the user input it describes.

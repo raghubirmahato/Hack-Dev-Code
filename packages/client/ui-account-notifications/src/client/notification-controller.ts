@@ -6,7 +6,7 @@
  */
 import type {
   AccountNotification, AccountNotificationBatch, AccountNotificationEvent, AccountNotificationId,
-} from '@hackdevcode/dsh-deepseek-account/types'
+} from '@hackdevcode/dsh-deepseek-account-notifications/types'
 
 /** Notification content currently available to the sidebar presentation. */
 export type AccountNotice = AccountNotification

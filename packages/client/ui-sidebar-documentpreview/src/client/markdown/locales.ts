@@ -18,31 +18,3 @@ declare module '@hackdevcode/dsh-client-ui-slots/client' {
     documentMarkdown: MarkdownPreviewKey
   }
 }
-
-/** Japanese copy, checked against the English keys. */
-export const ja = {
-  'viewer.label': 'Markdown',
-  'summary.title': 'コンテキストの要約',
-  'summary.expired': 'このプレビューは利用できなくなりました。以前のウィンドウで開いた内容は再読み込み後に保持されません。',
-  'code.copy': 'コピー',
-  'code.copied': 'コピーしました',
-  'footnotes': '脚注',
-} satisfies Record<keyof typeof en, string>
-/** French dictionary, checked against the English keys. */
-export const fr = {
-  'viewer.label': 'Markdown',
-  'summary.title': 'Résumé du contexte',
-  'summary.expired': 'Cet aperçu n’est plus disponible. Le contenu d’une fenêtre précédente n’est pas conservé après un rechargement.',
-  'code.copy': 'Copier',
-  'code.copied': 'Copié',
-  'footnotes': 'Notes de bas de page',
-} satisfies Record<keyof typeof en, string>
-/** Russian dictionary, checked against the English keys. */
-export const ru = {
-  'viewer.label': 'Markdown',
-  'summary.title': 'Сводка контекста',
-  'summary.expired': 'Этот просмотр больше недоступен. Содержимое из предыдущего окна не сохраняется после перезагрузки.',
-  'code.copy': 'Копировать',
-  'code.copied': 'Скопировано',
-  'footnotes': 'Сноски',
-} satisfies Record<keyof typeof en, string>

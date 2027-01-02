@@ -3,7 +3,7 @@
 import { MutableSessionEventSource } from '@hackdevcode/dsh-api-session-controller/client'
 import type { SessionEventLikeEntry } from '@hackdevcode/dsh-api-session-controller/client'
 import { SessionSeq } from '@hackdevcode/dsh-session/types'
-import type { LlmAttemptId, StreamChunk, ToolCallId } from '@hackdevcode/dsh-llm'
+import type { LlmAttemptId, StreamChunk, ToolCallId } from '@hackdevcode/dsh-llm/types'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { SessionLogModel } from '../src/client/views/session-log/model.ts'
 import { InspectorTableHierarchy } from '../src/client/views/table-model.ts'

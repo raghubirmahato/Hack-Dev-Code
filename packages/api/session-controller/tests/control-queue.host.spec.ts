@@ -13,7 +13,7 @@ import {
 } from '@hackdevcode/dsh-agent-loop-testkit'
 import { brandString } from '@hackdevcode/dsh-brand'
 
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     'fixture': { kind: 'fixture' } & ContextFormed
   }
@@ -121,6 +121,7 @@ describe('Session control Inbox projection', () => {
         changes: [
           { key: 'modelSelection', val: { lastUsed: null, next: null } },
           { key: 'inbox', val: { 'next-turn': [{ id: pending.id }], 'next-step': [] } },
+          { key: 'admitting', val: { admitting: [], settled: [] } },
         ],
       },
     })

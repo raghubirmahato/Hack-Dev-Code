@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh",
   "description": "dsh CLI: profile launch, plugin management, and configuration inspection",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
@@ -31,7 +31,6 @@
     "@hackdevcode/cordis-plugin-timer": "workspace:~",
     "@hackdevcode/dsh-acp-app": "workspace:*",
     "@hackdevcode/dsh-agent-instructions": "workspace:*",
-    "@hackdevcode/dsh-agent-tool-presentation": "workspace:*",
     "@hackdevcode/dsh-app-boot": "workspace:*",
     "@hackdevcode/dsh-base": "workspace:*",
     "@hackdevcode/dsh-client-ui-agent-preset": "workspace:*",
@@ -85,6 +84,7 @@
     "@hackdevcode/dsh-tool-jobs": "workspace:*",
     "@hackdevcode/dsh-tool-pwsh": "workspace:*",
     "@hackdevcode/dsh-tool-pwsh-persistent": "workspace:*",
+    "@hackdevcode/dsh-tool-cua": "workspace:*",
     "@hackdevcode/dsh-tool-schedule": "workspace:*",
     "@hackdevcode/dsh-tool-skill": "workspace:*",
     "@hackdevcode/dsh-tool-str-replace-editor": "workspace:*",
@@ -178,7 +178,8 @@
     "execa": "^10.0.1",
     "ws": "8.21.3",
     "@hackdevcode/dsh-deepseek-auth": "workspace:*",
-    "@hackdevcode/dsh-util-bwrap": "workspace:*"
+    "@hackdevcode/dsh-util-bwrap": "workspace:*",
+    "@hackdevcode/dsh-util-text-secrets": "workspace:*"
   },
   "exports": {
     "./profile-boot": {

@@ -59,12 +59,16 @@ const BUNDLED_HOST_IMPORTS = {
 /** Workspace packages whose complete runtime surface is safe across duplicate installations. */
 const DUPLICATE_SAFE_PACKAGES: readonly string[] = [
   '@hackdevcode/dsh-brand',
+  '@hackdevcode/dsh-file-lock',
   '@hackdevcode/dsh-lazy-require',
   '@hackdevcode/dsh-typert-protocol',
   '@hackdevcode/dsh-util-code-language',
   '@hackdevcode/dsh-util-crypto',
+  '@hackdevcode/dsh-util-text-detection',
   '@hackdevcode/dsh-util-text-search',
+  '@hackdevcode/dsh-util-text-secrets',
   '@hackdevcode/dsh-util-values',
+  '@hackdevcode/dsh-util-workspace-path',
 ]
 
 /**
@@ -95,8 +99,16 @@ const SAFE_HOST_DEPENDENCY_EXPORTS = {
   ],
   // The shipped profile templates are plain data; a consumer reads their bundle names only.
   '@hackdevcode/dsh-official-bundles': ['PROFILE_TEMPLATES'],
-  // Messages and assembled blocks are plain data. Each caller owns its assembler.
-  '@hackdevcode/dsh-llm': ['BlockAssembler', 'callConfigEquals', 'createUserMessage'],
+  // Brand constructors, message factories, a stream assembler and a failure code: all stateless over caller-owned values.
+  '@hackdevcode/dsh-llm': [
+    'callConfigEquals', 'BlockAssembler', 'CONTEXT_WINDOW_EXCEEDED_CODE', 'MessageId', 'ToolCallId',
+    'createAssistantMessage', 'createSystemMessage', 'createToolResultMessage', 'createUserMessage',
+  ],
+  // Pure parsing and estimation over caller-owned text and messages.
+  '@hackdevcode/dsh-fs-patch': ['parsePatch'],
+  '@hackdevcode/dsh-token-meter/estimate': ['estimateMessage'],
+  // Derives canonical roots from a caller-supplied policy.
+  '@hackdevcode/dsh-sandbox': ['writableRoots'],
   '@hackdevcode/dsh-session-format': ['sessionFormatLogFilename'],
   // A string constant: the error code a kernel read reports for an unregistered state key.
   '@hackdevcode/dsh-session-data': ['SESSION_STATE_UNREGISTERED'],
@@ -113,13 +125,13 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   '@hackdevcode/cordis-plugin-loader': ['Group'],
   // Agent notifications must use the installed Agent and scope dispatch implementation.
   '@hackdevcode/dsh-agent': ['emitAgentEvent'],
+  // Task declarations and selection use the profile's installed auxiliary service.
+  '@hackdevcode/dsh-auxiliary-model': ['AuxiliaryModel'],
   // File queries and launches use the Host's installed desktop integration.
   '@hackdevcode/dsh-native-command': [
     'canOpenNativePath', 'nativeFileManager', 'nativeFileApplications', 'openNativeFileApplication',
     'openNativeAssociatedPath', 'revealNativePath',
   ],
-  // Profile settings must match the installed Node provider's configuration schema.
-  '@hackdevcode/dsh-ptc-runtime-node/configuration': ['resolvePersistentExecution'],
   // CUA mounts the installed provider and shares registry error classes with PTC.
   '@hackdevcode/dsh-ptc-runtime-node': ['default'],
   '@hackdevcode/dsh-tool-registry-ptc': ['PtcToolRegistry'],
@@ -133,14 +145,17 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   '@hackdevcode/dsh-credentials': ['credentialKey'],
   // The two login issuers share the directory's display fields and requested browser hints.
   '@hackdevcode/dsh-device-hub/identity': ['newDeviceId', 'readBrowserDeviceDetails', 'BROWSER_DEVICE_HINTS'],
-  // `instanceof` checks need the translator's own class instance.
-  '@hackdevcode/dsh-experimental-translator': ['TranslationError'],
-  // Stateless; a safe classification would turn the forge panel's forge and worktree peers into dependencies.
+  // The controller shares the installed translator's error identity and provider migration rules.
+  '@hackdevcode/dsh-experimental-translator': ['default', 'TranslationError'],
+  // Stateless; a safe classification would turn the forge panel's forge peer into a dependency.
   '@hackdevcode/dsh-experimental-forge': ['changeRequestKey'],
-  '@hackdevcode/dsh-experimental-worktree': ['generatedWorktreeName', 'CREATED_RECORD', 'createdWorktreeSchema'],
+  // `instanceof` checks need the worktree service's own class instance.
+  '@hackdevcode/dsh-experimental-worktree': ['WorktreeError'],
   // Stateless; the injected WebServer remains a peer. The adaptive directory picker's boot resolution hands only a
   // scalar address text to isLoopbackHost, a pure predicate; it shares no WebServer instance through it.
   '@hackdevcode/dsh-host-webserver': ['isLoopbackHost', 'normalizeBindAddress'],
+  // A fixed preset name; the injected permission-presets service remains a peer.
+  '@hackdevcode/dsh-permission-presets': ['AUTO_PRESET'],
   // A server saved from the Connectors form must match the installed MCP manager's server row schema.
   '@hackdevcode/dsh-mcp-manager/server': ['Config'],
   // The IM bot page maps connector failures with `instanceof ImConnectorError`; Status is a stateless constant of the
@@ -149,7 +164,7 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   '@hackdevcode/cordis-plugin-im-core': ['Status'],
   // The forge panel matches ctx.fs failures with `instanceof FsError`.
   '@hackdevcode/dsh-fs': ['FsError'],
-  '@hackdevcode/dsh-scope': ['carrierKeyOf', 'createScope', 'scopeChainOf', 'scopeOf', 'scopeTarget'],
+  '@hackdevcode/dsh-scope': ['carrierKeyOf', 'createScope', 'scopeChainOf', 'scopeOf', 'scopeParentOf', 'scopeTarget'],
   // The DeepSeek chat importer writes its seed header with the installed Session format version.
   // The side conversation's log offsets follow the installed Session log's event validation.
   // The Session Store declares the definition package as a peer: it checks, folds, and forks logs with the installed copy.
@@ -168,6 +183,8 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   '@hackdevcode/dsh-session-title': ['normalizeSessionTitle'],
   // Error classes have instance identity; CUA and Liveshare throw the registry's own copy so `instanceof` against it matches.
   '@hackdevcode/dsh-tools': ['defineTool', 'ToolArgsError', 'ToolContextUnavailableError', 'RUN_CODE_NAME'],
+  // CUA uses the Host's registry so composition failures share the same ToolCompositionError class.
+  '@hackdevcode/dsh-tools/pipeline': ['AgentToolRegistry'],
   // Readers recognize a deadline's TimeoutReason only by `instanceof` against their own copy.
   '@hackdevcode/dsh-timeout': ['deadline', 'timeoutOf'],
   // Imported web tool results must render exactly like the installed web tools' results and cards.
