@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-ui-commands",
   "description": "Client command surface: global directory cache, '/' source, three command UI kinds, popupSelect registry",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
@@ -31,9 +31,10 @@
       "inject": [
         "@hackdevcode/dsh-api-remotes",
         "@hackdevcode/dsh-client-locale",
-        "@hackdevcode/dsh-client-ui-input-trigger",
+        "@hackdevcode/dsh-client-input-trigger",
         "@hackdevcode/dsh-client-ui-conversation"
       ],
+      "external": ["@hackdevcode/dsh-client-commands/client"],
       "platform": "web"
     }
   },
@@ -48,12 +49,13 @@
   "devDependencies": {
     "@hackdevcode/dsh-brand": "workspace:*",
     "@hackdevcode/dsh-api-remotes": "workspace:*",
+    "@hackdevcode/dsh-client-commands": "workspace:*",
     "@hackdevcode/dsh-client-connection": "workspace:*",
     "@hackdevcode/dsh-client-locale": "workspace:*",
     "@hackdevcode/dsh-client-test-runtime": "workspace:*",
     "@hackdevcode/dsh-client-ui-conversation": "workspace:*",
     "@hackdevcode/dsh-client-ui-primitives": "workspace:*",
-    "@hackdevcode/dsh-client-ui-input-trigger": "workspace:*",
+    "@hackdevcode/dsh-client-input-trigger": "workspace:*",
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
     "@hackdevcode/dsh-commands": "workspace:*",
     "@hackdevcode/cordis": "workspace:~",

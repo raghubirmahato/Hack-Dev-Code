@@ -98,17 +98,17 @@ it('lists the servers of each tool\'s file by name, one tool at a time, imports 
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: ZH_BROWSER_LOCALE, reducedMotion: 'reduce' })
   await page.goto(scaffold.authenticatedUrl)
   await connectFreshWorkspaceZh(page, scaffold.workspaceCwd)
-  await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: 'Plugins', exact: true }).click()
   const panel = page.locator('[data-plugin-panel]')
   const connectors = panel.locator('[data-mine-group="connectors"]')
   const openImport = async (): Promise<void> => {
-    await connectors.getByRole('button', { name: '添加 MCP 服务器', exact: true }).click()
-    await page.getByRole('menuitem', { name: '导入 MCP 服务器', exact: true }).click()
+    await connectors.getByRole('button', { name: 'Add MCP server', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Import MCP servers', exact: true }).click()
   }
   await openImport()
-  const dialog = page.getByRole('dialog', { name: '导入 MCP 服务器', exact: true })
-  await dialog.getByText('只导入名称和 URL 或命令；请求头、环境变量和认证请在导入后设置', { exact: true }).waitFor()
-  const tools = dialog.getByRole('group', { name: '来源', exact: true })
+  const dialog = page.getByRole('dialog', { name: 'Import MCP servers', exact: true })
+  await dialog.getByText('Only the name and the URL or command are imported. Set up headers, environment variables, and authentication afterward.', { exact: true }).waitFor()
+  const tools = dialog.getByRole('group', { name: 'Source', exact: true })
   const tool = (name: string) => tools.getByRole('button', { name, exact: true })
   // The list that shows is the group its tool's button names; the lists that do not show are hidden.
   const list = dialog.getByRole('group', { name: /^(Codex|Claude Code|Kimi Code|ZCode|Antigravity)$/ })
@@ -127,38 +127,38 @@ it('lists the servers of each tool\'s file by name, one tool at a time, imports 
   await tool('Antigravity').click()
   expect(await server('sheets').isChecked()).toBe(true)
   expect(await server('drive').isChecked()).toBe(false)
-  await list.getByRole('button', { name: '已停用', exact: true }).waitFor()
+  await list.getByRole('button', { name: 'Disabled', exact: true }).waitFor()
 
   await tool('Claude Code').click()
   expect(await server('tracker').isChecked()).toBe(true)
   // A server whose connection DSH does not support takes no pick, and its tag gives the reason.
   expect(await server('events').isDisabled()).toBe(true)
-  await list.getByRole('button', { name: '无法导入', exact: true }).hover()
-  await page.getByRole('tooltip').getByText('不支持 sse 连接方式', { exact: true }).waitFor()
+  await list.getByRole('button', { name: 'Can’t import', exact: true }).hover()
+  await page.getByRole('tooltip').getByText('\u4e0d\u652f\u6301 sse \u8fde\u63a5\u65b9\u5f0f', { exact: true }).waitFor()
 
   // A project's server is listed under the project's folder and starts without a pick. With its local command picked,
   // Import asks in a second dialog, which names the command, and the import waits there for the risk acknowledgement.
-  const files = list.getByRole('region', { name: '项目 project', exact: true }).getByRole('checkbox', { name: 'files', exact: true })
-  const confirm = dialog.getByRole('button', { name: '导入', exact: true })
+  const files = list.getByRole('region', { name: '\u9879\u76ee project', exact: true }).getByRole('checkbox', { name: 'files', exact: true })
+  const confirm = dialog.getByRole('button', { name: 'Import', exact: true })
   expect(await files.isChecked()).toBe(false)
   await files.check()
-  await dialog.getByText('已选 7 个', { exact: true }).waitFor()
+  await dialog.getByText('\u5df2\u9009 7 \u4e2a', { exact: true }).waitFor()
   await confirm.click()
-  const question = page.getByRole('dialog', { name: '运行本地命令？', exact: true })
-  await question.getByText('导入后，DSH 会以你的用户权限在本机运行“node server.js”，不经过沙箱。只导入你信任的命令。', { exact: true }).waitFor()
-  const acknowledged = question.getByRole('button', { name: '导入', exact: true })
+  const question = page.getByRole('dialog', { name: 'Run a local command?', exact: true })
+  await question.getByText('\u5bfc\u5165\u540e\uff0cDSH \u4f1a\u4ee5\u4f60\u7684\u7528\u6237\u6743\u9650\u5728\u672c\u673a\u8fd0\u884c“node server.js”\uff0c\u4e0d\u7ecf\u8fc7\u6c99\u7bb1\u3002\u53ea\u5bfc\u5165\u4f60\u4fe1\u4efb\u7684\u547d\u4ee4\u3002', { exact: true }).waitFor()
+  const acknowledged = question.getByRole('button', { name: 'Import', exact: true })
   expect(await acknowledged.isDisabled()).toBe(true)
-  await question.getByRole('checkbox', { name: '我了解这个命令会以我的权限运行', exact: true }).check()
+  await question.getByRole('checkbox', { name: 'I understand this command runs with my permissions', exact: true }).check()
   expect(await acknowledged.isDisabled()).toBe(false)
-  await question.getByRole('button', { name: '取消', exact: true }).click()
+  await question.getByRole('button', { name: 'Cancel', exact: true }).click()
   await question.waitFor({ state: 'detached' })
   await files.uncheck()
 
   // The import writes the picks of every list, and the dialog closes once every pick is imported.
-  await dialog.getByText('已选 6 个', { exact: true }).waitFor()
+  await dialog.getByText('\u5df2\u9009 6 \u4e2a', { exact: true }).waitFor()
   await confirm.click()
   await dialog.waitFor({ state: 'detached', timeout: 60_000 })
-  await panel.locator('[data-custom-server-page="docs"]').getByRole('heading', { name: '编辑 docs', exact: true }).waitFor()
+  await panel.locator('[data-custom-server-page="docs"]').getByRole('heading', { name: '\u7f16\u8f91 docs', exact: true }).waitFor()
   expect(await connectors.getByRole('button', { name: 'docs', exact: true }).getAttribute('aria-current')).toBe('page')
 
   const item = (name: string, url: string) => ({
@@ -171,7 +171,7 @@ it('lists the servers of each tool\'s file by name, one tool at a time, imports 
   ])
   expect(await patch()).not.toContain('fixture-token')
 
-  const expand = connectors.getByRole('button', { name: /^展开其余/ })
+  const expand = connectors.getByRole('button', { name: /^\u5c55\u5f00\u5176\u4f59/ })
   if (await expand.count() > 0) await expand.click()
   for (const [name, url] of [
     ['docs', docs.url],
@@ -190,7 +190,7 @@ it('lists the servers of each tool\'s file by name, one tool at a time, imports 
 
   // A second import opens past Codex, whose servers the rows all hold, and lists no imported server of Claude Code.
   const cancel = async (): Promise<void> => {
-    await dialog.getByRole('button', { name: '取消', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
     await dialog.waitFor({ state: 'detached' })
   }
   await openImport()
@@ -198,7 +198,7 @@ it('lists the servers of each tool\'s file by name, one tool at a time, imports 
   expect(await tool('Claude Code').getAttribute('aria-pressed')).toBe('true')
   expect(await server('tracker').count()).toBe(0)
   await tool('Codex').click()
-  expect(await list.textContent()).toBe('这里的 MCP 服务器都已导入')
+  expect(await list.textContent()).toBe('Every MCP server here is already imported.')
   await cancel()
 
   // A server whose name a row holds with another URL is listed without a pick, and its tag names the conflict.
@@ -215,8 +215,8 @@ it('lists the servers of each tool\'s file by name, one tool at a time, imports 
   expect(await tool('Codex').getAttribute('aria-pressed')).toBe('true')
   expect(await server('docs').isDisabled()).toBe(true)
   expect(await server('search').count()).toBe(0)
-  await list.getByRole('button', { name: '名称冲突', exact: true }).hover()
-  await page.getByRole('tooltip').getByText('名称与已有的服务器“docs”冲突', { exact: true }).waitFor()
+  await list.getByRole('button', { name: 'Name taken', exact: true }).hover()
+  await page.getByRole('tooltip').getByText('\u540d\u79f0\u4e0e\u5df2\u6709\u7684\u670d\u52a1\u5668“docs”\u51b2\u7a81', { exact: true }).waitFor()
   await cancel()
   expect(await serverItems()).toHaveLength(6)
 })

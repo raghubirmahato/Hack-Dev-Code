@@ -31,10 +31,10 @@ it.each(['write', 'edit', 'str_replace_editor'] as const)('captures the resolved
   cleanups.push(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
   const harness = await mountAgentLoopTestHarness(ctx)
-  await ctx.plugin(LocalSubprocessRuntime)
-  await ctx.plugin(ToolFs)
-  await ctx.plugin(StrReplaceEditor)
-  await ctx.plugin(WorkspaceChanges, { checkpointDir: join(origin, '.checkpoints') } as WorkspaceChanges.Config)
+  await ctx.use(LocalSubprocessRuntime)
+  await ctx.use(ToolFs)
+  await ctx.use(StrReplaceEditor)
+  await ctx.use(WorkspaceChanges, { checkpointDir: join(origin, '.checkpoints') } as WorkspaceChanges.Config)
   const args = name === 'write'
     ? { file_path: 'witness.txt', content: 'after\n' }
     : name === 'edit'
@@ -66,16 +66,23 @@ it.each(['write', 'edit', 'str_replace_editor'] as const)('captures the resolved
   // The turn started in `current`; its summary keeps that directory after the move back.
   expect(summary).toMatchObject({ cwd: current, total: 1, files: [{ path: 'witness.txt', added: 1, deleted: 1 }] })
   expect(summary!.snapshot).toBeUndefined()
-  expect(await ctx.workspaceChanges.diff(agent.id, announcement!.seq, 0, new AbortController().signal)).toMatchObject({ kind: 'text', hunks: [{ lines: ['-before', '+after'] }] })
+  const { signal } = new AbortController()
+  expect(await ctx.workspaceChanges.diff(agent.id, announcement!.seq, 0, signal)).toMatchObject({ kind: 'text', hunks: [{ lines: ['-before', '+after'] }] })
+  // Undo is asked for by the Session's first directory, and still finds what was done in the other one.
+  expect(await ctx.workspaceChanges.restore(agent.id, origin, 0, signal)).toEqual({ restored: [join(current, 'witness.txt')], removed: [] })
+  expect(await readFile(join(current, 'witness.txt'), 'utf8')).toBe('before\n')
+  expect(await readFile(join(origin, 'witness.txt'), 'utf8')).toBe('origin\n')
+  await rm(current, { recursive: true })
+  expect(await ctx.workspaceChanges.restore(agent.id, origin, 0, signal)).toEqual({ restored: [], removed: [], skipped: [current] })
 })
 
 it('delegates filesystem intents without a recorded tool actor and preserves a rejecting policy', async () => {
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-  await ctx.plugin(LocalSubprocessRuntime)
+  await ctx.use(LocalSubprocessRuntime)
   // No turn is recorded here, so the checkpoint directory is never created.
-  await ctx.plugin(WorkspaceChanges, { checkpointDir: join(tmpdir(), 'dsh-unused-checkpoints') } as WorkspaceChanges.Config)
+  await ctx.use(WorkspaceChanges, { checkpointDir: join(tmpdir(), 'dsh-unused-checkpoints') } as WorkspaceChanges.Config)
   const target = await ctx.fs.resolve('witness.txt')
   const bare = vi.fn(() => undefined)
   await ctx.waterfall('fs/write-intent', target, undefined, bare)

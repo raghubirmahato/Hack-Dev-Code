@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-im",
   "description": "Platform-neutral IM host: intake, message store, im/message waterfall, hosted sessions, send funnel and output renderers",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
@@ -45,7 +45,13 @@
     "@hackdevcode/dsh-fs": "workspace:*",
     "@hackdevcode/dsh-sandbox": "workspace:*",
     "@hackdevcode/dsh-sandbox-policy": "workspace:*",
-    "@hackdevcode/dsh-working-directory": "workspace:*"
+    "@hackdevcode/dsh-working-directory": "workspace:*",
+    "@hackdevcode/dsh-workspace": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@hackdevcode/dsh-workspace": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@hackdevcode/cordis": "workspace:~",
@@ -81,7 +87,8 @@
     "@hackdevcode/dsh-tool-testkit": "workspace:*",
     "@hackdevcode/dsh-tool-registry-native": "workspace:*",
     "@hackdevcode/dsh-session-data-persisted": "workspace:*",
-    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*"
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*",
+    "@hackdevcode/dsh-workspace": "workspace:*"
   },
   "dependencies": {
     "@hackdevcode/cordis-plugin-im-markdown": "workspace:~",

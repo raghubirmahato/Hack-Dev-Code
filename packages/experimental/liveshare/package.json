@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-experimental-liveshare",
   "description": "Opt-in LiveShare host bundle: share a Session through a separate Relay at the view or bounded-write tier, with forking and attachment uploads as independent switches",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "icon": "./icon.svg",
   "repository": {
     "type": "git",
@@ -145,6 +145,7 @@
     "@hackdevcode/dsh-fs-sandbox": "workspace:*",
     "@hackdevcode/dsh-host-webserver": "workspace:*",
     "@hackdevcode/dsh-llm": "workspace:*",
+    "@hackdevcode/dsh-plugin-manager": "workspace:*",
     "@hackdevcode/dsh-sandbox": "workspace:*",
     "@hackdevcode/dsh-sandbox-policy": "workspace:*",
     "@hackdevcode/dsh-scope": "workspace:*",
@@ -152,7 +153,10 @@
     "@hackdevcode/dsh-settings": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
     "@hackdevcode/dsh-tool-registry-native": "workspace:*",
+    "@hackdevcode/dsh-tool-registry-ptc": "workspace:*",
     "@hackdevcode/dsh-tool-fs": "workspace:*",
+    "@hackdevcode/dsh-tool-fs-search": "workspace:*",
+    "@hackdevcode/dsh-tool-web": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
     "@hackdevcode/dsh-typert-registry": "workspace:*",
     "@hackdevcode/dsh-working-directory": "workspace:*",

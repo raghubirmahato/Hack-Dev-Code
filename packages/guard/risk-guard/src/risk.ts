@@ -21,6 +21,9 @@ export interface RiskAssessment {
   readonly destructive: boolean
 }
 
+/** Tools whose `code` argument is a program that can start commands itself. */
+const PROGRAM_TOOLS = new Set(['run_code', 'cua_run_code'])
+
 /** Tools whose `command` argument is a shell command. */
 const SHELL_TOOLS = new Set(['bash', 'pwsh', 'shell', 'run_command', 'exec', 'terminal'])
 /** Tools that read a file named by `file_path` or `path`. */
@@ -71,6 +74,12 @@ const FORCED_STOP = new RegExp([
   String.raw`\b(?:pkill|killall|kill)\b[^;&|\r\n]*\s-(?:9|KILL|SIGKILL|s\s+(?:9|KILL|SIGKILL))\b`,
 ].join('|'), 'iu')
 
+/** The text of a call that can hold commands. */
+function commandText(toolName: string, args: Record<string, unknown>): unknown {
+  if (SHELL_TOOLS.has(toolName)) return args.command
+  return PROGRAM_TOOLS.has(toolName) ? args.code : undefined
+}
+
 /**
  * Whether a shell call ends programs of the person at once. Unsaved work in them would be lost, so this holds in every
  * permission preset; closing them gently, so that they can ask to save, stays possible.
@@ -79,8 +88,8 @@ const FORCED_STOP = new RegExp([
  * @returns true when the call must be refused.
  */
 export function endsPersonalPrograms(toolName: string, args: unknown): boolean {
-  if (!SHELL_TOOLS.has(toolName) || typeof args !== 'object' || args === null) return false
-  const command = (args as Record<string, unknown>).command
+  if (typeof args !== 'object' || args === null) return false
+  const command = commandText(toolName, args as Record<string, unknown>)
   if (typeof command !== 'string') return false
   // One statement at a time, pipes included: a browser started elsewhere in a script is not a browser that is ended.
   return command.split(/[;\r\n]|&&|\|\|/u).some(part => FORCED_STOP.test(part) && (PERSONAL_PROGRAM.test(part) || PERSONAL_WORD.test(part)))
@@ -188,6 +197,11 @@ export function assessCommand(command: string, cwd: string): RiskAssessment {
 export function assessCall(toolName: string, args: unknown, cwd: string): RiskAssessment {
   const record = typeof args === 'object' && args !== null && !Array.isArray(args) ? args as Record<string, unknown> : {}
   if (SHELL_TOOLS.has(toolName) && typeof record.command === 'string') return assessCommand(record.command, cwd)
+  if (PROGRAM_TOOLS.has(toolName) && typeof record.code === 'string') {
+    // Program text is no command line, so only what no reading of it could make harmless counts.
+    const found = assessCommand(record.code, cwd)
+    return found.level === 'deny' || found.destructive ? found : ALLOW
+  }
   let path: string | undefined
   if (typeof record.file_path === 'string') path = record.file_path
   else if (typeof record.path === 'string') path = record.path

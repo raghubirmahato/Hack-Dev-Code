@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-frontier-method",
   "description": "Working method for unprecedented tasks: research, first principles, prototypes and persistence instead of declaring them impossible",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },

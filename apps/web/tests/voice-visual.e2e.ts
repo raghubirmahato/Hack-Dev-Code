@@ -242,7 +242,7 @@ it('captures the voice Live error alert, hero stack, message actions, and voice 
   const preparation: SpeechPreparationState = { phase: 'standby' }
   const readinessListeners = new Set<() => void>()
   const recognize = vi.fn(async (_input: SpeechInput) => ({ text: '', audioSeconds: 1, inferenceSeconds: 0.1 }))
-  await scaffold.ctx.plugin({
+  await scaffold.ctx.use({
     inject: ['speechToText'],
     apply(ctx) {
       ctx.effect(() => ctx.speechToText.register({

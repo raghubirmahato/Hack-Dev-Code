@@ -15,9 +15,9 @@ afterEach(async () => {
 async function harness(): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt, { personaPrefix: 'Persona.' })
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt, { personaPrefix: 'Persona.' })
   ctx.systemPrompt.section({ name: 'guidance', order: 1000, text: 'Use tools.' })
   return ctx
 }
@@ -25,7 +25,8 @@ async function harness(): Promise<Context> {
 describe('the frontier method row', () => {
   it('reaches every agent scope right after the persona, and leaves with its fiber', async () => {
     const ctx = await harness()
-    const fiber = await ctx.plugin(FrontierMethod, {})
+    const fiber = ctx.use(FrontierMethod, {})
+    await fiber
     const key: ScopeKey = { agent: 'child' }
     createScope(ctx, key)
     const rendered = renderPrompt(await ctx.systemPrompt.assemble({ scope: key }))
@@ -38,7 +39,7 @@ describe('the frontier method row', () => {
 
   it('renders the same fixed text on every request, so the prompt cache stays valid', async () => {
     const ctx = await harness()
-    await ctx.plugin(FrontierMethod, {})
+    await ctx.use(FrontierMethod, {})
     const first = await ctx.systemPrompt.assemble()
     const second = await ctx.systemPrompt.assemble()
     const text = (assembly: typeof first): string | undefined =>
@@ -49,10 +50,11 @@ describe('the frontier method row', () => {
 
   it('takes replacement text, and keeps the built-in text for an empty value', async () => {
     const ctx = await harness()
-    const replaced = await ctx.plugin(FrontierMethod, { text: 'Own method.' })
+    const replaced = ctx.use(FrontierMethod, { text: 'Own method.' })
+    await replaced
     expect(renderPrompt(await ctx.systemPrompt.assemble())).toContain('Own method.')
     await replaced.dispose()
-    await ctx.plugin(FrontierMethod, { text: '   ' })
+    await ctx.use(FrontierMethod, { text: '   ' })
     expect(renderPrompt(await ctx.systemPrompt.assemble())).toContain('# Unprecedented tasks')
   })
 })

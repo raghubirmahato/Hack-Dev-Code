@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-ui-settings-learning",
   "description": "Settings Learning page listing open known pitfalls from feedback-miner and stored procedural playbooks from memory-store with resolve, dismiss, and delete actions",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },

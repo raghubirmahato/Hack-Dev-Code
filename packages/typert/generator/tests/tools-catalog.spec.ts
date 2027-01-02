@@ -6,8 +6,8 @@ import { Context } from '@hackdevcode/cordis'
 import TypertRegistry from '@hackdevcode/dsh-typert-registry'
 import type { TypertContribution } from '@hackdevcode/dsh-typert-registry/types'
 import { EVENT_API, SERVICE_API, TYPE_API } from '@hackdevcode/dsh-cordis-host-runner/src/api-catalog.ts'
-import { WorkspaceAnalyzer } from '../src/analyzer.ts'
-import { FaceModelEmitter } from '../src/emitter.ts'
+import { WorkspaceAnalyzer } from '../src/compiler/analyzer.ts'
+import { FaceModelEmitter } from '../src/emit/emitter.ts'
 
 const workspaceRoot = resolve(import.meta.dirname, '../../../..')
 const temporaryRoots: string[] = []
@@ -29,7 +29,7 @@ describe('model-driven tool package generation', () => {
     temporaryRoots.push(root)
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(TypertRegistry)
+    await ctx.use(TypertRegistry)
     const registry = ctx.typert
     for (const name of ['tools', 'tool-registry-ptc']) {
       const artifact = new FaceModelEmitter(host).emit(`@hackdevcode/dsh-${name}`)

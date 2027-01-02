@@ -120,7 +120,7 @@ export const en = {
   progressReports: 'Timed reports',
   reportsEnabled: 'Generate timed reports',
   reportsEnabledHint:
-    'Reports are written in the background by the session’s model and use extra tokens. Saved reports stay available when this is off.',
+    'The report model receives conversation context and uses extra tokens. Saved reports stay available when this is off.',
   reportsDisabled: 'Timed reports are off. Turn them on in Timeline settings on the plugin page.',
   reminderIterations: 'Task update reminder',
   iterations: 'iterations',
@@ -157,8 +157,7 @@ export const en = {
   addLevel: 'Add level',
   removeLevel: 'Delete level',
   prompt: 'Report instructions',
-  basePromptHint:
-    'Keep progress short and useful. Summaries run in the background with the session’s provider and model.',
+  basePromptHint: 'Describe what to emphasize in reports at every level.',
   rollupPromptHint:
     'Optional additions to the global prompt. The first level uses task context; higher levels use child summaries.',
   resetPrompt: 'Restore default',

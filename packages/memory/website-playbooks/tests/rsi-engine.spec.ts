@@ -23,10 +23,10 @@ async function createHost(config: Config = {}) {
   tempDirs.push(dir)
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(MemoryStoreService, { dbPath: join(dir, 'memory.sqlite') })
-  await ctx.plugin(FeedbackMinerService, { dbPath: join(dir, 'feedback.sqlite'), minErrorClusterSize: 2 })
-  await ctx.plugin(SelfImproveService, { repoRoot: dir })
-  await ctx.plugin(WebsitePlaybooksService, config)
+  await ctx.use(MemoryStoreService, { dbPath: join(dir, 'memory.sqlite') })
+  await ctx.use(FeedbackMinerService, { dbPath: join(dir, 'feedback.sqlite'), minErrorClusterSize: 2 })
+  await ctx.use(SelfImproveService, { repoRoot: dir })
+  await ctx.use(WebsitePlaybooksService, config)
   return { ctx, dir }
 }
 
@@ -262,10 +262,10 @@ describe('website-playbooks experience metrics', () => {
 
     const second = new Context()
     contexts.push(second)
-    await second.plugin(MemoryStoreService, { dbPath: join(dir, 'memory.sqlite') })
-    await second.plugin(FeedbackMinerService, { dbPath: join(dir, 'feedback.sqlite') })
-    await second.plugin(SelfImproveService, { repoRoot: dir })
-    await second.plugin(WebsitePlaybooksService)
+    await second.use(MemoryStoreService, { dbPath: join(dir, 'memory.sqlite') })
+    await second.use(FeedbackMinerService, { dbPath: join(dir, 'feedback.sqlite') })
+    await second.use(SelfImproveService, { repoRoot: dir })
+    await second.use(WebsitePlaybooksService)
     const rows = await second.websitePlaybooks.readMetrics({ domain: 'persist.example' })
     expect(rows).toHaveLength(1)
     expect(rows[0]?.latency).toEqual({ count: 1, p50Ms: 120, p95Ms: 120 })

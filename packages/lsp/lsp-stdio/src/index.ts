@@ -182,13 +182,9 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   }
 
   const setupAbort = new AbortController()
-  const stopSetupCancellation = ctx.on('internal/plugin', (fiber) => {
-    // An async plugin callback must observe its own disposal before Cordis can
-    // run effect cleanup, because unload otherwise waits for this callback.
-    if (fiber === ctx.fiber && fiber.uid === null) {
-      setupAbort.abort(new Error('lsp-stdio setup disposed'))
-    }
-  })
+  // The fiber signal cancels setup when the fiber unloads; setupAbort stops the
+  // sibling lookups once one fails.
+  const signal = AbortSignal.any([setupAbort.signal, ctx.fiber.signal])
 
   // Resolve every server-local setting before registration so a bad later command or bound cannot
   // publish an earlier provider. Registry-level mapping conflicts are rolled back below.
@@ -200,9 +196,9 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       const executable = await ctx.subprocess.resolveExecutable(
         resolved.command,
         resolved.env,
-        setupAbort.signal,
+        signal,
       )
-      setupAbort.signal.throwIfAborted()
+      signal.throwIfAborted()
       return new LocalLspProvider(
         providerId,
         ctx.fs,
@@ -217,8 +213,6 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       setupAbort.abort(error)
       await Promise.allSettled(lookups)
       throw error
-    } finally {
-      stopSetupCancellation()
     }
   })()
 

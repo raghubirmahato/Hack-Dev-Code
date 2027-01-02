@@ -129,22 +129,22 @@ async function fixture(liveTalk: ReturnType<typeof liveTalkRemote>) {
     }
   }
   new Remote()
-  ctx.provide('remote.speech', {
+  ctx.provide('remote:speech', {
     configure: vi.fn(async () => ({ ok: true, value: {} })),
     prepare: vi.fn(async () => ({ ok: true, value: {} })),
     cancelPreparation: vi.fn(async () => ({ ok: true, value: {} })),
     transcribe: vi.fn(async () => ({ ok: true, value: {} })),
   })
-  ctx.provide('remote.liveTalk', liveTalk)
+  ctx.provide('remote:liveTalk', liveTalk)
   ctx.provide('locale', new LocaleRuntime(ctx))
-  await ctx.plugin(SlotRegistry)
+  await ctx.use(SlotRegistry)
   ctx.slots.register({ name: 'root', children: {
     'conversation.input.activity': { kind: 'single', scope: 'session' },
     'plugins.bundle.activation': { kind: 'keyed', scope: 'root' },
     'plugins.bundle.config': { kind: 'keyed', scope: 'root' },
     'shell.overlay': { kind: 'list', scope: 'root' },
   } } as never, () => null)
-  const fiber = ctx.plugin({ inject: [...inject], apply: scope => mountVoiceInput(scope, REMOTE) })
+  const fiber = ctx.use({ inject: [...inject], apply: scope => mountVoiceInput(scope, REMOTE) })
   await fiber
   const actions = ctx.slots.entries('conversation.input.activity').find(item => item.component === VoiceInput)!.inject!()
   assertLiveTalkActions(actions)
@@ -251,6 +251,30 @@ it('does not publish a late start failure after the person stops Live talk while
     await starting
     expect(b.actions.hooks.liveTalk.getSnapshot()).toMatchObject({ active: false })
     expect(b.actions.hooks.liveTalk.getSnapshot().error).toBeUndefined()
+    expect(liveTalk.setActive).toHaveBeenLastCalledWith({ sessionId: SID, active: false })
+  } finally {
+    await b.ctx.fiber.dispose()
+  }
+})
+
+it.each(['archived', 'deleted'] as const)('turns Live talk off when its chat is %s, and not before', async (how) => {
+  const liveTalk = liveTalkRemote()
+  const b = await fixture(liveTalk)
+  const sessions = createSnapshotStore<{ byId: Record<string, { running: boolean }> }>({ byId: {} })
+  const workspaces = createSnapshotStore<{ archivedSessionIds: readonly SessionId[] }>({ archivedSessionIds: [] })
+  b.ctx.provide('sessions' as never, { list: sessions } as never)
+  b.ctx.provide('workspaces' as never, { list: workspaces } as never)
+  try {
+    await b.actions.toggleLiveTalk!(SID)
+    // The list may still be loading, and other chats come and go.
+    sessions.set({ byId: { [SID]: { running: false }, other: { running: false } } })
+    sessions.set({ byId: { [SID]: { running: false } } })
+    workspaces.set({ archivedSessionIds: ['other' as SessionId] })
+    expect(b.actions.hooks.liveTalk.getSnapshot().active).toBe(true)
+    if (how === 'archived') workspaces.set({ archivedSessionIds: [SID] })
+    else sessions.set({ byId: {} })
+    await vi.waitFor(() => { expect(b.actions.hooks.liveTalk.getSnapshot().active).toBe(false) })
+    expect(audio.FakeRecording.instances[0]?.disposed).toBe(true)
     expect(liveTalk.setActive).toHaveBeenLastCalledWith({ sessionId: SID, active: false })
   } finally {
     await b.ctx.fiber.dispose()

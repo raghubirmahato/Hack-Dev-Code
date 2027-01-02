@@ -70,15 +70,15 @@ async function liveHarness(script: StreamChunk[][], home: string): Promise<{
   const ctx = new Context()
   contexts.push(ctx)
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(LlmUsageLedger, { home, saveDelayMs: 0 })
-  await ctx.plugin(GoalService)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.use(LlmUsageLedger, { home, saveDelayMs: 0 })
+  await ctx.use(GoalService)
+  await ctx.use(AgentLoop, { agents: [] })
   const adapter = new MockAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
-  const agent = await ctx.agentLoop.create(brandString<SessionId>(`budget-${String(Math.random())}`), {
+  const agent = (await ctx.agents.create({ sessionId: brandString<SessionId>(`budget-${String(Math.random())}`), agentOptions: {
     provider: 'mock',
     model: 'mock',
-  })
+  } })).agent
   return { ctx, adapter, agent }
 }
 
@@ -155,16 +155,16 @@ describe('durable goal attribution across restarts', () => {
     const pricing = { mock: { mock: { inputPerMillionUsd: 5_000, outputPerMillionUsd: 0 } } }
     const first = new Context()
     contexts.push(first)
-    await first.plugin(LlmRuntime)
-    await first.plugin(LlmUsageLedger, { home, saveDelayMs: 0, pricing })
+    await first.use(LlmRuntime)
+    await first.use(LlmUsageLedger, { home, saveDelayMs: 0, pricing })
     first.llmUsage.record('mock', 'mock', { inputTokens: 200, outputTokens: 0 }, new Date(), { goalId })
     await first.fiber.dispose()
     contexts.splice(contexts.indexOf(first), 1)
 
     const restarted = new Context()
     contexts.push(restarted)
-    await restarted.plugin(LlmRuntime)
-    await restarted.plugin(LlmUsageLedger, { home, saveDelayMs: 0, pricing })
+    await restarted.use(LlmRuntime)
+    await restarted.use(LlmUsageLedger, { home, saveDelayMs: 0, pricing })
     const view = { id: goalId, createdAt: 0, budget: { tokens: 150 } } as GoalView
     expect(await budgetOverrun(restarted, view, 60_000))
       .toBe('Goal reached its token budget: 200 of 150 tokens spent.')
@@ -176,7 +176,7 @@ describe('durable goal attribution across restarts', () => {
 describe('the round driver', () => {
   it('blocks a goal over its token budget before the next round', async () => {
     const { ctx, adapter, agent } = await liveHarness(Array.from({ length: 10 }, () => usageResponse(100)), await budgetHome())
-    await ctx.plugin(Driver, { bootResume: false })
+    await ctx.use(Driver, { bootResume: false })
     ctx.goals.create(agent, { objective: 'Spend carefully', budget: { tokens: 150 } })
     await vi.waitFor(() => { expect(ctx.goals.get(agent)?.phase).toBe('blocked') }, { timeout: 10_000 })
     const goal = ctx.goals.get(agent)
@@ -197,7 +197,7 @@ describe('the round driver', () => {
     expect(adapter.requests).toHaveLength(1)
 
     // Mounting a fresh driver instance never adopts activation; an explicit resume starts its budget check.
-    await ctx.plugin(Driver, { bootResume: false })
+    await ctx.use(Driver, { bootResume: false })
     const current = ctx.goals.get(agent)
     expect(current).toMatchObject({ phase: 'active', activation: 'disarmed' })
     ctx.goals.resume(agent, { id: created.id, revision: current!.revision })
@@ -214,15 +214,15 @@ describe('the round driver', () => {
     const ctx = new Context()
     contexts.push(ctx)
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(GoalService)
-    await ctx.plugin(Driver, { bootResume: false })
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.use(GoalService)
+    await ctx.use(Driver, { bootResume: false })
+    await ctx.use(AgentLoop, { agents: [] })
     const adapter = new MockAdapter([usageResponse(1)])
     ctx.llm.registerAdapter(['mock'], adapter)
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('budget-without-ledger'), {
+    const agent = (await ctx.agents.create({ sessionId: brandString<SessionId>('budget-without-ledger'), agentOptions: {
       provider: 'mock',
       model: 'mock',
-    })
+    } })).agent
     ctx.goals.create(agent, { objective: 'Do not run unmeasured', budget: { tokens: 10 } })
     await vi.waitFor(() => { expect(ctx.goals.get(agent)?.phase).toBe('blocked') }, { timeout: 10_000 })
     expect(ctx.goals.get(agent)?.blockedReason).toEqual({

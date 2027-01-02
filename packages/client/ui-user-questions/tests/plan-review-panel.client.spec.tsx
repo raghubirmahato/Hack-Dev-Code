@@ -3,6 +3,7 @@ import { chatSnapshot, contextMenuHook, responsiveHooks, themeHooks } from '@hac
 import type { GlobalStandardProps } from '@hackdevcode/dsh-client-ui-slots/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { EMPTY_INBOX_DISPLAY } from '@hackdevcode/dsh-api-session-controller/client'
 import { allowAllAccess } from '@hackdevcode/dsh-client-test-runtime'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import type { ToolCallId } from '@hackdevcode/dsh-llm/types'
@@ -35,7 +36,7 @@ type AttentionState = Parameters<Parameters<QuestionComposerProps['useSessionSta
 
 const sessionState: SessionState = {
   sessionId: SID,
-  pendingSubmissions: [],
+  inbox: EMPTY_INBOX_DISPLAY,
   running: false,
   subagent: null,
   removed: false,
@@ -60,6 +61,8 @@ const workspaceState = {
   items: [],
   archivedSessionIds: [],
   pinnedSessionIds: [],
+  deletingSessionIds: [],
+  capabilities: { sessionDelete: false },
   state: 'idle' as const,
   phase: 'ready' as const,
   error: null,

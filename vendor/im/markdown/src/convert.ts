@@ -53,7 +53,7 @@ const build = h as unknown as (type: string, attrs: Record<string, unknown>, ...
 /** Element categories markdown may author: what a message says, not what a reader can operate. */
 const CONTENT: ReadonlySet<Category> = new Set<Category>(['inline', 'block', 'media'])
 
-/** Tags whose empty content model takes its label from the text it wraps (`<at id=ou_x>张三</at>`). */
+/** Tags whose empty content model takes its label from the text it wraps (`<at id=ou_x>\u5f20\u4e09</at>`). */
 const LABELLED: ReadonlySet<Tag> = new Set<Tag>(['at', 'channel', 'emoji'])
 
 /** A Satori text element. */

@@ -85,6 +85,23 @@ export const en = {
   restartApplication: 'Restart',
   recoveryOperationFailed: 'The recovery operation failed',
   disableThirdPartyPlugins: 'Disable third-party plugins, back up profile patch, and restart',
+  credentialsInvalidSummary: 'The saved credentials file is invalid, so the application cannot start.',
+  credentialsFile: 'File: {path}',
+  credentialsReason: 'Reason: {reason}',
+  credentialsReasonSyntax: 'syntax error near line {line}, column {column}',
+  credentialsReasonVersion: 'the file version is not one this application reads; a newer version may have written it',
+  credentialsReasonEntry: 'the entry {key} under {section} is not valid',
+  credentialsReasonEntryAt: 'the name of the entry at line {line} under {section} is not valid',
+  credentialsReasonContent: 'the content is not in the credentials file format',
+  credentialsRecoveryAdvice: 'Reset credentials and set them up again, or exit, fix the file, and open the application again. Your tasks are not affected.',
+  showCredentialsFile: 'Show credentials file',
+  credentialsRevealFailed: 'The file location could not be opened. Use the path below to find the file.',
+  resetCredentials: 'Reset and restart',
+  resetCredentialsTitle: 'Reset credentials',
+  resetCredentialsQuestion: 'Reset saved credentials and restart?',
+  resetCredentialsDetail: 'The current file is renamed to a backup whose name starts with {name}.bak- and kept in the same folder. Nothing is deleted.\n\nAfter the restart, enter the API key for each model provider again.\n\nTasks, sessions, and other settings are not affected.',
+  resetCredentialsConfirm: 'Confirm',
+  retryCredentialsReset: 'Retry',
   welcomeTitle: 'Hack Dev Code',
   welcomeBrand: 'Hack Dev Code',
   welcomeTaglineBefore: 'Welcome to ',
@@ -112,6 +129,7 @@ export const en = {
   welcomeKeyLater: 'Set up later',
   welcomeKeyBack: 'Back to sign in',
   welcomeSessionExpired: 'You have signed out of your account, please log in again.',
+  welcomeCredentialsReset: 'Saved credentials were reset. Add your API keys again in Settings > Models.',
   welcomeKeyBlank: 'Enter an API key.',
   welcomeKeyInvalid: 'Enter the API key itself, without quotes, spaces, or an environment-variable assignment.',
   welcomeKeyFailed: 'Could not save the API key. Please try again.',
@@ -156,10 +174,12 @@ export const en = {
   updateVerifying: 'Verifying update files…',
   updateInstalling: 'Preparing to restart…',
   updateRetry: 'Retry update',
-  updateActiveTasks: 'Tasks are still in progress',
-  updateActiveTasksDetail: 'Updating will stop the tasks in progress and restart the app. Continue?',
-  updateStopTasks: 'Stop tasks and update',
-  updateTasksChanged: 'New tasks have started. Confirm again to stop the tasks and update.',
+  updateActiveTasks: 'Sessions in progress',
+  updateActiveTasksDetail: 'Updating will interrupt ongoing sessions and restart the app. Continue?',
+  updateStopTasks: 'Interrupt sessions and update',
+  updateBackgroundTasks: 'Background tasks still running',
+  updateBackgroundTasksDetail: 'Updating will stop background tasks and restart the app. Continue?',
+  updateContinue: 'Continue update',
   updateTasksUnavailable: 'Task status is unavailable. Try updating again when the workspace is ready.',
   updateFullscreenTimeout: 'Could not exit fullscreen. Exit fullscreen, then retry the update.',
   updateStopFailed: 'Could not safely stop the tasks. The update has not been installed. Please try again later.',
@@ -259,4 +279,17 @@ export function desktopUpdateReadyConfirmation(
     message: formatDesktopMessage(messages.updateDownloadedTitle, { version }),
     detail: platform === 'win32' ? messages.updateDownloadedDetailWindows : messages.updateDownloadedDetail,
   }
+}
+
+/**
+ * @param messages - Shell translations shared by both update prompts.
+ * @param work - Host inspection result, with sessions taking precedence.
+ * @returns The interruption warning, or undefined for the normal restart prompt.
+ */
+export function desktopUpdateWarning(messages: DesktopMessages, work: 'session' | 'background' | null) {
+  if (work === null) return undefined
+  if (work === 'background') {
+    return { message: messages.updateBackgroundTasks, detail: messages.updateBackgroundTasksDetail, primary: messages.updateContinue }
+  }
+  return { message: messages.updateActiveTasks, detail: messages.updateActiveTasksDetail, primary: messages.updateStopTasks }
 }

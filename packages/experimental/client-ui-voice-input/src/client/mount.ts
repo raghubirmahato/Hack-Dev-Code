@@ -1,5 +1,5 @@
 /** Source-safe lifecycle for the optional speech Remote and browser UI. */
-import type { Context } from '@hackdevcode/cordis'
+import type { Context, FiberState } from '@hackdevcode/cordis'
 import type {} from '@hackdevcode/dsh-api-remotes/client'
 import type { ISessions } from '@hackdevcode/dsh-api-session-controller/client'
 import type {} from '@hackdevcode/dsh-experimental-api-speech-to-text/remote'
@@ -29,6 +29,9 @@ import { observeReadiness } from './readiness.ts'
 import { VoicePreparation } from './PreparationCard.tsx'
 import { VoiceSetupPrompt } from './VoiceSetupPrompt.tsx'
 
+/** Value mirror of the `FiberState.FAILED` const enum member, which has no runtime object to import. */
+const FIBER_FAILED = 3 as FiberState.FAILED
+
 /** The Desktop bridge's dictation part, as this plugin uses it. */
 interface DesktopGlobalDictation {
   subscribe(listener: (command: 'start' | 'stop' | 'cancel') => void): () => void
@@ -39,8 +42,13 @@ interface DesktopGlobalDictation {
 /** Longest desktop-wide dictation kept when no speech catalog states a limit. */
 const DESKTOP_DICTATION_MAX_SECONDS = 120
 
-
 export const inject = ['remote', 'slots', 'locale']
+
+/** The part of the optional workspace list read here; this package does not depend on its package. */
+interface ArchivedSessions {
+  getSnapshot(): { readonly archivedSessionIds: readonly SessionId[] }
+  subscribe(listener: () => void): () => void
+}
 
 function createLivePcmPlayer(): LivePcmPlayer {
   const context = new AudioContext()
@@ -188,19 +196,19 @@ function registerUi(ctx: Context): void {
     readAloud?: typeof ctx.remote.readAloud
     session?: typeof ctx.remote.session
   } = {}
-  ctx.inject(['remote.liveTalk'], (scope) => {
+  ctx.inject(['remote:liveTalk'], (scope) => {
     scope.effect(() => {
       remotes.liveTalk = scope.remote.liveTalk
       return () => { delete remotes.liveTalk }
     }, 'voice-input: live talk Remote')
   })
-  ctx.inject(['remote.readAloud'], (scope) => {
+  ctx.inject(['remote:readAloud'], (scope) => {
     scope.effect(() => {
       remotes.readAloud = scope.remote.readAloud
       return () => { delete remotes.readAloud }
     }, 'voice-input: read aloud Remote')
   })
-  ctx.inject(['remote.session'], (scope) => {
+  ctx.inject(['remote:session'], (scope) => {
     scope.effect(() => {
       remotes.session = scope.remote.session
       return () => { delete remotes.session }
@@ -422,14 +430,27 @@ function registerUi(ctx: Context): void {
         .catch((error: unknown) => { console.warn('live talk: the Host could not be told that Live talk is on:', error) })
         .finally(() => { reactivating = false })
     }
+    // A chat that is archived, which undoing its last prompt does too, or deleted hears nothing any more.
+    const gone = (): boolean => {
+      const workspaces = ctx.get('workspaces') as { readonly list: ArchivedSessions } | undefined
+      if (workspaces?.list.getSnapshot().archivedSessionIds.includes(sessionId) === true) return true
+      return seen && sessionList()?.getSnapshot().byId[sessionId] === undefined
+    }
+    const endWhenGone = (): void => {
+      if (gone() && currentLive()?.controller === controller) void stopLive()
+    }
+    let seen = sessionList()?.getSnapshot().byId[sessionId] !== undefined
+    const unsubscribeArchive = (ctx.get('workspaces') as { readonly list: ArchivedSessions } | undefined)?.list.subscribe(endWhenGone)
     const unsubscribeReplies = sessionList()?.subscribe(() => {
+      seen ||= sessionList()?.getSnapshot().byId[sessionId] !== undefined
+      endWhenGone()
       const running = sessionRunning(sessionId)
       controller.notifyTurnState(running)
       const ended = wasRunning && !running
       wasRunning = running
       if (ended) void speakNew()
     })
-    const unsubscribe = (): void => { unsubscribeState(); unsubscribeReplies?.() }
+    const unsubscribe = (): void => { unsubscribeState(); unsubscribeReplies?.(); unsubscribeArchive?.() }
     const liveCoordinator = new LiveOverlaySync({
       sessionId,
       controller,
@@ -597,7 +618,8 @@ export async function mountVoiceInput(
 ): Promise<() => Promise<void>> {
   const disposeRemote = await ctx.remote.$mount(contribution)
   const disposeLiveRemote = liveTalkContribution === undefined ? undefined : await ctx.remote.$mount(liveTalkContribution)
-  const ui = ctx.inject(['remote.speech', 'slots', 'locale'], registerUi)
-  try { await ui } catch (error) { await ui.dispose(); await disposeLiveRemote?.(); await disposeRemote(); throw error }
+  const ui = ctx.inject(['remote:speech', 'slots', 'locale'], registerUi)
+  const settled = await ui.settle()
+  if (settled.state === FIBER_FAILED) { await ui.dispose(); await disposeLiveRemote?.(); await disposeRemote(); throw settled.reason }
   return async () => { await ui.dispose(); await disposeLiveRemote?.(); await disposeRemote() }
 }

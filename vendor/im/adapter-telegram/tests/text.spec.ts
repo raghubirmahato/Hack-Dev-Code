@@ -24,10 +24,10 @@ describe('text mode', () => {
   })
 
   it('places entities at UTF-16 offsets across emoji and CJK', async () => {
-    const { payloads } = await render([h('p', '😀中文 ', h('b', 'bold ', h('i', 'both')), ' tail')])
+    const { payloads } = await render([h('p', '😀\u4e2d\u6587 ', h('b', 'bold ', h('i', 'both')), ' tail')])
     expect(payloads).toEqual([{
       kind: 'text',
-      text: '😀中文 bold both tail',
+      text: '😀\u4e2d\u6587 bold both tail',
       entities: [
         { _: 'messageEntityBold', offset: 5, length: 9 },
         { _: 'messageEntityItalic', offset: 10, length: 4 },

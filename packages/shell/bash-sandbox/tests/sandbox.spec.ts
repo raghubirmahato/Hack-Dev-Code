@@ -16,6 +16,7 @@ import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { SANDBOX_UNAVAILABLE, SandboxProvider, SandboxUnavailableError } from '@hackdevcode/dsh-sandbox'
 import type { ConfinedArgv, SandboxExecutionPolicy, SandboxMode, SandboxPolicy } from '@hackdevcode/dsh-sandbox'
 import { SandboxPolicyService } from '@hackdevcode/dsh-sandbox-policy'
+import { LocalBashExecutor } from '@hackdevcode/dsh-bash-local'
 import { SandboxBashExecutor } from '@hackdevcode/dsh-bash-sandbox'
 import LocalSubprocessRuntime from '@hackdevcode/dsh-subprocess-local'
 import type { SubprocessHandle, SubprocessOutputReader } from '@hackdevcode/dsh-subprocess'
@@ -78,16 +79,17 @@ async function setup(
     }
   }
   const ctx = new Context()
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(FakeSandboxProvider)
-  await ctx.plugin(SandboxPolicyService, {
+  onTestFinished(() => ctx.fiber.dispose())
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(FakeSandboxProvider)
+  await ctx.use(SandboxPolicyService, {
     ...mode !== undefined ? { mode } : {},
     ...workspaceRoot !== undefined ? { workspaceRoot } : {},
   })
-  await ctx.plugin(LocalSubprocessRuntime)
+  await ctx.use(LocalSubprocessRuntime)
   ;(ctx.subprocess as LocalSubprocessRuntime).internals = { spillDir }
-  await ctx.plugin(SandboxBashExecutor, { graceMs: 200, ...execConfig })
+  await ctx.use(SandboxBashExecutor, { graceMs: 200, ...execConfig })
   const bash = ctx.shell as SandboxBashExecutor
   return { ctx, bash, calls }
 }
@@ -104,6 +106,10 @@ function executionPolicy(mode: SandboxMode, workspaceRoot = resolve(process.cwd(
   return { mode, workspaceRoot }
 }
 
+it('declares every service required by the local bash provider', () => {
+  expect(SandboxBashExecutor.inject).toEqual(expect.arrayContaining(LocalBashExecutor.inject))
+})
+
 describe('the provider hand-off', () => {
   it('reports caller cancellation when a failed launch result is read after abort', async () => {
     const { ctx, bash } = await setup({}, () => passthrough(['node']))
@@ -119,7 +125,6 @@ describe('the provider hand-off', () => {
       await expect(execution.result()).rejects.toBe(reason)
     } finally {
       spawn.mockRestore()
-      await ctx.fiber.dispose()
     }
   })
 
@@ -148,7 +153,6 @@ describe('the provider hand-off', () => {
     } finally {
       completion.reject(reason)
       await pending.catch(() => {})
-      await ctx.fiber.dispose()
     }
   })
 
@@ -175,7 +179,6 @@ describe('the provider hand-off', () => {
     } finally {
       response.resolve(passthrough(['bash', '-c', 'true']))
       await pending.catch(() => {})
-      await ctx.fiber.dispose()
     }
   })
 
@@ -197,7 +200,7 @@ describe('the provider hand-off', () => {
       expect(spawn).toHaveBeenCalledOnce()
     } finally {
       response.resolve(passthrough(['bash', '-c', 'printf ready']))
-      await ctx.fiber.dispose()
+      await pending.catch(() => {})
     }
   })
 

@@ -349,7 +349,7 @@ describe('single-dollar inline math', () => {
   it.each([
     ['Einstein wrote $E = mc^2$.', ['E = mc^2']],
     ['$x$', ['x']],
-    ['中文$x^2$中文', ['x^2']],
+    ['\u4e2d\u6587$x^2$\u4e2d\u6587', ['x^2']],
     ['($x$), "$y$", $z$: and the $n$-th', ['x', 'y', 'z', 'n']],
     ['**$x$** and $a*b*c$ and ${}_a b_{}$', ['x', 'a*b*c', '{}_a b_{}']],
     ['$a$ and $b$', ['a', 'b']],
@@ -376,8 +376,8 @@ describe('single-dollar inline math', () => {
     // Amounts: a digit follows the first closing candidate.
     '$1-$2 dollars',
     'cost $5 and $10 total',
-    '预算 $2400，已用 $135。',
-    '先充 ≥$5 才有余额……$300 welcome credit',
+    '\u9884\u7b97 $2400\uff0c\u5df2\u7528 $135\u3002',
+    '\u5148\u5145 ≥$5 \u624d\u6709\u4f59\u989d……$300 welcome credit',
     '($100)/($200)',
     // Amounts: a letter or digit precedes the opening candidate.
     'us$14 and us$15',

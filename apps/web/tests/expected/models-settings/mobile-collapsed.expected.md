@@ -1,62 +1,49 @@
-- dialog "Settings":
-  - text: Settings
+- dialog "设置":
+  - text: 设置
   - navigation:
-    - button "General"
-    - button "Tools"
-    - button "Models"
-    - button "Customize"
-    - button "Plugins"
-    - button "Agent presets"
-    - button "Remote connection"
-    - button "Learning"
-  - button "Open configuration file"
-  - button "Close"
-  - heading "Models" [level=2]
-  - paragraph: Enter your API keys to use models from the following providers.
+    - button "通用设置"
+    - button "模型"
+    - button "会话模式"
+    - button "远程连接"
+  - button "打开配置文件"
+  - button "关闭"
+  - heading "模型" [level=2]
+  - paragraph: 填入各提供商的 API 密钥即可使用其模型。
   - list:
     - listitem:
       - text: minimax-cn
-      - img "API key configured"
-      - button "Edit minimax-cn": Edit
-      - button "Delete minimax-cn": Delete
+      - img "API 密钥已配置"
+      - button "编辑 minimax-cn": 编辑
+      - button "删除 minimax-cn": 删除
     - listitem:
-      - text: Acme Gateway acme-gateway Custom
-      - button "Delete Acme Gateway (acme-gateway)": Delete
-      - text: API key
-      - textbox "API key":
-        - /placeholder: Enter your API key
-      - button "+ Add another key" [disabled]
-      - region "Models":
-        - button "Models" [expanded]
-        - text: Customized
-        - button "Restore defaults"
-        - button "Fetch available models"
+      - text: Acme 网关 acme-gateway 自定义
+      - button "删除 Acme 网关 (acme-gateway)": 删除
+      - text: API 密钥
+      - textbox "API 密钥":
+        - /placeholder: 输入 API 密钥
+      - region "模型":
+        - button "模型" [expanded]
+        - text: 已自定义
+        - button "恢复默认"
+        - button "获取可用模型"
         - text: order-second
-        - button "Model options 1"
-        - button "Delete model 1"
+        - button "模型选项 1"
+        - button "删除模型 1"
         - text: order-third
-        - button "Model options 2"
-        - button "Delete model 2"
+        - button "模型选项 2"
+        - button "删除模型 2"
         - text: acme-large
-        - button "Model options 3"
-        - button "Delete model 3"
-        - button "Add model"
-      - region "Advanced settings":
-        - button "Advanced settings"
-      - button "Cancel"
-      - button "Apply"
-  - button "Add model provider"
-  - group "Token usage":
-    - heading "Token usage" [level=3]
-    - paragraph: Tokens every model reply used, as the providers reported them, across all conversations, agents and background work on this computer.
-    - paragraph: No model replies counted yet.
-    - button "Refresh"
-  - group "Images for text-only models":
-    - heading "Images for text-only models" [level=3]
-    - paragraph: Models that accept text only get a written description of each image, screenshot or video frame. Choose which model writes it.
-    - text: Describe images with
-    - combobox "Describe images with":
-      - 'option "Automatic: any configured model that accepts images" [selected]'
-      - 'option "OCR only: read the text on this computer"'
-      - 'option "Off: send a placeholder instead"'
-    - switch "Read the text with OCR when no model can describe an image" [checked]
+        - button "模型选项 3"
+        - button "删除模型 3"
+        - button "添加模型"
+      - region "高级设置":
+        - button "高级设置"
+      - button "取消"
+      - button "保存"
+  - button "添加模型提供商"
+  - region "辅助模型":
+    - heading "辅助模型" [level=3]
+    - paragraph: 辅助模型用于生成会话标题、自动审查等任务。你可以在对应插件的设置里为某项任务单独选模型。
+    - text: 默认辅助模型
+    - button "默认辅助模型": 自动
+    - button "默认辅助模型 · 推理等级" [disabled]: 默认

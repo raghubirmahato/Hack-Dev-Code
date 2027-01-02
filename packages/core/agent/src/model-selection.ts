@@ -121,7 +121,7 @@ export class AgentModel implements Model {
   }
 }
 
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     'model-selection': { kind: 'model-selection' } & ContextFormed
   }

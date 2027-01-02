@@ -15,7 +15,7 @@ const PLAN: ReadingPlan = {
   voice: 'low',
 }
 const IDLE: ReaderState = { reading: null, notice: null, sample: null, sampleNotice: null }
-const HIGH: SampleTarget = { voice: 'high', language: 'zh', sampleRate: 100 }
+const HIGH: SampleTarget = { voice: 'high', language: 'en', sampleRate: 100 }
 /** One second of audio at 100 samples per second. */
 const SECOND: AudioFrame = { pcm: Buffer.alloc(200).toString('base64') }
 const settle = async (ms = 0): Promise<void> => { await vi.advanceTimersByTimeAsync(ms) }
@@ -324,7 +324,7 @@ it('plays an audition through its own output, shows its phases, and ends once it
   expect(b.state()).toEqual({ ...IDLE, sample: { voice: 'high', phase: 'loading' } })
   expect(b.players).toHaveLength(1)
   await settle()
-  expect(b.samples.map(open => open.request)).toEqual([{ voice: 'high', language: 'zh' }])
+  expect(b.samples.map(open => open.request)).toEqual([{ voice: 'high', language: 'en' }])
   b.samples[0]!.push(SECOND, SECOND)
   await settle()
   expect(b.state().sample).toEqual({ voice: 'high', phase: 'playing' })

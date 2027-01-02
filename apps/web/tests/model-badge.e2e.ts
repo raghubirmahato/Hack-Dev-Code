@@ -92,19 +92,19 @@ describe.skipIf(MODE === 'record')('web e2e: catalog model badges', () => {
   })
 
   it('keeps the Team icon visible and the send button clickable with a long effort name', async () => {
-    const trigger = page.getByRole('button', { name: /^选择模型/ })
+    const trigger = page.getByRole('button', { name: /^\u9009\u62e9\u6a21\u578b/ })
     const menu = page.locator('[data-model-menu]')
-    const summary = menu.getByRole('menuitem', { name: /^智能体团队协作/ })
-    const toggle = menu.getByRole('switch', { name: '开启智能体团队协作' })
-    const effort = menu.getByRole('menuitem', { name: /^推理等级/ })
+    const summary = menu.getByRole('menuitem', { name: /^\u667a\u80fd\u4f53\u56e2\u961f\u534f\u4f5c/ })
+    const toggle = menu.getByRole('switch', { name: 'Enable agent teamwork', disabled: false })
+    const effort = menu.getByRole('menuitem', { name: /^\u63a8\u7406\u7b49\u7ea7/ })
     await trigger.click()
-    await menu.getByRole('menuitem', { name: /^模型/ }).click()
+    await menu.getByRole('menuitem', { name: /^\u6a21\u578b/ }).click()
     await page.getByRole('menuitemradio', { name: `${NAME} 1017`, exact: true }).click()
     await trigger.getByText('High', { exact: true }).waitFor()
     await trigger.click()
     await summary.click()
     await toggle.click()
-    await expect.poll(() => trigger.getAttribute('aria-label')).toBe('选择模型，当前 DeepSeek-V4.1-Flash · High · Team')
+    await expect.poll(() => trigger.getAttribute('aria-label')).toBe('\u9009\u62e9\u6a21\u578b\uff0c\u5f53\u524d DeepSeek-V4.1-Flash · High · Team')
     await toggle.press('Escape')
     await effort.waitFor()
     const enabled = await trigger.ariaSnapshot()
@@ -121,7 +121,7 @@ describe.skipIf(MODE === 'record')('web e2e: catalog model badges', () => {
     const input = page.locator('[data-composer-input]').first()
     try {
       await writeComposerDraft(page, input, 'Test draft')
-      await page.getByRole('button', { name: '发送消息', exact: true }).click({ trial: true })
+      await page.getByRole('button', { name: 'Send message', exact: true }).click({ trial: true })
     } finally {
       await writeComposerDraft(page, input, '')
     }
@@ -133,7 +133,7 @@ describe.skipIf(MODE === 'record')('web e2e: catalog model badges', () => {
     await trigger.click()
     await summary.click()
     await toggle.click()
-    await expect.poll(() => trigger.getAttribute('aria-label')).toBe('选择模型，当前 DeepSeek-V4.1-Flash，推理等级 High')
+    await expect.poll(() => trigger.getAttribute('aria-label')).toBe('\u9009\u62e9\u6a21\u578b\uff0c\u5f53\u524d DeepSeek-V4.1-Flash\uff0c\u63a8\u7406\u7b49\u7ea7 High')
     await trigger.click()
     await compareOrRefreshGolden(TEAM_EXPECTED,
       `## Enabled\n\n${enabled}\n${settings}\n\n## Long effort\n\n${longEffort}\n\n## Disabled\n\n${await trigger.ariaSnapshot()}`, MODE)
@@ -196,9 +196,9 @@ describe.skipIf(MODE === 'record')('web e2e: catalog model badges', () => {
       expect(await triggerName.evaluate(node => node.scrollWidth > node.clientWidth && getComputedStyle(node).textOverflow === 'ellipsis')).toBe(true)
 
       await trigger.click()
-      await page.getByRole('menuitem', { name: /^智能体团队协作 / }).click()
-      await page.getByRole('switch', { name: '开启智能体团队协作' }).click()
-      await expect.poll(() => trigger.getAttribute('aria-label')).toBe(`选择模型，当前 ${LONG_NAME} · Team`)
+      await page.getByRole('menuitem', { name: /^\u667a\u80fd\u4f53\u56e2\u961f\u534f\u4f5c / }).click()
+      await page.getByRole('switch', { name: 'Enable agent teamwork' }).click()
+      await expect.poll(() => trigger.getAttribute('aria-label')).toBe(`\u9009\u62e9\u6a21\u578b\uff0c\u5f53\u524d ${LONG_NAME} · Team`)
       await trigger.click()
       await page.locator('[data-model-menu]').waitFor({ state: 'hidden' })
       const teamIcon = trigger.locator('svg[data-icon="dsw-icon-agents-outline-regular"]:visible')
@@ -207,7 +207,7 @@ describe.skipIf(MODE === 'record')('web e2e: catalog model badges', () => {
       expect((await trigger.boundingBox())!.width).toBeLessThanOrEqual(360)
       expect(await triggerName.evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true)
       const teamColor = await teamIcon.evaluate(node => getComputedStyle(node).color)
-      const sendColor = await page.getByRole('button', { name: '发送消息', exact: true })
+      const sendColor = await page.getByRole('button', { name: 'Send message', exact: true })
         .evaluate(node => getComputedStyle(node).backgroundColor)
       expect(teamColor).toBe(sendColor)
       const wideIconColors = await trigger.locator('svg[data-icon]:visible').evaluateAll(nodes =>

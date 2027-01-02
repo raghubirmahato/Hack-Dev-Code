@@ -33,6 +33,10 @@ export function desktopRuntimeFileExclusion(
   if (name === '@hackdevcode/dsh-skill-cinematic' && target.platform === 'linux' && /^(?:assets|tools)(?:\/|$)/u.test(entry)) {
     return 'video studio, not part of the Linux packages'
   }
+  if (name === '@hackdevcode/dsh-cua-macos' && entry.startsWith('native/bin/')) {
+    const platform = packageParts[nameParts + 2]
+    if (platform !== `${target.platform}-${target.arch}`) return 'Computer Use helper for another target'
+  }
   if (name.startsWith('@deepseek-ai/libreoffice-kit-')) {
     if (name !== `@deepseek-ai/libreoffice-kit-${officeEngine}`) return 'LibreOffice other platform'
   }
@@ -52,6 +56,6 @@ export function desktopRuntimeFileExclusion(
     if (platform !== undefined && platform !== `${target.platform}-${target.arch}`) return 'node-pty other platform'
     if (file.endsWith('.pdb')) return 'node-pty debug symbols'
   }
-  if (name === '@koromix/koffi-win32-x64' && entry === 'win32_x64/koffi.lib') return 'Koffi import library'
+  if (file === 'koffi.lib') return 'Koffi import library'
   return undefined
 }

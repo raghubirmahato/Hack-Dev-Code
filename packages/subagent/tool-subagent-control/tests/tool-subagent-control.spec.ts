@@ -14,7 +14,7 @@ import { brandString } from '@hackdevcode/dsh-brand'
 import type { ToolCallId } from '@hackdevcode/dsh-llm/types'
 import { createUserMessage } from '@hackdevcode/dsh-llm'
 import AgentLoop from '@hackdevcode/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@hackdevcode/dsh-agent-loop-testkit'
+import { createTestAgent, mountAgentLoopTestDependencies } from '@hackdevcode/dsh-agent-loop-testkit'
 import { SESSION_FORMAT_VERSION } from '@hackdevcode/dsh-session'
 import type { SessionId } from '@hackdevcode/dsh-session'
 import * as JsonlSessionPersistence from '@hackdevcode/dsh-session-persistence-jsonl'
@@ -72,18 +72,19 @@ async function setupWith(adapter: MockAdapter | GatedAdapter, park = true, maxDe
   await mountAgentLoopTestDependencies(ctx)
   const root = mkdtempSync(join(tmpdir(), 'dsh-tool-subagent-control-'))
   roots.push(root)
-  await ctx.plugin(JsonlSessionPersistence, { root })
-  await ctx.plugin(TestSessionQuery)
-  await ctx.plugin(AgentLoop, {})
+  await ctx.use(JsonlSessionPersistence, { root })
+  await ctx.use(TestSessionQuery)
+  await ctx.use(AgentLoop, {})
   await mountWorkingDirectoryFixture(ctx)
-  await ctx.plugin(SubagentRuntime, { maxDepth })
-  await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
-  await ctx.plugin(SubagentFork, { providerName: 'fork' })
+  await ctx.use(SubagentRuntime, { maxDepth })
+  await ctx.use(SubagentSpawn, { providerName: 'spawn' })
+  await ctx.use(SubagentFork, { providerName: 'fork' })
   // Boards go to the test's own folder, never the user's home.
   const boardDir = join(root, 'boards')
-  const controlFiber = await ctx.plugin(tool, { boardDir })
+  const controlFiber = ctx.use(tool, { boardDir })
+  await controlFiber
   ctx.llm.registerAdapter(['mock'], adapter)
-  const parent = await ctx.agentLoop.create(brandString<SessionId>('parent'), { provider: 'mock', model: 'mock' })
+  const parent = await createTestAgent(ctx, brandString<SessionId>('parent'), { provider: 'mock', model: 'mock' })
   if (park) parkParent(ctx, parent)
   return { ctx, parent, adapter, boardDir, control: controlFiber, controlFiber }
 }
@@ -186,7 +187,7 @@ describe('dsh-tool-subagent-control', () => {
 
   it('JSON-encodes identity ids in logged runtime context', async () => {
     const { ctx } = await setup([textResponse('child done')])
-    const parent = await ctx.agentLoop.create(brandString<SessionId>('parent"\nagent'), { provider: 'mock', model: 'mock' })
+    const parent = await createTestAgent(ctx, brandString<SessionId>('parent"\nagent'), { provider: 'mock', model: 'mock' })
     parkParent(ctx, parent)
     const started = await ctx.subagents.startActivation({
       delivery: 'parent',
@@ -242,7 +243,7 @@ describe('dsh-tool-subagent-control', () => {
 
   it('asks a delegated agent to report with send_message only while Team mode is off', async () => {
     const { ctx, parent } = await setup([])
-    await ctx.plugin(TeamService)
+    await ctx.use(TeamService)
     const { agent: child } = await ctx.agents.create({
       sessionId: brandString<SessionId>('team-child'),
       meta: { origin: 'subagent', parentSession: parent.id },
@@ -263,7 +264,7 @@ describe('dsh-tool-subagent-control', () => {
   it('keeps collaboration instructions when controls are mounted in an agent scope', async () => {
     const { ctx, parent, controlFiber } = await setup([])
     await controlFiber.dispose()
-    await parent.ctx.plugin(tool)
+    await parent.ctx.use(tool)
     const context = renderContextSnapshot(await ctx.systemPrompt.assemble({ agent: parent, scope: parent }))
     expect(context).toContain('To message other agents')
     expect(context).toContain('Use list_agents')
@@ -477,7 +478,7 @@ describe('dsh-tool-subagent-control', () => {
       signal: testToolSignal,
     })
     await waitNoActivation(ctx, started.childId)
-    const stranger = await ctx.agentLoop.create(brandString<SessionId>('stranger'), { provider: 'mock', model: 'mock' })
+    const stranger = await createTestAgent(ctx, brandString<SessionId>('stranger'), { provider: 'mock', model: 'mock' })
 
     const result = await callTool(ctx, 'send_message', {
       agent: started.childId,
@@ -732,7 +733,7 @@ describe('dsh-tool-subagent-control', () => {
     expect(files).toEqual(['parent.json'])
     // The plugin goes away, as when the app quits, and a fresh one starts on the same folder.
     await control.dispose()
-    await ctx.plugin(tool, { boardDir })
+    await ctx.use(tool, { boardDir })
     const board = text(await callTool(ctx, 'team_board', { action: 'read' }, parent))
     expect(board).toContain('#1 @lead -> @all (note): Use UTC everywhere.')
     expect(board).toContain('- src/api — @lead')
@@ -836,11 +837,12 @@ describe('dsh-tool-subagent-control', () => {
     const ctx = new Context()
     contexts.push(ctx)
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(AgentLoop, {})
+    await ctx.use(AgentLoop, {})
     await mountWorkingDirectoryFixture(ctx)
-    await ctx.plugin(SubagentRuntime)
-    const fiber = await ctx.plugin(tool, config)
-    const parent = await ctx.agentLoop.create(brandString<SessionId>('hmr-parent'), { provider: 'mock', model: 'mock' })
+    await ctx.use(SubagentRuntime)
+    const fiber = ctx.use(tool, config)
+    await fiber
+    const parent = await createTestAgent(ctx, brandString<SessionId>('hmr-parent'), { provider: 'mock', model: 'mock' })
     const { agent: child } = await ctx.agents.create({
       sessionId: brandString<SessionId>('hmr-child'),
       meta: { origin: 'subagent', parentSession: parent.id },
@@ -860,7 +862,8 @@ describe('dsh-tool-subagent-control', () => {
     await fiber.dispose()
     for (const name of names) expect(ctx.tools.get(name)).toBeUndefined()
     expect(await communication()).not.toContain('You are a subagent delegated by agent')
-    const reloaded = await ctx.plugin(tool)
+    const reloaded = ctx.use(tool)
+    await reloaded
     expect(await communication()).toContain('You are a subagent delegated by agent')
     for (const name of ['send_message', 'interrupt_agent', 'list_agents', 'wait_agent']) {
       expect(ctx.tools.getAll().filter(schema => schema.name === name)).toHaveLength(1)
@@ -1016,7 +1019,7 @@ describe('dsh-tool-subagent-control interrupt_agent', () => {
     await vi.waitFor(() => { expect(adapter.requests).toHaveLength(2) })
     const targetAgent = ctx.agents.get(target.childId)!
     const siblingAgent = ctx.agents.get(sibling.childId)!
-    const stranger = await ctx.agentLoop.create(brandString<SessionId>('stranger'), { provider: 'mock', model: 'mock' })
+    const stranger = await createTestAgent(ctx, brandString<SessionId>('stranger'), { provider: 'mock', model: 'mock' })
     const cancelSpy = vi.spyOn(targetAgent, 'cancel')
 
     const self = await callTool(ctx, 'interrupt_agent', { agent: target.childId }, targetAgent)
@@ -1131,15 +1134,15 @@ describe('dsh-tool-subagent-control interrupt_agent', () => {
 
     it('starts a child of the caller from the finished conversation of another live member', async () => {
       const { ctx, parent, worker, started, release } = await withWarmLead()
-      const created = vi.spyOn(ctx.agents, 'create')
+      const created = vi.spyOn(ctx.agents, 'createFromData')
       const result = await callTool(ctx, 'fork_agent', { agent: 'lead', prompt: 'review what the lead decided', description: 'review' }, worker)
       expect(result.isError).toBe(false)
       expect(text(result)).toMatch(/^Started .+, forked from lead; you are told when it finishes\.$/u)
-      const options = created.mock.calls.at(-1)![0]
-      // Stored against the lead it was forked from, but the worker's child.
-      expect(options.parentSource).toMatchObject({ sessionId: parent.id })
-      expect(options.meta?.parentSession).toBe(worker.id)
-      expect(options.seed).toEqual(parent.session.snapshotEvents().slice(0, options.parentSource?.endSeq))
+      const data = created.mock.calls.at(-1)![0]
+      // Forked from the lead's history, but the worker's child.
+      expect(data.header.parentSession).toBe(worker.id)
+      const child = ctx.agents.get(data.header.id)
+      expect(child?.session.snapshotEvents().slice(0, 1)).toEqual(parent.session.snapshotEvents().slice(0, 1))
       release()
       await waitNoActivation(ctx, started.childId)
     })
@@ -1250,7 +1253,7 @@ describe('dsh-tool-subagent-control interrupt_agent', () => {
 
     it('wakes for a ready task it can start, and reports each task revision once', async () => {
       const { ctx, parent, worker, childId, release } = await liveWorker()
-      await ctx.plugin(TeamService)
+      await ctx.use(TeamService)
       await ctx.agentTeams.setEnabled(parent, true)
       const waiting = callTool(ctx, 'board_wait', { timeout_ms: 10_000 }, worker)
       expect(await pendingFor(waiting)).toBe(true)

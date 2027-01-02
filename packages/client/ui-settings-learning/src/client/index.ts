@@ -39,7 +39,7 @@ export async function apply(ctx: Context): Promise<void> {
   await ctx.remote.$mount(learningRemote)
   ctx.effect(() => ctx.locale.register(NS, { en }), 'ui-settings-learning: dictionaries')
   const t = ctx.locale.bind(NS)
-  ctx.inject(['remote.learning'], (scope) => {
+  ctx.inject(['remote:learning'], (scope) => {
     const controller = new LearningSettingsController(scope.remote.learning)
     scope.effect(() => () => { controller.dispose() }, 'ui-settings-learning: controller lifetime')
     scope.on('connection/reset', () => { controller.handleConnectionReset() })

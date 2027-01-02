@@ -61,16 +61,16 @@ function makeValidRepo(): string {
     'docs/subsystems/README.md': [
       '# Subsystems',
       '',
-      'English | [中文](README.zh.md)',
+      'English | [\u4e2d\u6587](README.zh.md)',
       '',
       '- [core.md](core.md)',
       '- [session.md](./session.md#events)',
       '',
     ].join('\n'),
     'docs/subsystems/core.md': '# Core\n',
-    'docs/subsystems/core.zh.md': '# 核心\n',
+    'docs/subsystems/core.zh.md': '# \u6838\u5fc3\n',
     'docs/subsystems/session.md': '# Session\n',
-    'docs/subsystems/session.zh.md': '# 会话\n',
+    'docs/subsystems/session.zh.md': '# \u4f1a\u8bdd\n',
   })
   return dir
 }
@@ -97,7 +97,7 @@ describe('verify-doc-ownership helpers', () => {
 
   it('extracts direct English subsystem links including reference-style links while ignoring README, Chinese counterparts, unreferenced definitions, and external paths', () => {
     const md = [
-      'English | [中文](README.zh.md)',
+      'English | [\u4e2d\u6587](README.zh.md)',
       '[Core](core.md)',
       '[Tools](./tools.md#pipeline)',
       '[Sandbox][sandbox-doc]',

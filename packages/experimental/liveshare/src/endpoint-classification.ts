@@ -65,6 +65,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'session/follow': 'reader-session-read', // the page follows a visible Session
   'session/projections': 'reader-session-read', // the page reads visible Session projections
   'skills/list': 'reader-session-read', // the page lists the skills of a visible Session
+  'agentPresets/label': 'reader-session-read', // the page labels a visible Session's preset
   'session/events': 'reader-session-read', // the page reads the event history of a visible Session
   'session/observeEvent': 'reader-session-read', // the page follows one visible Session's events
   'session/observeProjections': 'reader-session-read', // the page follows visible Session projections
@@ -93,7 +94,6 @@ export const VIEWER_ENDPOINT_CLASSES = {
   // No reader role names these, so the conservative class is owner-only. A share's method policy
   // decides whether one installed plugin's method reaches its viewers; this table only decides what
   // the core share roles grant.
-  'session/delete': 'owner-only', // deleting removes the owner's Session log for good; a reader never deletes
   'account/cancelSignIn': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/getBalance': 'owner-only', // owner account and sign-in; the served page never reads it
   'llmUsage/summary': 'owner-only', // the owner's token usage across every Session; the served page never reads it
@@ -106,9 +106,6 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'shellSudo/check': 'owner-only', // runs sudo on the Host with the owner's saved password
   'account/getProfile': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/getState': 'owner-only', // owner account and sign-in; the served page never reads it
-  'account/getNotificationContent': 'owner-only', // owner account and sign-in; the served page never reads it
-  'account/getNotifications': 'owner-only', // owner account and sign-in; the served page never reads it
-  'account/reportNotificationEvent': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/hasRunningAccountTasks': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/signOut': 'owner-only', // owner account and sign-in; the served page never reads it
   'userQuestions/watchTimeout': 'owner-only', // only owners receive blocking questions
@@ -137,14 +134,18 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'customize/setSite': 'owner-only', // owner Customize settings: turns a website session on or off, renames it, records its sign-in
   'customize/setSiteProfile': 'owner-only', // owner Customize settings: binds a website session to a Chrome profile
   'customize/setServer': 'owner-only', // owner Customize settings: servers, keys, connectors and skills
+  'accountNotifications/getNotificationContent': 'owner-only', // owner account notifications; the served page never reads them
+  'accountNotifications/getNotifications': 'owner-only', // owner account notifications; the served page never reads them
+  'accountNotifications/reportNotificationEvent': 'owner-only', // owner account notifications; the served page never reads them
   'commands/execute': 'owner-only', // owner executes a slash command
   'job/kill': 'owner-only', // owner background jobs
   'session/create': 'owner-only', // owner creates a Session
   'models/initializeDefaultModel': 'owner-only', // owner initializes the deployment default model
   'desktopFiles/open': 'owner-only', // owner opens or reveals a Host path on the desktop
-  'session/search': 'owner-only', // owner searches across Sessions
+  'session/searchStream': 'owner-only', // owner searches across Sessions
   'session/selectModel': 'owner-only', // owner selects a Session model
   'session/updateQueue': 'owner-only', // owner edits queued input
+  'session/resumeQueue': 'owner-only', // owner resumes queued input
   'desktopFiles/applications': 'owner-only', // owner lists a Host file's desktop applications
   'sessionStatus/follow': 'owner-only', // owner reading reminders
   'sessionStatus/mark': 'owner-only', // owner reading reminders
@@ -171,9 +172,11 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'directoryPicker/list': 'owner-only', // owner filesystem picker
   'directoryPicker/pick': 'owner-only', // owner filesystem picker
   'workspace/archiveSession': 'owner-only', // owner archives a Session
+  'workspace/checkResources': 'owner-only', // owner asks which directories of a list exist on the Host
   'workspace/archiveAllSessions': 'owner-only', // owner archives a Workspace's Sessions
   'workspace/create': 'owner-only', // owner creates a Workspace
   'workspace/delete': 'owner-only', // owner deletes a Workspace
+  'workspace/deleteSession': 'owner-only', // owner permanently deletes a Session
   'workspace/initializeDefault': 'owner-only', // owner initializes the default Workspace
   'workspace/insertBefore': 'owner-only', // owner reorders Workspaces
   'workspace/insertSessionBefore': 'owner-only', // owner reorders Sessions
@@ -181,12 +184,14 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'workspace/rename': 'owner-only', // owner renames a Workspace
   'workspace/unarchiveSession': 'owner-only', // owner unarchives a Session
   'workspace/unpinSession': 'owner-only', // owner unpins a Session
+  'workspace/updateEnvironment': 'owner-only', // owner replaces a saved environment's resources
   'workspaceFiles/changes': 'owner-only', // owner Workspace file access
   'workspaceFiles/list': 'owner-only', // owner Workspace file access'
   'workspaceFiles/read': 'owner-only', // absolute paths reach files outside the Workspace, so no share offers it
   'workspaceFiles/readBytes': 'owner-only', // absolute paths reach files outside the Workspace, so no share offers it
   'workspaceFiles/search': 'owner-only', // owner Workspace file access
   'workspaceFiles/stat': 'owner-only', // absolute paths reach files outside the Workspace, so no share offers it
+  'workspaceFiles/writeBytes': 'owner-only', // owner file mutation; absolute paths reach files outside the Workspace
   'pluginManager/cancelInstall': 'owner-only', // owner plugin management
   'pluginManager/inspect': 'owner-only', // owner plugin management
   'pluginManager/installBundle': 'owner-only', // owner plugin management

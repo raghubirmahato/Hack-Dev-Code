@@ -52,7 +52,7 @@ export type * from './types.ts'
 
 export { LIVE_TALK_GUIDANCE_SECTION, LIVE_TALK_GUIDANCE_TEXT } from './guidance.ts'
 
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     /**
      * Note beside the first request after the person stopped a job by voice.

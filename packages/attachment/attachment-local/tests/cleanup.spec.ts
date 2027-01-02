@@ -124,13 +124,17 @@ describe('attachment cleanup', () => {
     const { dir, root } = home()
     const orphan = store(root, 'orphan', 400)
     const plain = new Context()
-    await (await plain.plugin(LocalAttachmentStore, { dshHome: dir })).dispose()
+    const off = plain.use(LocalAttachmentStore, { dshHome: dir })
+    await off
+    await off.dispose()
     expect(existsSync(objectPath(root, orphan))).toBe(true)
     expect(LocalAttachmentStore.Config({})).toMatchObject({ cleanupMaxAgeDays: 0, cleanupMaxTotalMiB: 0, cleanupIntervalHours: 24 })
 
     const swept = new Context()
     // Disposal waits for the running sweep, so the startup sweep has finished after it.
-    await (await swept.plugin(LocalAttachmentStore, { dshHome: dir, cleanupMaxAgeDays: 30 })).dispose()
+    const on = swept.use(LocalAttachmentStore, { dshHome: dir, cleanupMaxAgeDays: 30 })
+    await on
+    await on.dispose()
     expect(existsSync(objectPath(root, orphan))).toBe(false)
   })
 })

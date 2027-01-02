@@ -118,7 +118,7 @@ describe('Assembled liveshare viewer page on a writable share', () => {
     mode = { sessionMode: 'write' }
     await act(async () => { window.dispatchEvent(new Event('focus')) })
     await waitFor(() => { expect(answeredModes).toContain('write') }, { timeout: 15_000 })
-    expect(document.body.textContent).toContain('cannot be driven')
+    expect(document.body.textContent).toContain('cannot accept messages right now')
     expect(document.body.textContent).not.toContain('Read only')
     expect(document.querySelector('[contenteditable="true"]')).toBeNull()
     expect(owner.prompts).toHaveLength(0)

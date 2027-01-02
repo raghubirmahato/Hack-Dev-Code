@@ -10,6 +10,8 @@ import type {
   SessionForkValue,
   SessionProjectionHints,
   SessionRenameValue,
+  SessionSearchFrame,
+  SessionSearchStreamRequest,
   SessionSummary,
 } from '../../types.ts'
 import { mergeOrderedBaseline } from '../ordered-baseline.ts'
@@ -41,12 +43,6 @@ function sessionSeqCursor(value: number): SessionSeqCursor {
  * (no `error` phase here; that would duplicate `state`).
  */
 export type SessionListPhase = 'pending' | 'ready'
-
-/** Request-local content hit returned to sidebar search consumers. */
-export interface SessionSearchResultItem {
-  sessionId: SessionId
-  snippet: string
-}
 
 /** Immutable session-list snapshot for useSessionList. */
 export interface SessionListSnapshot {
@@ -211,6 +207,7 @@ export class SessionManager {
     const session = this.sessions.get(sessionId)
     if (session !== expected) return Promise.resolve()
     this.sessions.delete(sessionId)
+    if (session.getSnapshot().removed) this.projectionStores.delete(sessionId)
     this.addresses.delete(sessionId)
     this.pruneEngagement(sessionId, this.retainedIds(this.summaries))
     return this.startSessionDisposal(session)
@@ -540,25 +537,14 @@ export class SessionManager {
   }
 
   /**
-   * Search visible session message content without adding transient query
-   * state to the list snapshot.
-   * @param query - non-blank literal phrase.
-   * @param signal - cancellation for superseded UI queries.
-   * @returns the Host result or a folded transport error.
+   * Stream ranked content search hits as the Host's index finds them, without adding transient
+   * query state to the list snapshot.
+   * @param request - search text, archived-Session choice, and follow-up `expanded`, `seen`, and `continuation` options.
+   * @param signal - cancellation for a superseded search; it closes the Remote stream.
+   * @returns `matches` batches followed by one `done` frame; a transport or Host failure rejects iteration.
    */
-  async search(
-    query: string,
-    signal: AbortSignal,
-  ): Promise<RemoteResult<{ items: SessionSearchResultItem[]; hasMore: boolean }>> {
-    const result = await this.remote.session.search({ query }, signal)
-    if (!result.ok) return result
-    return {
-      ok: true,
-      value: {
-        items: [...result.value.items],
-        hasMore: result.value.hasMore,
-      },
-    }
+  searchStream(request: SessionSearchStreamRequest, signal: AbortSignal): AsyncIterable<SessionSearchFrame> {
+    return this.remote.session.searchStream(request, signal)
   }
 
   /**
@@ -653,16 +639,6 @@ export class SessionManager {
   }
 
   /**
-   * Delete a Session permanently, with the subagent Sessions it started. The Host announces each removal, which drops
-   * the rows from every list.
-   * @param sessionId - Session to delete.
-   * @returns the deleted Session identities, or the Remote failure.
-   */
-  delete(sessionId: SessionId): Promise<RemoteResult<{ readonly deleted: readonly SessionId[] }>> {
-    return this.remote.session.delete({ sessionId })
-  }
-
-  /**
    * Merge a Host summary, replacing live state and filling missing metadata.
    * Local create/fork placeholders only fill metadata on an existing row.
    */
@@ -739,12 +715,19 @@ export class SessionManager {
    * @param summary - current Host summary for the added Session.
    */
   handleSessionAdded(summary: SessionSummary): void {
+    const { sessionId } = summary
+    const released = !summary.agentAvailable
+      && this.summaries.some(row => row.sessionId === sessionId && row.agentAvailable)
     this.mergeSummary(summary)
-    if (!this.disposed && summary.running) this.engagedSessions.add(summary.sessionId)
-    const session = this.sessions.get(summary.sessionId)
+    if (!this.disposed && summary.running) this.engagedSessions.add(sessionId)
+    const session = this.sessions.get(sessionId)
     session?.handleRemoved(false)
     session?.handleBlank(this.effectiveBlank(summary))
-    if (summary.projections !== undefined) this.applyListBlock(summary.sessionId, summary.projections)
+    if (released) {
+      session?.handleRunning(false)
+      this.discardReleasedProjections(sessionId)
+    }
+    if (summary.projections !== undefined) this.applyListBlock(sessionId, summary.projections)
   }
 
   /**
@@ -772,27 +755,38 @@ export class SessionManager {
   }
 
   /**
-   * Apply one Session removal forwarded through `ctx.remote.$on`.
+   * Apply one permanent-deletion notification forwarded through `ctx.remote.$on`.
+   * The row and its cached projections go even for a durable subagent, whose
+   * history a release keeps listed but a deletion removes.
    * @param sessionId - removed Session identity.
    */
   handleSessionRemoved(sessionId: SessionId): void {
+    this.recordMutation({ kind: 'remove', sessionId })
+    this.sessions.get(sessionId)?.handleRemoved(true)
+    this.addresses.delete(sessionId)
+    this.forgetSessionCache(sessionId)
+    this.pruneEngagement(sessionId, this.retainedIds(this.summaries))
+  }
+
+  /**
+   * Stop the projection work of a Session whose Agent the Host released and discard its projections.
+   * Their sequence numbers belong to the released Agent's Host Session, so the summary that reports the
+   * release re-seeds them. A durable subagent keeps its projections as readable history, and a store
+   * holding a subagent catalog keeps its children addressable. A resident Session and its subscribers hold
+   * the store, so it is emptied in place.
+   */
+  private discardReleasedProjections(sessionId: SessionId): void {
+    this.pruneEngagement(sessionId, this.retainedIds(this.summaries))
+    this.projectionInflight.get(sessionId)?.controller.abort()
+    this.projectionInflight.delete(sessionId)
+    this.projectionLoads.delete(sessionId)
     const durableSubagent = this.subagentAddress(sessionId) !== undefined
       || this.summaries.some(summary => summary.sessionId === sessionId && summary.origin === 'subagent')
-    this.recordMutation(durableSubagent
-      ? { kind: 'status', sessionId, running: false, agentAvailable: false }
-      : { kind: 'remove', sessionId })
-    if (durableSubagent) this.sessions.get(sessionId)?.handleRunning(false)
-    else this.sessions.get(sessionId)?.handleRemoved(true)
     const catalog = this.projectionStores.get(sessionId)?.values().subagentCatalog
-    if (!durableSubagent && (catalog === undefined || catalog.length === 0)) {
-      this.forgetSessionCache(sessionId)
-    }
-    this.pruneEngagement(sessionId, this.retainedIds(this.summaries))
-    if (durableSubagent || (catalog !== undefined && catalog.length > 0)) {
-      this.projectionInflight.get(sessionId)?.controller.abort()
-      this.projectionInflight.delete(sessionId)
-      this.projectionLoads.delete(sessionId)
-    }
+    if (durableSubagent || (catalog !== undefined && catalog.length > 0)) return
+    if (this.sessions.has(sessionId)) this.projectionStores.get(sessionId)?.clear()
+    else this.projectionStores.delete(sessionId)
+    this.notifier.markDirty()
   }
 
   /**

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-ui-office-frame-forwarding",
   "description": "Experimental Desktop Office native read-only preview",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
@@ -73,6 +73,7 @@
     "@hackdevcode/dsh-brand": "workspace:*",
     "@hackdevcode/dsh-typert-protocol": "workspace:*",
     "@hackdevcode/dsh-util-values": "workspace:*",
+    "@hackdevcode/dsh-util-workspace-path": "workspace:*",
     "zod": "4.6.6"
   },
   "devDependencies": {
@@ -90,13 +91,10 @@
     "@hackdevcode/dsh-client-ui-sidebar-right": "workspace:*",
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
     "@hackdevcode/dsh-frame-forwarding": "workspace:*",
-    "@hackdevcode/dsh-fs": "workspace:*",
     "@hackdevcode/dsh-host-webserver": "workspace:*",
     "@hackdevcode/dsh-office-kit": "workspace:*",
-    "@hackdevcode/dsh-sandbox-policy": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
     "@hackdevcode/dsh-util-crypto": "workspace:*",
-    "@hackdevcode/dsh-util-workspace-path": "workspace:*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   }

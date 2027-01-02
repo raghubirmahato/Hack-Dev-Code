@@ -8,8 +8,13 @@ import type { GlobalStandardProps } from '@hackdevcode/dsh-client-ui-slots/clien
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { useSyncExternalStore } from 'react'
-import type {
-  SessionListState, SessionSnapshot, UseProjection,
+import {
+  EMPTY_INBOX_DISPLAY,
+  type InboxDisplayItem,
+  type PendingSubmission,
+  type SessionListState,
+  type SessionSnapshot,
+  type UseProjection,
 } from '@hackdevcode/dsh-api-session-controller/client'
 import type { InboxState } from '@hackdevcode/dsh-agent/types'
 import type { UserMessage } from '@hackdevcode/dsh-llm/types'
@@ -21,13 +26,12 @@ import {
   allowAllAccess, bindSnapshotSelector, conversationSnapshot, makeTranslate,
 } from '@hackdevcode/dsh-client-test-runtime'
 import type { SessionStatusSnapshot } from '@hackdevcode/dsh-client-ui-session-status/client'
-
+import { en as commonZh } from '@hackdevcode/dsh-client-locale/src/locales/en.ts'
 import type { InputState } from '../src/client/contract/input.ts'
 import { en } from '../src/client/locales.ts'
 import { QueueDock, queueDockEntry, type QueueDockInjected, type QueueDockProps } from '../src/client/queue/QueueDock.tsx'
 import type { UserTextInput } from '../src/client/index.ts'
 import { createUserTextFixture } from './user-text-component-fixture.client.tsx'
-import { en as commonEn } from '@hackdevcode/dsh-client-locale/src/locales/en.ts'
 
 // Every session-scope fixture carries the resource hook the resources plugin merges into GlobalStandardProps.
 const useResource = (() => ({ status: 'none' as const, value: undefined, failure: undefined })) as GlobalStandardProps['useResource']
@@ -50,22 +54,27 @@ function row(id: string, text: string | null, preview = text ?? '[image]'): User
   }
 }
 
-interface TestSnapshot extends SessionSnapshot {
-  readonly testInbox: InboxState
-}
-
-function snapshotWith(queue: UserMessage[], nextStep: UserMessage[] = []): TestSnapshot {
+function snapshotWith(
+  queue: readonly InboxDisplayItem[],
+  steering: readonly InboxDisplayItem[] = [],
+  admitting: readonly InboxDisplayItem[] = [],
+): SessionSnapshot {
   return {
     sessionId: SID, running: true, removed: false, openState: 'open', openError: null,
     hasMore: false, loadingOlder: false, historyLoadStatus: 'idle', historyWasPartial: false, promptError: null, blank: false, subagent: null,
-    pendingSubmissions: [],
+    inbox: {
+      ...EMPTY_INBOX_DISPLAY,
+      queue,
+      admitting,
+      steering,
+      hasUnsettled: queue.length > 0 || admitting.length > 0 || steering.length > 0,
+    },
     lastAgentError: null, promptAttempted: true, awaitingFirstTurn: false,
-    testInbox: { 'next-turn': queue, 'next-step': nextStep },
   }
 }
 
 /** Minimal live source backing the Session and Inbox projection hooks. */
-function liveSession(initial: TestSnapshot) {
+function liveSession(initial: SessionSnapshot) {
   let snapshot = initial
   const listeners = new Set<() => void>()
   const useSession: SnapshotSelectorHook<SessionSnapshot> = selector =>
@@ -77,19 +86,13 @@ function liveSession(initial: TestSnapshot) {
       () => selector(snapshot),
     )
   const useProjection = ((
-    key: string,
+    _key: string,
     selector: (value: InboxState | undefined) => unknown = value => value,
-  ) => useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener)
-      return () => listeners.delete(listener)
-    },
-    () => selector(key === 'inbox' ? snapshot.testInbox : undefined),
-  )) as UseProjection
+  ) => selector(undefined)) as UseProjection
   return {
     useSession,
     useProjection,
-    push(next: TestSnapshot): void {
+    push(next: SessionSnapshot): void {
       snapshot = next
       for (const listener of [...listeners]) listener()
     },
@@ -98,7 +101,7 @@ function liveSession(initial: TestSnapshot) {
 
 const INPUT_STATE: InputState = { draft: '', attachmentIds: [], draftRev: 0, phase: 'plain', occurrences: [], queue: [] }
 
-const t: QueueDockProps['t'] = makeTranslate(en, commonEn)
+const t: QueueDockProps['t'] = makeTranslate(en, commonZh)
 const usePanelInfo: GlobalStandardProps['usePanelInfo'] = selector => selector({ activePanelId: null })
 
 function kitFor(snapshot: SessionSnapshot, injected: Partial<QueueDockInjected> = {}) {
@@ -154,10 +157,11 @@ function imageRow(id: string, refId: string, text = ''): UserMessage {
 
 describe('QueueDock', () => {
   it('keeps the same quote preview when a queued echo hands off to Host content', () => {
-    const requestId = 'quote-handoff' as SessionSnapshot['pendingSubmissions'][number]['requestId']
+    const requestId = 'quote-handoff' as PendingSubmission['requestId']
     const content = [{ type: 'text' as const, text: '> @literal /review' }]
-    const initial = { ...snapshotWith([]), pendingSubmissions: [{ requestId, placement: 'queued' as const,
-      time: 1000, text: content[0]!.text, attachments: [] }] }
+    const initial = snapshotWith([{
+      requestId, placement: 'queued' as const, time: 1000, text: content[0]!.text, attachments: [],
+    }])
     const source = liveSession(initial)
     const view = render(<QueueDock {...kitFor(initial)} useSession={source.useSession} useProjection={source.useProjection} />)
     expect(view.container.querySelector('[data-quote-preview-text]')?.textContent).toBe('@literal /review')
@@ -170,11 +174,11 @@ describe('QueueDock', () => {
 
   it.each(['ABC', 'ACB', 'BAC', 'BCA', 'CAB', 'CBA'])(
     'keeps repeated queued submissions in Dock through acceptance and FIFO claims (%s)', (hostOrder) => {
-      const pending: SessionSnapshot['pendingSubmissions'] = ['A', 'B', 'C'].map(id => ({
+      const pending: PendingSubmission[] = ['A', 'B', 'C'].map(id => ({
         requestId: id as never, placement: 'queued', time: 1_000,
         text: `input ${id}`, attachments: [],
       }))
-      const initial = { ...snapshotWith([]), pendingSubmissions: pending }
+      const initial = snapshotWith(pending)
       const source = liveSession(initial)
       const view = render(<QueueDock {...kitFor(initial)} useSession={source.useSession} useProjection={source.useProjection} />)
       fireEvent.click(view.getByRole('button', { name: /3 queued messages/ }))
@@ -186,7 +190,7 @@ describe('QueueDock', () => {
         const submission = pending.find(input => input.requestId === id)!
         queued.push({ ...row(id, submission.text), source: { kind: 'user', rpcId: submission.requestId } })
         const remaining = pending.filter(input => !hostOrder.slice(0, queued.length).includes(input.requestId))
-        act(() => { source.push({ ...snapshotWith([...queued]), pendingSubmissions: remaining }) })
+        act(() => { source.push(snapshotWith([...queued, ...remaining])) })
         expect(order()).toEqual([...queued.map(item => item.id), ...remaining.map(input => input.requestId)])
       }
       for (let claimed = 1; claimed <= queued.length; claimed++) {
@@ -204,34 +208,31 @@ describe('QueueDock', () => {
     expect(container.innerHTML).toBe('')
   })
 
-  it('renders a queued local echo in the dock and hands off by rpcId', () => {
-    const pending = {
-      ...snapshotWith([]),
-      pendingSubmissions: [{
-        requestId: 'req-local-queue' as never,
-        placement: 'queued' as const,
-        time: 1,
-        text: 'queued hello',
-        attachments: [
-          {
-            type: 'image' as const,
-            value: { previewUrl: 'blob:queue-preview', name: 'queue.png' },
+  it('renders a queued local echo in the dock and hands off to the Host row', () => {
+    const pending = snapshotWith([{
+      requestId: 'req-local-queue' as never,
+      placement: 'queued' as const,
+      time: 1,
+      text: '\u7b49\u5f85\u4e0a\u4f20',
+      attachments: [
+        {
+          type: 'image' as const,
+          value: { previewUrl: 'blob:queue-preview', name: 'queue.png' },
+        },
+        {
+          type: 'file' as const,
+          value: {
+            attachmentId: 'file-local' as never,
+            name: 'notes.txt',
+            bytes: 2447 * 1024 * 1024,
           },
-          {
-            type: 'file' as const,
-            value: {
-              attachmentId: 'file-local' as never,
-              name: 'notes.txt',
-              bytes: 2447 * 1024 * 1024,
-            },
-          },
-        ],
-      }],
-    }
+        },
+      ],
+    }])
     const source = liveSession(pending)
     const props = kitFor(pending)
     const view = render(<QueueDock {...props} useSession={source.useSession} useProjection={source.useProjection} />)
-    expect(view.getByText('queued hello').closest('[data-submission-echo]')).not.toBeNull()
+    expect(view.getByText('\u7b49\u5f85\u4e0a\u4f20').closest('[data-submission-echo]')).not.toBeNull()
     expect(view.getByRole('img', { name: 'Queued message image' }).getAttribute('src')).toBe('blob:queue-preview')
     expect(view.getByLabelText('Queued file notes.txt').textContent).toContain('2.4GB')
     expect(view.getByRole('status').textContent).toBe('Sending…')
@@ -244,54 +245,47 @@ describe('QueueDock', () => {
     expect(view.queryByRole('textbox')).toBeNull()
 
     act(() => {
-      source.push({
-        ...pending,
-        testInbox: { 'next-turn': [{ ...row('accepted', 'queued hello'), source: { kind: 'user', rpcId: 'req-local-queue' as never } }], 'next-step': [] },
-      })
+      source.push(snapshotWith([{ ...row('accepted', '\u7b49\u5f85\u4e0a\u4f20'), source: { kind: 'user', rpcId: 'req-local-queue' as never } }]))
     })
-    expect(view.getAllByText('queued hello')).toHaveLength(1)
+    expect(view.getAllByText('\u7b49\u5f85\u4e0a\u4f20')).toHaveLength(1)
     expect(view.container.querySelector('[data-submission-echo]')).toBeNull()
     expect(view.queryByRole('status')).toBeNull()
     for (const name of ['Edit queued message', 'Remove queued message', 'Steer queued message']) {
       expect((view.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(false)
     }
     fireEvent.click(view.getByRole('button', { name: 'Edit queued message' }))
-    expect((view.getByRole('textbox') as HTMLTextAreaElement).value).toBe('queued hello')
+    expect((view.getByRole('textbox') as HTMLTextAreaElement).value).toBe('\u7b49\u5f85\u4e0a\u4f20')
   })
 
-  it('omits a local Chat submission while keeping other queued rows and queued echoes', () => {
-    const local = { ...row('idle', 'idle text'), source: { kind: 'user' as const, rpcId: 'idle-request' as never } }
-    const pending: TestSnapshot = {
-      ...snapshotWith([local, row('older', 'older text')]),
-      pendingSubmissions: [{
-        requestId: 'idle-request' as never, placement: 'transcript', time: 1, text: 'idle text', attachments: [],
-      }],
-    }
-    const source = liveSession(pending)
-    const view = render(<QueueDock {...kitFor(pending)} useSession={source.useSession} useProjection={source.useProjection} />)
-    expect(view.queryByText('idle text')).toBeNull()
-    expect(view.getByText('older text')).toBeTruthy()
+  it('renders Host next-turn rows alongside local queued echoes while ignoring admitting rows', () => {
+    const claimed = { ...row('claimed', '\u5df2\u8fdb\u5165\u51c6\u5907'), source: { kind: 'user' as const, rpcId: 'claimed-request' as never } }
+    const older = row('older', '\u539f\u6709\u6392\u961f')
+    const initial = snapshotWith([older], [], [claimed])
+    const source = liveSession(initial)
+    const view = render(<QueueDock {...kitFor(initial)} useSession={source.useSession} useProjection={source.useProjection} />)
+    expect(view.queryByText('\u5df2\u8fdb\u5165\u51c6\u5907')).toBeNull()
+    expect(view.getByText('\u539f\u6709\u6392\u961f')).toBeTruthy()
+    expect(view.queryByRole('button', { name: /\d+ \u6761\u6392\u961f\u6d88\u606f/ })).toBeNull()
     expect((view.getByRole('button', { name: 'Edit queued message' }) as HTMLButtonElement).disabled).toBe(false)
-    act(() => { source.push({ ...pending, pendingSubmissions: [...pending.pendingSubmissions, {
-      requestId: 'queued-request' as never, placement: 'queued', time: 2, text: 'new queued', attachments: [],
-    }] }) })
+    act(() => {
+      source.push(snapshotWith([older, {
+        requestId: 'queued-request' as never, placement: 'queued', time: 2, text: '\u65b0\u6392\u961f\u56de\u663e', attachments: [],
+      }], [], [claimed]))
+    })
     fireEvent.click(view.getByRole('button', { name: '2 queued messagesSending…' }))
-    expect(view.queryByText('idle text')).toBeNull()
-    expect(view.getByText('older text')).toBeTruthy()
-    expect(view.getByText('new queued').closest('[data-submission-echo]')).not.toBeNull()
+    expect(view.queryByText('\u5df2\u8fdb\u5165\u51c6\u5907')).toBeNull()
+    expect(view.getByText('\u539f\u6709\u6392\u961f')).toBeTruthy()
+    expect(view.getByText('\u65b0\u6392\u961f\u56de\u663e').closest('[data-submission-echo]')).not.toBeNull()
   })
 
   it('loads the durable thumbnail after replacing a local image echo', async () => {
-    const pending: TestSnapshot = {
-      ...snapshotWith([]),
-      pendingSubmissions: [{
-        requestId: 'req-image' as never, placement: 'queued', time: 1,
-        text: 'queued image',
-        attachments: [{
-          type: 'image', value: { previewUrl: 'blob:local-preview', name: 'queue.png' },
-        }],
+    const pending = snapshotWith([{
+      requestId: 'req-image' as never, placement: 'queued', time: 1,
+      text: 'queued image',
+      attachments: [{
+        type: 'image', value: { previewUrl: 'blob:local-preview', name: 'queue.png' },
       }],
-    }
+    }])
     const image = Promise.withResolvers<string>()
     const loadImage = vi.fn(() => image.promise)
     const source = liveSession(pending)
@@ -302,10 +296,7 @@ describe('QueueDock', () => {
     expect(loadImage).not.toHaveBeenCalled()
 
     act(() => {
-      source.push({
-        ...pending,
-        testInbox: { 'next-turn': [{ ...imageRow('accepted-image', 'durable-image', 'queued image'), source: { kind: 'user', rpcId: 'req-image' as never } }], 'next-step': [] },
-      })
+      source.push(snapshotWith([{ ...imageRow('accepted-image', 'durable-image', 'queued image'), source: { kind: 'user', rpcId: 'req-image' as never } }]))
     })
     expect(view.container.querySelector('[data-submission-echo]')).toBeNull()
     expect(view.getByText('queued image')).toBeTruthy()
@@ -320,13 +311,10 @@ describe('QueueDock', () => {
   })
 
   it('keeps sending status visible while a queue containing local submissions is collapsed', () => {
-    const pending: TestSnapshot = {
-      ...snapshotWith([row('accepted', 'accepted text')]),
-      pendingSubmissions: [{
-        requestId: 'req-waiting' as never, placement: 'queued', time: 1,
-        text: 'edited text', attachments: [],
-      }],
-    }
+    const pending = snapshotWith([row('accepted', '\u5df2\u6392\u961f'), {
+      requestId: 'req-waiting' as never, placement: 'queued', time: 1,
+      text: '\u7b49\u5f85\u53d1\u9001', attachments: [],
+    }])
     const source = liveSession(pending)
     const view = render(<QueueDock {...kitFor(pending)} useSession={source.useSession} useProjection={source.useProjection} />)
     expect(view.getByRole('status').textContent).toBe('Sending…')
@@ -335,7 +323,7 @@ describe('QueueDock', () => {
     fireEvent.click(header)
     expect(view.getAllByRole('status')).toHaveLength(1)
     expect(view.getByRole('status').closest('[data-submission-echo]')).not.toBeNull()
-    act(() => { source.push(snapshotWith([row('accepted', 'accepted text')])) })
+    act(() => { source.push(snapshotWith([row('accepted', '\u5df2\u6392\u961f')])) })
     expect(view.queryByRole('status')).toBeNull()
   })
 
@@ -508,7 +496,7 @@ describe('QueueDock', () => {
 
   it('renders active actions and disables editing for mixed-content rows', () => {
     const snap = snapshotWith([
-      row('i-1', 'mixed content'),
+      row('i-1', '\u7b2c\u4e00\u6761\u6392\u961f\u6d88\u606f'),
       row('i-2', null, 'image [image]'),
     ])
     const source = liveSession(snap)
@@ -517,7 +505,7 @@ describe('QueueDock', () => {
     )
     fireEvent.click(getByRole('button', { name: '2 queued messages' }))
     expect([...container.querySelectorAll('li')].map(item => item.textContent))
-      .toEqual(['mixed content', 'image'])
+      .toEqual(['\u7b2c\u4e00\u6761\u6392\u961f\u6d88\u606f', 'image'])
     expect(container.querySelectorAll('button')).toHaveLength(7)
     expect(container.querySelectorAll('[aria-label="Edit queued message"]')).toHaveLength(2)
     expect(container.querySelectorAll('[aria-label="Remove queued message"]')).toHaveLength(2)
@@ -530,7 +518,7 @@ describe('QueueDock', () => {
 
   it('renders queued image thumbnails from durable references beside the text preview', async () => {
     const loadImage = vi.fn(() => Promise.resolve('blob:thumb-1'))
-    const snap = snapshotWith([imageRow('i-img', 'att-9', 'image text')])
+    const snap = snapshotWith([imageRow('i-img', 'att-9', '\u5e26\u56fe\u6d88\u606f')])
     const source = liveSession(snap)
     const { container } = render(
       <QueueDock {...kitFor(snap, { loadImage })} useSession={source.useSession} useProjection={source.useProjection} />,
@@ -541,7 +529,7 @@ describe('QueueDock', () => {
     })
     expect(loadImage).toHaveBeenCalledWith(expect.objectContaining({ attachmentId: 'att-9' }))
     expect(container.querySelector('img')?.getAttribute('alt')).toBe('Queued message image')
-    expect(container.querySelector('li')?.textContent).toBe('image text')
+    expect(container.querySelector('li')?.textContent).toBe('\u5e26\u56fe\u6d88\u606f')
   })
 
   it('renders durable files and images in their original queue order', async () => {
@@ -657,7 +645,7 @@ describe('QueueDock', () => {
     const editor = getByLabelText('Edit queued message')
     fireEvent.change(editor, { target: { value: '   ' } })
     expect(getByLabelText('Save queued message')).toHaveProperty('disabled', true)
-    fireEvent.change(editor, { target: { value: 'INMedium' } })
+    fireEvent.change(editor, { target: { value: '\u8f93\u5165\u4e2d' } })
     fireEvent.keyDown(editor, { key: 'Enter', isComposing: true })
     expect(updateQueue).not.toHaveBeenCalled()
     expect(getByLabelText('Edit queued message')).toBeTruthy()
@@ -874,10 +862,10 @@ describe('QueueDock', () => {
   })
 
   it('follows authoritative retirement back to null', () => {
-    const snap = snapshotWith([row('i-1', 'hi')])
+    const snap = snapshotWith([row('i-1', '\u5728\u573a')])
     const source = liveSession(snap)
     const { container } = render(<QueueDock {...kitFor(snap)} useSession={source.useSession} useProjection={source.useProjection} />)
-    expect(container.textContent).toContain('hi')
+    expect(container.textContent).toContain('\u5728\u573a')
     act(() => { source.push(snapshotWith([])) })
     expect(container.innerHTML).toBe('')
   })

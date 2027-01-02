@@ -8,7 +8,7 @@ import {
   reportedBrowserTimeZone,
 } from '../src/request-zone.ts'
 
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     'test': { kind: 'test' } & ContextFormed
   }

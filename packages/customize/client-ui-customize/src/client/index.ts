@@ -28,7 +28,7 @@ declare module '@hackdevcode/dsh-client-ui-slots/client' {
 export const NS = 'settings.customize'
 
 /** Services required by the Settings registration and generated Remote face. */
-export const inject = ['slots', 'locale', 'remote', 'remote.customize']
+export const inject = ['slots', 'locale', 'remote', 'remote:customize']
 
 /** A Remote result, as the generated face returns it. */
 type Result<T> = { ok: true; value: T } | { ok: false; error: { code: string; message: string } }

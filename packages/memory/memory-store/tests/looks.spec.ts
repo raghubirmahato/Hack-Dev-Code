@@ -80,13 +80,13 @@ describe('a look back that failed', () => {
   it('is kept without passwords, and done later with the day it was said', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.use(LlmRuntime)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
     const provider = new Provider()
     ctx.llm.registerAdapter(['fixture'], provider)
-    await ctx.plugin(MemoryStoreService, { dbPath: ':memory:', tidyIntervalHours: 0, reflectAfterSeconds: 0 })
+    await ctx.use(MemoryStoreService, { dbPath: ':memory:', tidyIntervalHours: 0, reflectAfterSeconds: 0 })
     const kept = new Map<string, KeptLook>()
     const looks: LookStore = {
       keep: async (id, one) => { kept.set(id, one) },

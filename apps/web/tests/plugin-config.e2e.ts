@@ -115,7 +115,7 @@ describe('web e2e: plugin configuration pages', () => {
     expect(await expand.getAttribute('aria-expanded')).toBe('true')
     expect(await expand.textContent()).toBe('Show less')
     // The expanded experimental group omits desktop-only bundles in Web and shipped bundles whose own rows do not run
-    // (the visibility rule lives in ui-plugin-manager), while keeping installed and built-in groups visible.
+    // (the rule is `listedInPlugins` in dsh-plugin-manager), while keeping installed and built-in groups visible.
     const bundles = await scaffold.ctx.pluginManager.listBundles()
     expect(await extensions.locator('[data-plugin-package]').count())
       .toBe(bundles.filter(bundle => !HIDDEN_BUNDLES.has(bundle.name)
@@ -177,13 +177,14 @@ describe('web e2e: plugin configuration pages', () => {
     // Host's registration order is not the YAML row order and only its membership is checked here.
     const hostWeb = scaffold.ctx.get('web') as { listProviders(): Record<'search' | 'fetch', { id: string }[]> } | undefined
     expect(hostWeb?.listProviders().search.map(provider => provider.id).sort()).toEqual(['deepseek-official', 'deepseek-search-api'])
-    // Automatic selection states which provider the Host runs for each model and shows no provider panel.
+    // Automatic selection states which provider the Host runs and shows that provider's panel.
     expect(await searchSection.getByText(
       'Follows the conversation\'s model: DeepSeek models use DeepSeek server-side search, which has no per-search charge; other models use DeepSeek Search API.', { exact: true },
     ).count()).toBe(1)
     expect(await searchSection.getByRole('link', { name: 'Search & Fetch guide', exact: true }).getAttribute('href'))
       .toBe('https://api-docs.deepseek.com/zh-cn/guides/search')
-    expect(await searchSection.getByRole('textbox').count()).toBe(0)
+    expect(await searchSection.getByRole('textbox').count()).toBe(1)
+    expect(await panel.locator('#plugin-config-web-search-billing').textContent()).toBe('Automatic')
     expect(await save.isDisabled()).toBe(true)
 
     // The composition names no search provider, so a selected one is stored.
@@ -365,9 +366,34 @@ describe('web e2e: plugin configuration pages', () => {
     await toggle.click()
     const models = panel.getByRole('group', { name: 'Models agents may choose' })
     await models.waitFor({ timeout: 10_000 })
-    const firstModel = models.getByRole('checkbox').first()
-    await firstModel.check()
+    const parent = models.getByRole('checkbox', { name: 'Same as parent agent', exact: true })
+    expect(await parent.isChecked()).toBe(true)
+    expect(await parent.isDisabled()).toBe(true)
+    await panel.getByRole('button', { name: '\u5b50\u667a\u80fd\u4f53\u9ed8\u8ba4\u6a21\u578b \u4e0e\u7236 Agent \u76f8\u540c' }).click()
+    await page.getByRole('menuitem', { name: 'DeepSeek-V4-Flash · DeepSeek', exact: true }).click()
+    const provider = models.getByRole('group', { name: 'DeepSeek', exact: true })
+    const heading = provider.getByRole('button', { name: 'DeepSeek', exact: true })
+    const checkboxes = provider.getByRole('checkbox')
     const save = panel.getByRole('button', { name: '\u4fdd\u5b58', exact: true })
+    const fixed = panel.getByRole('button', { name: /^\u5b50\u667a\u80fd\u4f53\u9ed8\u8ba4\u6a21\u578b DeepSeek-V4-Flash · / })
+    await fixed.waitFor()
+    expect(await parent.isChecked()).toBe(false)
+    await parent.check()
+    expect(await checkboxes.first().isChecked()).toBe(true)
+    expect(await checkboxes.first().isDisabled()).toBe(true)
+    await heading.press('Enter')
+    expect(await heading.getAttribute('aria-expanded')).toBe('false')
+    expect(await checkboxes.count()).toBe(0)
+    await provider.getByRole('button', { name: 'Select All', exact: true }).click()
+    expect(await heading.getAttribute('aria-expanded')).toBe('false')
+    await heading.press('Space')
+    expect(await heading.getAttribute('aria-expanded')).toBe('true')
+    expect(await checkboxes.count()).toBeGreaterThan(1)
+    expect(await provider.getByRole('checkbox', { checked: false }).count()).toBe(0)
+    await provider.getByRole('button', { name: 'Deselect all', exact: true }).click()
+    expect(await provider.getByRole('checkbox', { checked: true }).count()).toBe(1)
+    expect(await checkboxes.first().isChecked()).toBe(true)
+    expect(await parent.isChecked()).toBe(true)
     await save.click()
 
     // The Save label returns only after both namespace controllers settle.
@@ -376,12 +402,27 @@ describe('web e2e: plugin configuration pages', () => {
     expect(saved).toContain('id: subagent-model-selection-settings')
     expect(saved).toContain('maxDepth: 2')
     expect(saved).toContain('enabled: true')
+    expect(saved).toContain('allowParentModel: true')
     expect(saved).toContain('defaultModel:')
     expect(saved).toContain('allowedModels:')
     expect(saved).toContain('provider:')
     expect(saved).toContain('model:')
     await expect.poll(() => toggle.getAttribute('aria-checked'), { timeout: 5_000 }).toBe('true')
 
+    await openPlugins()
+    await openPage(panel, 'Subagent')
+    await fixed.waitFor()
+    expect(await parent.isChecked()).toBe(true)
+    await parent.uncheck()
+    await fixed.click()
+    await page.getByRole('menuitem', { name: 'Same as parent agent', exact: true }).click()
+    expect(await parent.isDisabled()).toBe(true)
+    expect(await parent.isChecked()).toBe(true)
+    expect(await checkboxes.first().isDisabled()).toBe(false)
+    expect(await provider.getByRole('checkbox', { checked: true }).count()).toBe(0)
+    await save.click()
+    await expect.poll(() => save.isDisabled()).toBe(true)
+    await expect.poll(settingsDocument).toContain('allowParentModel: false')
     await toggle.click()
     await save.click()
     await expect.poll(async () => (await settingsDocument()).includes('enabled: false'), { timeout: 10_000 })

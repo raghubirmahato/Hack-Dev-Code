@@ -74,17 +74,17 @@ async function setup(config: Partial<ToolVideo.Config> = {}, store: { maxImagesP
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
   provideWorkingDirectoryFixture(ctx, dir)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(LocalFileSystem, { cwd: dir })
-  await ctx.plugin(LocalAttachmentStore, { dshHome: home, ...store })
-  await ctx.plugin(LlmRuntime)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(LocalFileSystem, { cwd: dir })
+  await ctx.use(LocalAttachmentStore, { dshHome: home, ...store })
+  await ctx.use(LlmRuntime)
   ctx.llm.registerAdapter(['route'], new CatalogAdapter())
-  const fiber = ctx.plugin(ToolVideo, config)
-  await fiber.await()
+  const fiber = ctx.use(ToolVideo, config)
+  await fiber
   return { ctx, fiber }
 }
 
@@ -191,16 +191,16 @@ video, 0:10.0 long, 320x240 px; 7 frames from 0:00.0 to 0:09.4, taken at scene c
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     provideWorkingDirectoryFixture(ctx, dir)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(LocalFileSystem, { cwd: dir })
-    await ctx.plugin(LocalAttachmentStore, { dshHome: home })
-    await ctx.plugin(LlmRuntime)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(LocalFileSystem, { cwd: dir })
+    await ctx.use(LocalAttachmentStore, { dshHome: home })
+    await ctx.use(LlmRuntime)
     ctx.llm.registerAdapter(['route'], new CatalogAdapter())
-    const fiber = ctx.plugin({
+    const fiber = ctx.use({
       name: 'tool-video-c2-test',
       inject: ToolVideo.inject,
       apply: (inner) => {
@@ -210,7 +210,7 @@ video, 0:10.0 long, 320x240 px; 7 frames from 0:00.0 to 0:09.4, taken at scene c
         })
       },
     })
-    await fiber.await()
+    await fiber
 
     const result = await readVideo(ctx, { file_path: clipWithAudioAndSubs, mode: 'ui_change', max_frames: 6 })
     expect(result.isError, text(result)).toBe(false)
@@ -238,14 +238,14 @@ video, 0:10.0 long, 320x240 px; 7 frames from 0:00.0 to 0:09.4, taken at scene c
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     provideWorkingDirectoryFixture(ctx, dir)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(LocalFileSystem, { cwd: dir })
-    await ctx.plugin(LocalAttachmentStore, { dshHome: home })
-    await ctx.plugin(LlmRuntime)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(LocalFileSystem, { cwd: dir })
+    await ctx.use(LocalAttachmentStore, { dshHome: home })
+    await ctx.use(LlmRuntime)
     ctx.llm.registerAdapter(['route'], new CatalogAdapter())
 
     // Mount a lightweight structural mediaCache service to verify read_video caches audio transcripts cleanly.
@@ -261,7 +261,7 @@ video, 0:10.0 long, 320x240 px; 7 frames from 0:00.0 to 0:09.4, taken at scene c
     } as never)
 
     let audioRecognizerCalls = 0
-    const fiber = ctx.plugin({
+    const fiber = ctx.use({
       name: 'tool-video-c2-combinations',
       inject: ToolVideo.inject,
       apply: (inner) => {
@@ -276,7 +276,7 @@ video, 0:10.0 long, 320x240 px; 7 frames from 0:00.0 to 0:09.4, taken at scene c
         })
       },
     })
-    await fiber.await()
+    await fiber
 
     // (b) Audio-only MP4: transcript present and aligned, subtitles omitted.
     const audioOnlyRes1 = await readVideo(ctx, { file_path: audioOnlyClip, max_frames: 4 })

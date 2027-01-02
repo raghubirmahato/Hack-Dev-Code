@@ -17,7 +17,7 @@ const ok = <T>(value: T) => ({ ok: true as const, value })
 async function bench() {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
-  await ctx.plugin(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   ctx.provide('locale', new LocaleRuntime(ctx))
   const listeners = new Map<string, () => void>()
   const stop = vi.fn()
@@ -55,11 +55,11 @@ async function bench() {
     installSkill: vi.fn(async () => ok(undefined)),
     removeSkill: vi.fn(async () => ok(undefined)),
   }
-  ctx.provide('remote.customize', remote)
+  ctx.provide('remote:customize', remote)
   const slots = ctx.get('slots') as SlotRegistry
   slots.register({ name: 'root', children: { 'settings.section': { kind: 'list', scope: 'root' } } } as never, () => null)
-  const fiber = ctx.plugin({ inject: [...inject], apply })
-  await fiber.await()
+  const fiber = ctx.use({ inject: [...inject], apply })
+  await fiber
   const section = slots.entries('settings.section')[0]!
   const injectFace: () => CustomizeSectionInjected = section.inject as never
   const face = injectFace()
@@ -72,7 +72,7 @@ describe('client-ui-customize browser plugin', () => {
   })
 
   it('declares the services the section uses', () => {
-    expect(inject).toEqual(['slots', 'locale', 'remote', 'remote.customize'])
+    expect(inject).toEqual(['slots', 'locale', 'remote', 'remote:customize'])
   })
 
   it('registers a localized Settings section between Tools and Models', async () => {

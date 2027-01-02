@@ -30,298 +30,298 @@ export namespace Im {
       resource: Resource.Methods
       reaction: Reaction.Methods
       /**
-       * 发送消息
+       * \u53d1\u9001\u6d88\u606f
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message/create
        */
       create(body: CreateRequest, query?: CreateQuery): Promise<CreateResponse>
       /**
-       * 回复消息
+       * \u56de\u590d\u6d88\u606f
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message/reply
        */
       reply(message_id: string, body: ReplyRequest): Promise<ReplyResponse>
       /**
-       * 编辑消息
+       * \u7f16\u8f91\u6d88\u606f
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message/update
        */
       update(message_id: string, body: UpdateRequest): Promise<UpdateResponse>
       /**
-       * 转发消息
+       * \u8f6c\u53d1\u6d88\u606f
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message/forward
        */
       forward(message_id: string, body: ForwardRequest, query?: ForwardQuery): Promise<ForwardResponse>
       /**
-       * 合并转发消息
+       * \u5408\u5e76\u8f6c\u53d1\u6d88\u606f
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message/merge_forward
        */
       mergeForward(body: MergeForwardRequest, query?: MergeForwardQuery): Promise<MergeForwardResponse>
       /**
-       * 撤回消息
+       * \u64a4\u56de\u6d88\u606f
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message/delete
        */
       delete(message_id: string): Promise<void>
       /**
-       * 添加跟随气泡
+       * \u6dfb\u52a0\u8ddf\u968f\u6c14\u6ce1
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message/push_follow_up
        */
       pushFollowUp(message_id: string, body: PushFollowUpRequest): Promise<void>
       /**
-       * 查询消息已读信息
+       * \u67e5\u8be2\u6d88\u606f\u5df2\u8bfb\u4fe1\u606f
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message/read_users
        */
       readUsers(message_id: string, query?: ReadUsersQuery): Paginated<Lark.ReadUser>
       /**
-       * 获取会话历史消息
+       * \u83b7\u53d6\u4f1a\u8bdd\u5386\u53f2\u6d88\u606f
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message/list
        */
       list(query?: ListQuery): Paginated<Lark.Message>
       /**
-       * 获取指定消息的内容
+       * \u83b7\u53d6\u6307\u5b9a\u6d88\u606f\u7684\u5185\u5bb9
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message/get
        */
       get(message_id: string, query?: GetQuery): Promise<GetResponse>
       /**
-       * 发送应用内加急
+       * \u53d1\u9001\u5e94\u7528\u5185\u52a0\u6025
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message/urgent_app
        */
       urgentApp(message_id: string, body: UrgentAppRequest, query?: UrgentAppQuery): Promise<UrgentAppResponse>
       /**
-       * 发送短信加急
+       * \u53d1\u9001\u77ed\u4fe1\u52a0\u6025
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message/urgent_sms
        */
       urgentSms(message_id: string, body: UrgentSmsRequest, query?: UrgentSmsQuery): Promise<UrgentSmsResponse>
       /**
-       * 发送电话加急
+       * \u53d1\u9001\u7535\u8bdd\u52a0\u6025
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message/urgent_phone
        */
       urgentPhone(message_id: string, body: UrgentPhoneRequest, query?: UrgentPhoneQuery): Promise<UrgentPhoneResponse>
       /**
-       * 更新已发送的消息卡片
+       * \u66f4\u65b0\u5df2\u53d1\u9001\u7684\u6d88\u606f\u5361\u7247
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message/patch
        */
       patch(message_id: string, body: PatchRequest): Promise<void>
     }
 
     export interface CreateRequest {
-      /** 依据receive_id_type的值，填写对应的消息接收者id */
+      /** \u4f9d\u636ereceive_id_type\u7684\u503c\uff0c\u586b\u5199\u5bf9\u5e94\u7684\u6d88\u606f\u63a5\u6536\u8005id */
       receive_id: string
-      /** 消息类型 包括：text、post、image、file、audio、media、sticker、interactive、share_chat、share_user等，类型定义请参考[发送消息content说明](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/im-v1/message/create_json) */
+      /** \u6d88\u606f\u7c7b\u578b \u5305\u62ec\uff1atext\u3001post\u3001image\u3001file\u3001audio\u3001media\u3001sticker\u3001interactive\u3001share_chat\u3001share_user\u7b49\uff0c\u7c7b\u578b\u5b9a\u4e49\u8bf7\u53c2\u8003[\u53d1\u9001\u6d88\u606fcontent\u8bf4\u660e](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/im-v1/message/create_json) */
       msg_type: string
       /**
-       * 消息内容，json结构序列化后的字符串。不同msg_type对应不同内容。消息类型 包括：text、post、image、file、audio、media、sticker、interactive、share_chat、share_user等，具体格式说明参考：[发送消息content说明](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/im-v1/message/create_json)
-       * <b>请求体大小限制</b>：
-       * - 文本消息请求体最大不能超过150KB
-       * - 卡片及富文本消息请求体最大不能超过30KB
+       * \u6d88\u606f\u5185\u5bb9\uff0cjson\u7ed3\u6784\u5e8f\u5217\u5316\u540e\u7684\u5b57\u7b26\u4e32\u3002\u4e0d\u540cmsg_type\u5bf9\u5e94\u4e0d\u540c\u5185\u5bb9\u3002\u6d88\u606f\u7c7b\u578b \u5305\u62ec\uff1atext\u3001post\u3001image\u3001file\u3001audio\u3001media\u3001sticker\u3001interactive\u3001share_chat\u3001share_user\u7b49\uff0c\u5177\u4f53\u683c\u5f0f\u8bf4\u660e\u53c2\u8003\uff1a[\u53d1\u9001\u6d88\u606fcontent\u8bf4\u660e](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/im-v1/message/create_json)
+       * <b>\u8bf7\u6c42\u4f53\u5927\u5c0f\u9650\u5236</b>\uff1a
+       * - \u6587\u672c\u6d88\u606f\u8bf7\u6c42\u4f53\u6700\u5927\u4e0d\u80fd\u8d85\u8fc7150KB
+       * - \u5361\u7247\u53ca\u5bcc\u6587\u672c\u6d88\u606f\u8bf7\u6c42\u4f53\u6700\u5927\u4e0d\u80fd\u8d85\u8fc730KB
        */
       content: string
-      /** 由开发者生成的唯一字符串序列，用于发送消息请求去重；持有相同uuid的请求1小时内至多成功执行一次 */
+      /** \u7531\u5f00\u53d1\u8005\u751f\u6210\u7684\u552f\u4e00\u5b57\u7b26\u4e32\u5e8f\u5217\uff0c\u7528\u4e8e\u53d1\u9001\u6d88\u606f\u8bf7\u6c42\u53bb\u91cd\uff1b\u6301\u6709\u76f8\u540cuuid\u7684\u8bf7\u6c421\u5c0f\u65f6\u5185\u81f3\u591a\u6210\u529f\u6267\u884c\u4e00\u6b21 */
       uuid?: string
     }
 
     export interface CreateQuery {
-      /** 消息接收者id类型 open_id/user_id/union_id/email/chat_id */
+      /** \u6d88\u606f\u63a5\u6536\u8005id\u7c7b\u578b open_id/user_id/union_id/email/chat_id */
       receive_id_type: 'open_id' | 'user_id' | 'union_id' | 'email' | 'chat_id'
     }
 
     export interface CreateResponse {
-      /** 消息id open_message_id */
+      /** \u6d88\u606fid open_message_id */
       message_id?: string
-      /** 根消息id open_message_id */
+      /** \u6839\u6d88\u606fid open_message_id */
       root_id?: string
-      /** 父消息的id open_message_id */
+      /** \u7236\u6d88\u606f\u7684id open_message_id */
       parent_id?: string
-      /** 消息所属的话题 ID */
+      /** \u6d88\u606f\u6240\u5c5e\u7684\u8bdd\u9898 ID */
       thread_id?: string
-      /** 消息类型 text post card image等等 */
+      /** \u6d88\u606f\u7c7b\u578b text post card image\u7b49\u7b49 */
       msg_type?: string
-      /** 消息生成的时间戳(毫秒) */
+      /** \u6d88\u606f\u751f\u6210\u7684\u65f6\u95f4\u6233(\u6beb\u79d2) */
       create_time?: string
-      /** 消息更新的时间戳 */
+      /** \u6d88\u606f\u66f4\u65b0\u7684\u65f6\u95f4\u6233 */
       update_time?: string
-      /** 消息是否被撤回 */
+      /** \u6d88\u606f\u662f\u5426\u88ab\u64a4\u56de */
       deleted?: boolean
-      /** 消息是否被更新 */
+      /** \u6d88\u606f\u662f\u5426\u88ab\u66f4\u65b0 */
       updated?: boolean
-      /** 所属的群 */
+      /** \u6240\u5c5e\u7684\u7fa4 */
       chat_id?: string
-      /** 发送者，可以是用户或应用 */
+      /** \u53d1\u9001\u8005\uff0c\u53ef\u4ee5\u662f\u7528\u6237\u6216\u5e94\u7528 */
       sender?: Lark.Sender
-      /** 消息内容,json结构 */
+      /** \u6d88\u606f\u5185\u5bb9,json\u7ed3\u6784 */
       body?: Lark.MessageBody
-      /** 被艾特的人或应用的id */
+      /** \u88ab\u827e\u7279\u7684\u4eba\u6216\u5e94\u7528\u7684id */
       mentions?: Lark.Mention[]
-      /** 合并消息的上一层级消息id open_message_id */
+      /** \u5408\u5e76\u6d88\u606f\u7684\u4e0a\u4e00\u5c42\u7ea7\u6d88\u606fid open_message_id */
       upper_message_id?: string
     }
 
     export interface ReplyRequest {
-      /** 消息内容 json 格式，格式说明参考: [发送消息content说明](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/im-v1/message/create_json) */
+      /** \u6d88\u606f\u5185\u5bb9 json \u683c\u5f0f\uff0c\u683c\u5f0f\u8bf4\u660e\u53c2\u8003: [\u53d1\u9001\u6d88\u606fcontent\u8bf4\u660e](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/im-v1/message/create_json) */
       content: string
-      /** 消息类型，包括：text、post、image、file、audio、media、sticker、interactive、share_card、share_user */
+      /** \u6d88\u606f\u7c7b\u578b\uff0c\u5305\u62ec\uff1atext\u3001post\u3001image\u3001file\u3001audio\u3001media\u3001sticker\u3001interactive\u3001share_card\u3001share_user */
       msg_type: string
-      /** 是否以话题形式回复；若群聊已经是话题模式，则自动回复该条消息所在的话题 */
+      /** \u662f\u5426\u4ee5\u8bdd\u9898\u5f62\u5f0f\u56de\u590d\uff1b\u82e5\u7fa4\u804a\u5df2\u7ecf\u662f\u8bdd\u9898\u6a21\u5f0f\uff0c\u5219\u81ea\u52a8\u56de\u590d\u8be5\u6761\u6d88\u606f\u6240\u5728\u7684\u8bdd\u9898 */
       reply_in_thread?: boolean
-      /** 由开发者生成的唯一字符串序列，用于回复消息请求去重；持有相同uuid的请求1小时内至多成功执行一次 */
+      /** \u7531\u5f00\u53d1\u8005\u751f\u6210\u7684\u552f\u4e00\u5b57\u7b26\u4e32\u5e8f\u5217\uff0c\u7528\u4e8e\u56de\u590d\u6d88\u606f\u8bf7\u6c42\u53bb\u91cd\uff1b\u6301\u6709\u76f8\u540cuuid\u7684\u8bf7\u6c421\u5c0f\u65f6\u5185\u81f3\u591a\u6210\u529f\u6267\u884c\u4e00\u6b21 */
       uuid?: string
     }
 
     export interface ReplyResponse {
-      /** 消息id open_message_id */
+      /** \u6d88\u606fid open_message_id */
       message_id?: string
-      /** 根消息id open_message_id */
+      /** \u6839\u6d88\u606fid open_message_id */
       root_id?: string
-      /** 父消息的id open_message_id */
+      /** \u7236\u6d88\u606f\u7684id open_message_id */
       parent_id?: string
-      /** 消息所属的话题 ID */
+      /** \u6d88\u606f\u6240\u5c5e\u7684\u8bdd\u9898 ID */
       thread_id?: string
-      /** 消息类型 text post card image等等 */
+      /** \u6d88\u606f\u7c7b\u578b text post card image\u7b49\u7b49 */
       msg_type?: string
-      /** 消息生成的时间戳(毫秒) */
+      /** \u6d88\u606f\u751f\u6210\u7684\u65f6\u95f4\u6233(\u6beb\u79d2) */
       create_time?: string
-      /** 消息更新的时间戳 */
+      /** \u6d88\u606f\u66f4\u65b0\u7684\u65f6\u95f4\u6233 */
       update_time?: string
-      /** 消息是否被撤回 */
+      /** \u6d88\u606f\u662f\u5426\u88ab\u64a4\u56de */
       deleted?: boolean
-      /** 消息是否被更新 */
+      /** \u6d88\u606f\u662f\u5426\u88ab\u66f4\u65b0 */
       updated?: boolean
-      /** 所属的群 */
+      /** \u6240\u5c5e\u7684\u7fa4 */
       chat_id?: string
-      /** 发送者，可以是用户或应用 */
+      /** \u53d1\u9001\u8005\uff0c\u53ef\u4ee5\u662f\u7528\u6237\u6216\u5e94\u7528 */
       sender?: Lark.Sender
-      /** 消息内容,json结构 */
+      /** \u6d88\u606f\u5185\u5bb9,json\u7ed3\u6784 */
       body?: Lark.MessageBody
-      /** 被艾特的人或应用的id */
+      /** \u88ab\u827e\u7279\u7684\u4eba\u6216\u5e94\u7528\u7684id */
       mentions?: Lark.Mention[]
-      /** 合并消息的上一层级消息id open_message_id */
+      /** \u5408\u5e76\u6d88\u606f\u7684\u4e0a\u4e00\u5c42\u7ea7\u6d88\u606fid open_message_id */
       upper_message_id?: string
     }
 
     export interface UpdateRequest {
-      /** 消息的类型，仅支持文本(text)和富文本(post)类型 */
+      /** \u6d88\u606f\u7684\u7c7b\u578b\uff0c\u4ec5\u652f\u6301\u6587\u672c(text)\u548c\u5bcc\u6587\u672c(post)\u7c7b\u578b */
       msg_type: string
-      /** 消息内容，JSON 格式 */
+      /** \u6d88\u606f\u5185\u5bb9\uff0cJSON \u683c\u5f0f */
       content: string
     }
 
     export interface UpdateResponse {
-      /** 消息id open_message_id */
+      /** \u6d88\u606fid open_message_id */
       message_id?: string
-      /** 根消息id open_message_id */
+      /** \u6839\u6d88\u606fid open_message_id */
       root_id?: string
-      /** 父消息的id open_message_id */
+      /** \u7236\u6d88\u606f\u7684id open_message_id */
       parent_id?: string
-      /** 消息所属的话题 ID */
+      /** \u6d88\u606f\u6240\u5c5e\u7684\u8bdd\u9898 ID */
       thread_id?: string
-      /** 消息类型 text post card image等等 */
+      /** \u6d88\u606f\u7c7b\u578b text post card image\u7b49\u7b49 */
       msg_type?: string
-      /** 消息生成的时间戳(毫秒) */
+      /** \u6d88\u606f\u751f\u6210\u7684\u65f6\u95f4\u6233(\u6beb\u79d2) */
       create_time?: string
-      /** 消息更新的时间戳 */
+      /** \u6d88\u606f\u66f4\u65b0\u7684\u65f6\u95f4\u6233 */
       update_time?: string
-      /** 消息是否被撤回 */
+      /** \u6d88\u606f\u662f\u5426\u88ab\u64a4\u56de */
       deleted?: boolean
-      /** 消息是否被更新 */
+      /** \u6d88\u606f\u662f\u5426\u88ab\u66f4\u65b0 */
       updated?: boolean
-      /** 所属的群 */
+      /** \u6240\u5c5e\u7684\u7fa4 */
       chat_id?: string
-      /** 发送者，可以是用户或应用 */
+      /** \u53d1\u9001\u8005\uff0c\u53ef\u4ee5\u662f\u7528\u6237\u6216\u5e94\u7528 */
       sender?: Lark.Sender
-      /** 消息内容,json结构 */
+      /** \u6d88\u606f\u5185\u5bb9,json\u7ed3\u6784 */
       body?: Lark.MessageBody
-      /** 被艾特的人或应用的id */
+      /** \u88ab\u827e\u7279\u7684\u4eba\u6216\u5e94\u7528\u7684id */
       mentions?: Lark.Mention[]
-      /** 合并消息的上一层级消息id open_message_id */
+      /** \u5408\u5e76\u6d88\u606f\u7684\u4e0a\u4e00\u5c42\u7ea7\u6d88\u606fid open_message_id */
       upper_message_id?: string
     }
 
     export interface ForwardRequest {
-      /** 依据receive_id_type的值，填写对应的转发目标的ID */
+      /** \u4f9d\u636ereceive_id_type\u7684\u503c\uff0c\u586b\u5199\u5bf9\u5e94\u7684\u8f6c\u53d1\u76ee\u6807\u7684ID */
       receive_id: string
     }
 
     export interface ForwardQuery {
-      /** 消息接收者id类型 open_id/user_id/union_id/email/chat_id */
+      /** \u6d88\u606f\u63a5\u6536\u8005id\u7c7b\u578b open_id/user_id/union_id/email/chat_id */
       receive_id_type: 'open_id' | 'user_id' | 'union_id' | 'email' | 'chat_id' | 'thread_id'
-      /** 由开发者生成的唯一字符串序列，用于转发消息请求去重；持有相同uuid的请求在1小时内向同一个目标的转发只可成功一次。 */
+      /** \u7531\u5f00\u53d1\u8005\u751f\u6210\u7684\u552f\u4e00\u5b57\u7b26\u4e32\u5e8f\u5217\uff0c\u7528\u4e8e\u8f6c\u53d1\u6d88\u606f\u8bf7\u6c42\u53bb\u91cd\uff1b\u6301\u6709\u76f8\u540cuuid\u7684\u8bf7\u6c42\u57281\u5c0f\u65f6\u5185\u5411\u540c\u4e00\u4e2a\u76ee\u6807\u7684\u8f6c\u53d1\u53ea\u53ef\u6210\u529f\u4e00\u6b21\u3002 */
       uuid?: string
     }
 
     export interface ForwardResponse {
-      /** 消息id open_message_id */
+      /** \u6d88\u606fid open_message_id */
       message_id?: string
-      /** 根消息id open_message_id */
+      /** \u6839\u6d88\u606fid open_message_id */
       root_id?: string
-      /** 父消息的id open_message_id */
+      /** \u7236\u6d88\u606f\u7684id open_message_id */
       parent_id?: string
-      /** 消息所属的话题 ID */
+      /** \u6d88\u606f\u6240\u5c5e\u7684\u8bdd\u9898 ID */
       thread_id?: string
-      /** 消息类型 text post card image等等 */
+      /** \u6d88\u606f\u7c7b\u578b text post card image\u7b49\u7b49 */
       msg_type?: string
-      /** 消息生成的时间戳(毫秒) */
+      /** \u6d88\u606f\u751f\u6210\u7684\u65f6\u95f4\u6233(\u6beb\u79d2) */
       create_time?: string
-      /** 消息更新的时间戳 */
+      /** \u6d88\u606f\u66f4\u65b0\u7684\u65f6\u95f4\u6233 */
       update_time?: string
-      /** 消息是否被撤回 */
+      /** \u6d88\u606f\u662f\u5426\u88ab\u64a4\u56de */
       deleted?: boolean
-      /** 消息是否被更新 */
+      /** \u6d88\u606f\u662f\u5426\u88ab\u66f4\u65b0 */
       updated?: boolean
-      /** 所属的群 */
+      /** \u6240\u5c5e\u7684\u7fa4 */
       chat_id?: string
-      /** 发送者，可以是用户或应用 */
+      /** \u53d1\u9001\u8005\uff0c\u53ef\u4ee5\u662f\u7528\u6237\u6216\u5e94\u7528 */
       sender?: Lark.Sender
-      /** 消息内容,json结构 */
+      /** \u6d88\u606f\u5185\u5bb9,json\u7ed3\u6784 */
       body?: Lark.MessageBody
-      /** 被艾特的人或应用的id */
+      /** \u88ab\u827e\u7279\u7684\u4eba\u6216\u5e94\u7528\u7684id */
       mentions?: Lark.Mention[]
-      /** 合并消息的上一层级消息id open_message_id */
+      /** \u5408\u5e76\u6d88\u606f\u7684\u4e0a\u4e00\u5c42\u7ea7\u6d88\u606fid open_message_id */
       upper_message_id?: string
     }
 
     export interface MergeForwardRequest {
-      /** 依据receive_id_type的值，填写对应的转发目标的ID */
+      /** \u4f9d\u636ereceive_id_type\u7684\u503c\uff0c\u586b\u5199\u5bf9\u5e94\u7684\u8f6c\u53d1\u76ee\u6807\u7684ID */
       receive_id: string
-      /** 要转发的消息ID列表 */
+      /** \u8981\u8f6c\u53d1\u7684\u6d88\u606fID\u5217\u8868 */
       message_id_list: string[]
     }
 
     export interface MergeForwardQuery {
-      /** 消息接收者id类型 open_id/user_id/union_id/email/chat_id */
+      /** \u6d88\u606f\u63a5\u6536\u8005id\u7c7b\u578b open_id/user_id/union_id/email/chat_id */
       receive_id_type: 'open_id' | 'user_id' | 'union_id' | 'email' | 'chat_id' | 'thread_id'
-      /** 由开发者生成的唯一字符串序列，用于转发消息请求去重；持有相同uuid的请求在1小时内向同一个目标的转发只可成功一次。 */
+      /** \u7531\u5f00\u53d1\u8005\u751f\u6210\u7684\u552f\u4e00\u5b57\u7b26\u4e32\u5e8f\u5217\uff0c\u7528\u4e8e\u8f6c\u53d1\u6d88\u606f\u8bf7\u6c42\u53bb\u91cd\uff1b\u6301\u6709\u76f8\u540cuuid\u7684\u8bf7\u6c42\u57281\u5c0f\u65f6\u5185\u5411\u540c\u4e00\u4e2a\u76ee\u6807\u7684\u8f6c\u53d1\u53ea\u53ef\u6210\u529f\u4e00\u6b21\u3002 */
       uuid?: string
     }
 
     export interface MergeForwardResponse {
-      /** 合并转发生成的新消息 */
+      /** \u5408\u5e76\u8f6c\u53d1\u751f\u6210\u7684\u65b0\u6d88\u606f */
       message?: Lark.Message
-      /** 无效的消息ID列表 */
+      /** \u65e0\u6548\u7684\u6d88\u606fID\u5217\u8868 */
       invalid_message_id_list?: string[]
     }
 
     export interface PushFollowUpRequest {
-      /** follow up列表 */
+      /** follow up\u5217\u8868 */
       follow_ups: Lark.FollowUp[]
     }
 
     export interface ReadUsersQuery extends Pagination {
-      /** 此次调用中使用的用户ID的类型 */
+      /** \u6b64\u6b21\u8c03\u7528\u4e2d\u4f7f\u7528\u7684\u7528\u6237ID\u7684\u7c7b\u578b */
       user_id_type: 'user_id' | 'union_id' | 'open_id'
     }
 
     export interface ListQuery extends Pagination {
-      /** 容器类型 ，目前可选值仅有"chat"，包含单聊（p2p）和群聊（group） */
+      /** \u5bb9\u5668\u7c7b\u578b \uff0c\u76ee\u524d\u53ef\u9009\u503c\u4ec5\u6709"chat"\uff0c\u5305\u542b\u5355\u804a\uff08p2p\uff09\u548c\u7fa4\u804a\uff08group\uff09 */
       container_id_type: string
-      /** 容器的id，即chat的id，详情参见[群ID 说明](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat-id-description) */
+      /** \u5bb9\u5668\u7684id\uff0c\u5373chat\u7684id\uff0c\u8be6\u60c5\u53c2\u89c1[\u7fa4ID \u8bf4\u660e](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat-id-description) */
       container_id: string
-      /** 历史信息的起始时间（秒级时间戳） */
+      /** \u5386\u53f2\u4fe1\u606f\u7684\u8d77\u59cb\u65f6\u95f4\uff08\u79d2\u7ea7\u65f6\u95f4\u6233\uff09 */
       start_time?: string
-      /** 历史信息的结束时间（秒级时间戳） */
+      /** \u5386\u53f2\u4fe1\u606f\u7684\u7ed3\u675f\u65f6\u95f4\uff08\u79d2\u7ea7\u65f6\u95f4\u6233\uff09 */
       end_time?: string
-      /** 消息排序方式 */
+      /** \u6d88\u606f\u6392\u5e8f\u65b9\u5f0f */
       sort_type?: 'ByCreateTimeAsc' | 'ByCreateTimeDesc'
     }
 
     export interface GetQuery {
-      /** 此次调用中使用的用户ID的类型 */
+      /** \u6b64\u6b21\u8c03\u7528\u4e2d\u4f7f\u7528\u7684\u7528\u6237ID\u7684\u7c7b\u578b */
       user_id_type?: 'user_id' | 'union_id' | 'open_id'
     }
 
@@ -331,66 +331,66 @@ export namespace Im {
     }
 
     export interface UrgentAppRequest {
-      /** 该字段标识目标用户的id类型 */
+      /** \u8be5\u5b57\u6bb5\u6807\u8bc6\u76ee\u6807\u7528\u6237\u7684id\u7c7b\u578b */
       user_id_list: string[]
     }
 
     export interface UrgentAppQuery {
-      /** 此次调用中使用的用户ID的类型 */
+      /** \u6b64\u6b21\u8c03\u7528\u4e2d\u4f7f\u7528\u7684\u7528\u6237ID\u7684\u7c7b\u578b */
       user_id_type: 'user_id' | 'union_id' | 'open_id'
     }
 
     export interface UrgentAppResponse {
-      /** 无效的用户id */
+      /** \u65e0\u6548\u7684\u7528\u6237id */
       invalid_user_id_list: string[]
     }
 
     export interface UrgentSmsRequest {
-      /** 该字段标识目标用户的id类型 */
+      /** \u8be5\u5b57\u6bb5\u6807\u8bc6\u76ee\u6807\u7528\u6237\u7684id\u7c7b\u578b */
       user_id_list: string[]
     }
 
     export interface UrgentSmsQuery {
-      /** 此次调用中使用的用户ID的类型 */
+      /** \u6b64\u6b21\u8c03\u7528\u4e2d\u4f7f\u7528\u7684\u7528\u6237ID\u7684\u7c7b\u578b */
       user_id_type: 'user_id' | 'union_id' | 'open_id'
     }
 
     export interface UrgentSmsResponse {
-      /** 无效的用户id */
+      /** \u65e0\u6548\u7684\u7528\u6237id */
       invalid_user_id_list: string[]
     }
 
     export interface UrgentPhoneRequest {
-      /** 该字段标识目标用户的id类型 */
+      /** \u8be5\u5b57\u6bb5\u6807\u8bc6\u76ee\u6807\u7528\u6237\u7684id\u7c7b\u578b */
       user_id_list: string[]
     }
 
     export interface UrgentPhoneQuery {
-      /** 此次调用中使用的用户ID的类型 */
+      /** \u6b64\u6b21\u8c03\u7528\u4e2d\u4f7f\u7528\u7684\u7528\u6237ID\u7684\u7c7b\u578b */
       user_id_type: 'user_id' | 'union_id' | 'open_id'
     }
 
     export interface UrgentPhoneResponse {
-      /** 无效的用户id */
+      /** \u65e0\u6548\u7684\u7528\u6237id */
       invalid_user_id_list: string[]
     }
 
     export interface PatchRequest {
-      /** 消息内容 json 格式，[发送消息 content 说明](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/im-v1/message/create_json)，参考文档中的卡片格式 */
+      /** \u6d88\u606f\u5185\u5bb9 json \u683c\u5f0f\uff0c[\u53d1\u9001\u6d88\u606f content \u8bf4\u660e](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/im-v1/message/create_json)\uff0c\u53c2\u8003\u6587\u6863\u4e2d\u7684\u5361\u7247\u683c\u5f0f */
       content: string
     }
 
     export namespace Resource {
       export interface Methods {
         /**
-         * 获取消息中的资源文件
+         * \u83b7\u53d6\u6d88\u606f\u4e2d\u7684\u8d44\u6e90\u6587\u4ef6
          * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message-resource/get
          */
         get(message_id: string, file_key: string, query?: GetQuery): Promise<ArrayBuffer>
       }
 
       export interface GetQuery {
-        /** 资源类型，可选"image, file“； image对应消息中的 图片，富文本消息中的图片。  file对应消息中的 文件、音频、视频、（表情包除外） */
+        /** \u8d44\u6e90\u7c7b\u578b\uff0c\u53ef\u9009"image, file“\uff1b image\u5bf9\u5e94\u6d88\u606f\u4e2d\u7684 \u56fe\u7247\uff0c\u5bcc\u6587\u672c\u6d88\u606f\u4e2d\u7684\u56fe\u7247\u3002  file\u5bf9\u5e94\u6d88\u606f\u4e2d\u7684 \u6587\u4ef6\u3001\u97f3\u9891\u3001\u89c6\u9891\u3001\uff08\u8868\u60c5\u5305\u9664\u5916\uff09 */
         type: string
       }
     }
@@ -398,56 +398,56 @@ export namespace Im {
     export namespace Reaction {
       export interface Methods {
         /**
-         * 添加消息表情回复
+         * \u6dfb\u52a0\u6d88\u606f\u8868\u60c5\u56de\u590d
          * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message-reaction/create
          */
         create(message_id: string, body: CreateRequest): Promise<CreateResponse>
         /**
-         * 获取消息表情回复
+         * \u83b7\u53d6\u6d88\u606f\u8868\u60c5\u56de\u590d
          * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message-reaction/list
          */
         list(message_id: string, query?: ListQuery): Paginated<Lark.MessageReaction>
         /**
-         * 删除消息表情回复
+         * \u5220\u9664\u6d88\u606f\u8868\u60c5\u56de\u590d
          * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message-reaction/delete
          */
         delete(message_id: string, reaction_id: string): Promise<DeleteResponse>
       }
 
       export interface CreateRequest {
-        /** reaction资源类型 */
+        /** reaction\u8d44\u6e90\u7c7b\u578b */
         reaction_type: Lark.Emoji
       }
 
       export interface CreateResponse {
-        /** reaction资源ID */
+        /** reaction\u8d44\u6e90ID */
         reaction_id?: string
-        /** 添加reaction的操作人 */
+        /** \u6dfb\u52a0reaction\u7684\u64cd\u4f5c\u4eba */
         operator?: Lark.Operator
-        /** reaction动作的的unix timestamp(单位:ms) */
+        /** reaction\u52a8\u4f5c\u7684\u7684unix timestamp(\u5355\u4f4d:ms) */
         action_time?: string
-        /** reaction资源类型 */
+        /** reaction\u8d44\u6e90\u7c7b\u578b */
         reaction_type?: Lark.Emoji
       }
 
       export interface ListQuery extends Pagination {
         /**
-         * 待查询消息reaction的类型[emoji类型列举](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message-reaction/emojis-introduce)。
-         * - 不传入该参数，表示拉取所有类型reaction
+         * \u5f85\u67e5\u8be2\u6d88\u606freaction\u7684\u7c7b\u578b[emoji\u7c7b\u578b\u5217\u4e3e](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message-reaction/emojis-introduce)\u3002
+         * - \u4e0d\u4f20\u5165\u8be5\u53c2\u6570\uff0c\u8868\u793a\u62c9\u53d6\u6240\u6709\u7c7b\u578breaction
          */
         reaction_type?: string
-        /** 当操作人为用户时返回用户ID的类型 */
+        /** \u5f53\u64cd\u4f5c\u4eba\u4e3a\u7528\u6237\u65f6\u8fd4\u56de\u7528\u6237ID\u7684\u7c7b\u578b */
         user_id_type?: 'open_id' | 'union_id' | 'user_id'
       }
 
       export interface DeleteResponse {
-        /** reaction资源ID */
+        /** reaction\u8d44\u6e90ID */
         reaction_id?: string
-        /** 添加reaction的操作人 */
+        /** \u6dfb\u52a0reaction\u7684\u64cd\u4f5c\u4eba */
         operator?: Lark.Operator
-        /** reaction动作的的unix timestamp(单位:ms) */
+        /** reaction\u52a8\u4f5c\u7684\u7684unix timestamp(\u5355\u4f4d:ms) */
         action_time?: string
-        /** reaction资源类型 */
+        /** reaction\u8d44\u6e90\u7c7b\u578b */
         reaction_type?: Lark.Emoji
       }
     }
@@ -456,52 +456,52 @@ export namespace Im {
   export namespace Thread {
     export interface Methods {
       /**
-       * 转发话题
+       * \u8f6c\u53d1\u8bdd\u9898
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/thread/forward
        */
       forward(thread_id: string, body: ForwardRequest, query?: ForwardQuery): Promise<ForwardResponse>
     }
 
     export interface ForwardRequest {
-      /** 依据receive_id_type的值，填写对应的转发目标的ID */
+      /** \u4f9d\u636ereceive_id_type\u7684\u503c\uff0c\u586b\u5199\u5bf9\u5e94\u7684\u8f6c\u53d1\u76ee\u6807\u7684ID */
       receive_id: string
     }
 
     export interface ForwardQuery {
-      /** 消息接收者id类型 open_id/user_id/union_id/email/chat_id/thread_id */
+      /** \u6d88\u606f\u63a5\u6536\u8005id\u7c7b\u578b open_id/user_id/union_id/email/chat_id/thread_id */
       receive_id_type: 'open_id' | 'user_id' | 'union_id' | 'email' | 'chat_id' | 'thread_id'
-      /** 由开发者生成的唯一字符串序列，用于转发消息请求去重；持有相同uuid的请求在1小时内向同一个目标的转发只可成功一次。 */
+      /** \u7531\u5f00\u53d1\u8005\u751f\u6210\u7684\u552f\u4e00\u5b57\u7b26\u4e32\u5e8f\u5217\uff0c\u7528\u4e8e\u8f6c\u53d1\u6d88\u606f\u8bf7\u6c42\u53bb\u91cd\uff1b\u6301\u6709\u76f8\u540cuuid\u7684\u8bf7\u6c42\u57281\u5c0f\u65f6\u5185\u5411\u540c\u4e00\u4e2a\u76ee\u6807\u7684\u8f6c\u53d1\u53ea\u53ef\u6210\u529f\u4e00\u6b21\u3002 */
       uuid?: string
     }
 
     export interface ForwardResponse {
-      /** 消息id open_message_id */
+      /** \u6d88\u606fid open_message_id */
       message_id?: string
-      /** 根消息id open_message_id */
+      /** \u6839\u6d88\u606fid open_message_id */
       root_id?: string
-      /** 父消息的id open_message_id */
+      /** \u7236\u6d88\u606f\u7684id open_message_id */
       parent_id?: string
-      /** 消息所属的话题 ID */
+      /** \u6d88\u606f\u6240\u5c5e\u7684\u8bdd\u9898 ID */
       thread_id?: string
-      /** 消息类型 text post card image等等 */
+      /** \u6d88\u606f\u7c7b\u578b text post card image\u7b49\u7b49 */
       msg_type?: string
-      /** 消息生成的时间戳(毫秒) */
+      /** \u6d88\u606f\u751f\u6210\u7684\u65f6\u95f4\u6233(\u6beb\u79d2) */
       create_time?: string
-      /** 消息更新的时间戳 */
+      /** \u6d88\u606f\u66f4\u65b0\u7684\u65f6\u95f4\u6233 */
       update_time?: string
-      /** 消息是否被撤回 */
+      /** \u6d88\u606f\u662f\u5426\u88ab\u64a4\u56de */
       deleted?: boolean
-      /** 消息是否被更新 */
+      /** \u6d88\u606f\u662f\u5426\u88ab\u66f4\u65b0 */
       updated?: boolean
-      /** 所属的群 */
+      /** \u6240\u5c5e\u7684\u7fa4 */
       chat_id?: string
-      /** 发送者，可以是用户或应用 */
+      /** \u53d1\u9001\u8005\uff0c\u53ef\u4ee5\u662f\u7528\u6237\u6216\u5e94\u7528 */
       sender?: Lark.Sender
-      /** 消息内容,json结构 */
+      /** \u6d88\u606f\u5185\u5bb9,json\u7ed3\u6784 */
       body?: Lark.MessageBody
-      /** 被艾特的人或应用的id */
+      /** \u88ab\u827e\u7279\u7684\u4eba\u6216\u5e94\u7528\u7684id */
       mentions?: Lark.Mention[]
-      /** 合并消息的上一层级消息id open_message_id */
+      /** \u5408\u5e76\u6d88\u606f\u7684\u4e0a\u4e00\u5c42\u7ea7\u6d88\u606fid open_message_id */
       upper_message_id?: string
     }
   }
@@ -509,17 +509,17 @@ export namespace Im {
   export namespace BatchMessage {
     export interface Methods {
       /**
-       * 批量撤回消息
+       * \u6279\u91cf\u64a4\u56de\u6d88\u606f
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/batch_message/delete
        */
       delete(batch_message_id: string): Promise<void>
       /**
-       * 查询批量消息推送和阅读人数
+       * \u67e5\u8be2\u6279\u91cf\u6d88\u606f\u63a8\u9001\u548c\u9605\u8bfb\u4eba\u6570
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/batch_message/read_user
        */
       readUser(batch_message_id: string): Promise<ReadUserResponse>
       /**
-       * 查询批量消息整体进度
+       * \u67e5\u8be2\u6279\u91cf\u6d88\u606f\u6574\u4f53\u8fdb\u5ea6
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/batch_message/get_progress
        */
       getProgress(batch_message_id: string): Promise<GetProgressResponse>
@@ -530,9 +530,9 @@ export namespace Im {
     }
 
     export interface GetProgressResponse {
-      /** 消息发送进度 */
+      /** \u6d88\u606f\u53d1\u9001\u8fdb\u5ea6 */
       batch_message_send_progress?: Lark.BatchMessageSendProgress
-      /** 消息撤回进度 */
+      /** \u6d88\u606f\u64a4\u56de\u8fdb\u5ea6 */
       batch_message_recall_progress?: Lark.BatchMessageRecallProgress
     }
   }
@@ -540,29 +540,29 @@ export namespace Im {
   export namespace Image {
     export interface Methods {
       /**
-       * 上传图片
+       * \u4e0a\u4f20\u56fe\u7247
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/image/create
        */
       create(form: CreateForm): Promise<CreateResponse>
       /**
-       * 下载图片
+       * \u4e0b\u8f7d\u56fe\u7247
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/image/get
        */
       get(image_key: string): Promise<ArrayBuffer>
     }
 
     export interface CreateForm {
-      /** 图片类型 */
+      /** \u56fe\u7247\u7c7b\u578b */
       image_type: 'message' | 'avatar'
       /**
-       * 图片内容
-       * **注意：** 上传的图片大小不能超过10MB
+       * \u56fe\u7247\u5185\u5bb9
+       * **\u6ce8\u610f\uff1a** \u4e0a\u4f20\u7684\u56fe\u7247\u5927\u5c0f\u4e0d\u80fd\u8d85\u8fc710MB
        */
       image: Blob
     }
 
     export interface CreateResponse {
-      /** 图片的key */
+      /** \u56fe\u7247\u7684key */
       image_key?: string
     }
   }
@@ -570,30 +570,30 @@ export namespace Im {
   export namespace File {
     export interface Methods {
       /**
-       * 上传文件
+       * \u4e0a\u4f20\u6587\u4ef6
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/file/create
        */
       create(form: CreateForm): Promise<CreateResponse>
       /**
-       * 下载文件
+       * \u4e0b\u8f7d\u6587\u4ef6
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/file/get
        */
       get(file_key: string): Promise<ArrayBuffer>
     }
 
     export interface CreateForm {
-      /** 文件类型 */
+      /** \u6587\u4ef6\u7c7b\u578b */
       file_type: 'opus' | 'mp4' | 'pdf' | 'doc' | 'xls' | 'ppt' | 'stream'
-      /** 带后缀的文件名 */
+      /** \u5e26\u540e\u7f00\u7684\u6587\u4ef6\u540d */
       file_name: string
-      /** 文件的时长（视频，音频），单位:毫秒。不填充时无法显示具体时长。 */
+      /** \u6587\u4ef6\u7684\u65f6\u957f\uff08\u89c6\u9891\uff0c\u97f3\u9891\uff09\uff0c\u5355\u4f4d:\u6beb\u79d2\u3002\u4e0d\u586b\u5145\u65f6\u65e0\u6cd5\u663e\u793a\u5177\u4f53\u65f6\u957f\u3002 */
       duration?: number
-      /** 文件内容 */
+      /** \u6587\u4ef6\u5185\u5bb9 */
       file: Blob
     }
 
     export interface CreateResponse {
-      /** 文件的key */
+      /** \u6587\u4ef6\u7684key */
       file_key?: string
     }
   }
@@ -601,24 +601,24 @@ export namespace Im {
   export namespace Pin {
     export interface Methods {
       /**
-       * Pin 消息
+       * Pin \u6d88\u606f
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/pin/create
        */
       create(body: CreateRequest): Promise<CreateResponse>
       /**
-       * 移除 Pin 消息
+       * \u79fb\u9664 Pin \u6d88\u606f
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/pin/delete
        */
       delete(message_id: string): Promise<void>
       /**
-       * 获取群内 Pin 消息
+       * \u83b7\u53d6\u7fa4\u5185 Pin \u6d88\u606f
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/pin/list
        */
       list(query?: ListQuery): Paginated<Lark.Pin>
     }
 
     export interface CreateRequest {
-      /** 待Pin的消息ID */
+      /** \u5f85Pin\u7684\u6d88\u606fID */
       message_id: string
     }
 
@@ -627,11 +627,11 @@ export namespace Im {
     }
 
     export interface ListQuery extends Pagination {
-      /** 待获取Pin消息的Chat ID */
+      /** \u5f85\u83b7\u53d6Pin\u6d88\u606f\u7684Chat ID */
       chat_id: string
-      /** Pin信息的起始时间（毫秒级时间戳） */
+      /** Pin\u4fe1\u606f\u7684\u8d77\u59cb\u65f6\u95f4\uff08\u6beb\u79d2\u7ea7\u65f6\u95f4\u6233\uff09 */
       start_time?: string
-      /** Pin信息的结束时间（毫秒级时间戳） */
+      /** Pin\u4fe1\u606f\u7684\u7ed3\u675f\u65f6\u95f4\uff08\u6beb\u79d2\u7ea7\u65f6\u95f4\u6233\uff09 */
       end_time?: string
     }
   }
@@ -639,16 +639,16 @@ export namespace Im {
   export namespace UrlPreview {
     export interface Methods {
       /**
-       * 更新 URL 预览
+       * \u66f4\u65b0 URL \u9884\u89c8
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/group/im-v2/url_preview/batch_update
        */
       batchUpdate(body: BatchUpdateRequest): Promise<void>
     }
 
     export interface BatchUpdateRequest {
-      /** URL预览的token列表 */
+      /** URL\u9884\u89c8\u7684token\u5217\u8868 */
       preview_tokens: string[]
-      /** 需要更新URL预览的用户open_id。若不传，则默认更新URL所在会话成员；若用户不在URL所在会话，则无法更新该用户 */
+      /** \u9700\u8981\u66f4\u65b0URL\u9884\u89c8\u7684\u7528\u6237open_id\u3002\u82e5\u4e0d\u4f20\uff0c\u5219\u9ed8\u8ba4\u66f4\u65b0URL\u6240\u5728\u4f1a\u8bdd\u6210\u5458\uff1b\u82e5\u7528\u6237\u4e0d\u5728URL\u6240\u5728\u4f1a\u8bdd\uff0c\u5219\u65e0\u6cd5\u66f4\u65b0\u8be5\u7528\u6237 */
       open_ids?: string[]
     }
   }
@@ -664,358 +664,358 @@ export namespace Im {
       menuTree: MenuTree.Methods
       menuItem: MenuItem.Methods
       /**
-       * 创建群
+       * \u521b\u5efa\u7fa4
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat/create
        */
       create(body: CreateRequest, query?: CreateQuery): Promise<CreateResponse>
       /**
-       * 解散群
+       * \u89e3\u6563\u7fa4
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat/delete
        */
       delete(chat_id: string): Promise<void>
       /**
-       * 更新群信息
+       * \u66f4\u65b0\u7fa4\u4fe1\u606f
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat/update
        */
       update(chat_id: string, body: UpdateRequest, query?: UpdateQuery): Promise<void>
       /**
-       * 获取群信息
+       * \u83b7\u53d6\u7fa4\u4fe1\u606f
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat/get
        */
       get(chat_id: string, query?: GetQuery): Promise<GetResponse>
       /**
-       * 获取用户或机器人所在的群列表
+       * \u83b7\u53d6\u7528\u6237\u6216\u673a\u5668\u4eba\u6240\u5728\u7684\u7fa4\u5217\u8868
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat/list
        */
       list(query?: ListQuery): Paginated<Lark.ListChat>
       /**
-       * 搜索对用户或机器人可见的群列表
+       * \u641c\u7d22\u5bf9\u7528\u6237\u6216\u673a\u5668\u4eba\u53ef\u89c1\u7684\u7fa4\u5217\u8868
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat/search
        */
       search(query?: SearchQuery): Paginated<Lark.ListChat>
       /**
-       * 获取群分享链接
+       * \u83b7\u53d6\u7fa4\u5206\u4eab\u94fe\u63a5
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat/link
        */
       link(chat_id: string, body: LinkRequest): Promise<LinkResponse>
     }
 
     export interface CreateRequest {
-      /** 群头像对应的 Image Key，可通过[上传图片](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/image/create)获取（注意：上传图片的 ==image_type== 需要指定为 ==avatar==） */
+      /** \u7fa4\u5934\u50cf\u5bf9\u5e94\u7684 Image Key\uff0c\u53ef\u901a\u8fc7[\u4e0a\u4f20\u56fe\u7247](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/image/create)\u83b7\u53d6\uff08\u6ce8\u610f\uff1a\u4e0a\u4f20\u56fe\u7247\u7684 ==image_type== \u9700\u8981\u6307\u5b9a\u4e3a ==avatar==\uff09 */
       avatar?: string
       /**
-       * 群名称
-       * **注意：** 公开群名称的长度不得少于2个字符
+       * \u7fa4\u540d\u79f0
+       * **\u6ce8\u610f\uff1a** \u516c\u5f00\u7fa4\u540d\u79f0\u7684\u957f\u5ea6\u4e0d\u5f97\u5c11\u4e8e2\u4e2a\u5b57\u7b26
        */
       name?: string
-      /** 群描述 */
+      /** \u7fa4\u63cf\u8ff0 */
       description?: string
-      /** 群国际化名称 */
+      /** \u7fa4\u56fd\u9645\u5316\u540d\u79f0 */
       i18n_names?: Lark.I18nNames
       /**
-       * 创建群时指定的群主，不填时指定建群的机器人为群主。
-       * 群主 ID，ID值与查询参数中的 user_id_type 对应。
-       * 不同 ID 的说明参见 [用户相关的 ID 概念](https://open.feishu.cn/document/home/user-identity-introduction/introduction)
+       * \u521b\u5efa\u7fa4\u65f6\u6307\u5b9a\u7684\u7fa4\u4e3b\uff0c\u4e0d\u586b\u65f6\u6307\u5b9a\u5efa\u7fa4\u7684\u673a\u5668\u4eba\u4e3a\u7fa4\u4e3b\u3002
+       * \u7fa4\u4e3b ID\uff0cID\u503c\u4e0e\u67e5\u8be2\u53c2\u6570\u4e2d\u7684 user_id_type \u5bf9\u5e94\u3002
+       * \u4e0d\u540c ID \u7684\u8bf4\u660e\u53c2\u89c1 [\u7528\u6237\u76f8\u5173\u7684 ID \u6982\u5ff5](https://open.feishu.cn/document/home/user-identity-introduction/introduction)
        */
       owner_id?: string
-      /** 创建群时邀请的群成员，id 类型为 user_id_type */
+      /** \u521b\u5efa\u7fa4\u65f6\u9080\u8bf7\u7684\u7fa4\u6210\u5458\uff0cid \u7c7b\u578b\u4e3a user_id_type */
       user_id_list?: string[]
       /**
-       * 创建群时邀请的群机器人
-       * **注意：** 拉机器人入群请使用 ==app_id==
+       * \u521b\u5efa\u7fa4\u65f6\u9080\u8bf7\u7684\u7fa4\u673a\u5668\u4eba
+       * **\u6ce8\u610f\uff1a** \u62c9\u673a\u5668\u4eba\u5165\u7fa4\u8bf7\u4f7f\u7528 ==app_id==
        */
       bot_id_list?: string[]
-      /** 群消息模式 */
+      /** \u7fa4\u6d88\u606f\u6a21\u5f0f */
       group_message_type?: 'chat' | 'thread'
       /**
-       * 群模式
-       * **可选值有**：
-       * - `group`：群组
+       * \u7fa4\u6a21\u5f0f
+       * **\u53ef\u9009\u503c\u6709**\uff1a
+       * - `group`\uff1a\u7fa4\u7ec4
        */
       chat_mode?: string
       /**
-       * 群类型
-       * **可选值有**：
-       * - `private`：私有群
-       * - `public`：公开群
+       * \u7fa4\u7c7b\u578b
+       * **\u53ef\u9009\u503c\u6709**\uff1a
+       * - `private`\uff1a\u79c1\u6709\u7fa4
+       * - `public`\uff1a\u516c\u5f00\u7fa4
        */
       chat_type?: string
       /**
-       * 入群消息可见性
-       * **可选值有**：
-       * - `only_owner`：仅群主和管理员可见
-       * - `all_members`：所有成员可见
-       * - `not_anyone`：任何人均不可见
+       * \u5165\u7fa4\u6d88\u606f\u53ef\u89c1\u6027
+       * **\u53ef\u9009\u503c\u6709**\uff1a
+       * - `only_owner`\uff1a\u4ec5\u7fa4\u4e3b\u548c\u7ba1\u7406\u5458\u53ef\u89c1
+       * - `all_members`\uff1a\u6240\u6709\u6210\u5458\u53ef\u89c1
+       * - `not_anyone`\uff1a\u4efb\u4f55\u4eba\u5747\u4e0d\u53ef\u89c1
        */
       join_message_visibility?: string
       /**
-       * 退群消息可见性
-       * **可选值有**：
-       * - `only_owner`：仅群主和管理员可见
-       * - `all_members`：所有成员可见
-       * - `not_anyone`：任何人均不可见
+       * \u9000\u7fa4\u6d88\u606f\u53ef\u89c1\u6027
+       * **\u53ef\u9009\u503c\u6709**\uff1a
+       * - `only_owner`\uff1a\u4ec5\u7fa4\u4e3b\u548c\u7ba1\u7406\u5458\u53ef\u89c1
+       * - `all_members`\uff1a\u6240\u6709\u6210\u5458\u53ef\u89c1
+       * - `not_anyone`\uff1a\u4efb\u4f55\u4eba\u5747\u4e0d\u53ef\u89c1
        */
       leave_message_visibility?: string
       /**
-       * 加群审批
-       * **可选值有**：
-       * - `no_approval_required`：无需审批
-       * - `approval_required`：需要审批
+       * \u52a0\u7fa4\u5ba1\u6279
+       * **\u53ef\u9009\u503c\u6709**\uff1a
+       * - `no_approval_required`\uff1a\u65e0\u9700\u5ba1\u6279
+       * - `approval_required`\uff1a\u9700\u8981\u5ba1\u6279
        */
       membership_approval?: string
-      /** 防泄密模式设置 */
+      /** \u9632\u6cc4\u5bc6\u6a21\u5f0f\u8bbe\u7f6e */
       restricted_mode_setting?: Lark.RestrictedModeSetting
-      /** 谁可以加急 */
+      /** \u8c01\u53ef\u4ee5\u52a0\u6025 */
       urgent_setting?: 'only_owner' | 'all_members'
-      /** 谁可以发起视频会议 */
+      /** \u8c01\u53ef\u4ee5\u53d1\u8d77\u89c6\u9891\u4f1a\u8bae */
       video_conference_setting?: 'only_owner' | 'all_members'
-      /** 谁可以编辑群信息 */
+      /** \u8c01\u53ef\u4ee5\u7f16\u8f91\u7fa4\u4fe1\u606f */
       edit_permission?: 'only_owner' | 'all_members'
-      /** 隐藏群成员人数设置 */
+      /** \u9690\u85cf\u7fa4\u6210\u5458\u4eba\u6570\u8bbe\u7f6e */
       hide_member_count_setting?: 'all_members' | 'only_owner'
     }
 
     export interface CreateQuery {
-      /** 此次调用中使用的用户ID的类型 */
+      /** \u6b64\u6b21\u8c03\u7528\u4e2d\u4f7f\u7528\u7684\u7528\u6237ID\u7684\u7c7b\u578b */
       user_id_type?: 'user_id' | 'union_id' | 'open_id'
-      /** 如果选择了设置群主为指定用户，可以选择是否同时设置创建此群的机器人为管理员，此标志位用于标记是否设置创建群的机器人为管理员 */
+      /** \u5982\u679c\u9009\u62e9\u4e86\u8bbe\u7f6e\u7fa4\u4e3b\u4e3a\u6307\u5b9a\u7528\u6237\uff0c\u53ef\u4ee5\u9009\u62e9\u662f\u5426\u540c\u65f6\u8bbe\u7f6e\u521b\u5efa\u6b64\u7fa4\u7684\u673a\u5668\u4eba\u4e3a\u7ba1\u7406\u5458\uff0c\u6b64\u6807\u5fd7\u4f4d\u7528\u4e8e\u6807\u8bb0\u662f\u5426\u8bbe\u7f6e\u521b\u5efa\u7fa4\u7684\u673a\u5668\u4eba\u4e3a\u7ba1\u7406\u5458 */
       set_bot_manager?: boolean
-      /** 由开发者生成的唯一字符串序列，用于创建群组请求去重；持有相同uuid的请求10小时内只可成功创建1个群聊 */
+      /** \u7531\u5f00\u53d1\u8005\u751f\u6210\u7684\u552f\u4e00\u5b57\u7b26\u4e32\u5e8f\u5217\uff0c\u7528\u4e8e\u521b\u5efa\u7fa4\u7ec4\u8bf7\u6c42\u53bb\u91cd\uff1b\u6301\u6709\u76f8\u540cuuid\u7684\u8bf7\u6c4210\u5c0f\u65f6\u5185\u53ea\u53ef\u6210\u529f\u521b\u5efa1\u4e2a\u7fa4\u804a */
       uuid?: string
     }
 
     export interface CreateResponse {
-      /** 群ID */
+      /** \u7fa4ID */
       chat_id?: string
-      /** 群头像URL */
+      /** \u7fa4\u5934\u50cfURL */
       avatar?: string
-      /** 群名称 */
+      /** \u7fa4\u540d\u79f0 */
       name?: string
-      /** 群描述 */
+      /** \u7fa4\u63cf\u8ff0 */
       description?: string
-      /** 群国际化名称 */
+      /** \u7fa4\u56fd\u9645\u5316\u540d\u79f0 */
       i18n_names?: Lark.I18nNames
-      /** 群主 ID */
+      /** \u7fa4\u4e3b ID */
       owner_id?: string
-      /** 群主 ID 类型 */
+      /** \u7fa4\u4e3b ID \u7c7b\u578b */
       owner_id_type?: string
-      /** 谁可以加急 */
+      /** \u8c01\u53ef\u4ee5\u52a0\u6025 */
       urgent_setting?: 'only_owner' | 'all_members'
-      /** 谁可以发起视频会议 */
+      /** \u8c01\u53ef\u4ee5\u53d1\u8d77\u89c6\u9891\u4f1a\u8bae */
       video_conference_setting?: 'only_owner' | 'all_members'
-      /** 加user/bot入群权限(all_members/only_owner) */
+      /** \u52a0user/bot\u5165\u7fa4\u6743\u9650(all_members/only_owner) */
       add_member_permission?: string
-      /** 群分享权限(allowed/not_allowed) */
+      /** \u7fa4\u5206\u4eab\u6743\u9650(allowed/not_allowed) */
       share_card_permission?: string
-      /** at所有人权限(all_members/only_owner) */
+      /** at\u6240\u6709\u4eba\u6743\u9650(all_members/only_owner) */
       at_all_permission?: string
-      /** 群编辑权限(all_members/only_owner) */
+      /** \u7fa4\u7f16\u8f91\u6743\u9650(all_members/only_owner) */
       edit_permission?: string
-      /** 群消息模式 */
+      /** \u7fa4\u6d88\u606f\u6a21\u5f0f */
       group_message_type?: string
-      /** 群模式 */
+      /** \u7fa4\u6a21\u5f0f */
       chat_mode?: string
-      /** 群类型 */
+      /** \u7fa4\u7c7b\u578b */
       chat_type?: string
-      /** 优先级最高的一个群tag */
+      /** \u4f18\u5148\u7ea7\u6700\u9ad8\u7684\u4e00\u4e2a\u7fa4tag */
       chat_tag?: string
-      /** 是否是外部群 */
+      /** \u662f\u5426\u662f\u5916\u90e8\u7fa4 */
       external?: boolean
       /** tenant key */
       tenant_key?: string
-      /** 入群消息可见性 */
+      /** \u5165\u7fa4\u6d88\u606f\u53ef\u89c1\u6027 */
       join_message_visibility?: string
-      /** 出群消息可见性 */
+      /** \u51fa\u7fa4\u6d88\u606f\u53ef\u89c1\u6027 */
       leave_message_visibility?: string
-      /** 加群审批 */
+      /** \u52a0\u7fa4\u5ba1\u6279 */
       membership_approval?: string
-      /** 发言权限 */
+      /** \u53d1\u8a00\u6743\u9650 */
       moderation_permission?: string
-      /** 防泄密模式设置 */
+      /** \u9632\u6cc4\u5bc6\u6a21\u5f0f\u8bbe\u7f6e */
       restricted_mode_setting?: Lark.RestrictedModeSetting
-      /** 隐藏群成员人数设置 */
+      /** \u9690\u85cf\u7fa4\u6210\u5458\u4eba\u6570\u8bbe\u7f6e */
       hide_member_count_setting?: 'all_members' | 'only_owner'
     }
 
     export interface UpdateRequest {
-      /** 群头像对应的 Image Key，可通过[上传图片](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/image/create)获取（注意：上传图片的 ==image_type== 需要指定为 ==avatar==） */
+      /** \u7fa4\u5934\u50cf\u5bf9\u5e94\u7684 Image Key\uff0c\u53ef\u901a\u8fc7[\u4e0a\u4f20\u56fe\u7247](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/image/create)\u83b7\u53d6\uff08\u6ce8\u610f\uff1a\u4e0a\u4f20\u56fe\u7247\u7684 ==image_type== \u9700\u8981\u6307\u5b9a\u4e3a ==avatar==\uff09 */
       avatar?: string
-      /** 群名称 */
+      /** \u7fa4\u540d\u79f0 */
       name?: string
-      /** 群描述 */
+      /** \u7fa4\u63cf\u8ff0 */
       description?: string
-      /** 群国际化名称 */
+      /** \u7fa4\u56fd\u9645\u5316\u540d\u79f0 */
       i18n_names?: Lark.I18nNames
-      /** 加 user/bot 入群权限(all_members/only_owner) */
+      /** \u52a0 user/bot \u5165\u7fa4\u6743\u9650(all_members/only_owner) */
       add_member_permission?: string
-      /** 群分享权限(allowed/not_allowed) */
+      /** \u7fa4\u5206\u4eab\u6743\u9650(allowed/not_allowed) */
       share_card_permission?: string
-      /** at 所有人权限(all_members/only_owner) */
+      /** at \u6240\u6709\u4eba\u6743\u9650(all_members/only_owner) */
       at_all_permission?: string
-      /** 群编辑权限(all_members/only_owner) */
+      /** \u7fa4\u7f16\u8f91\u6743\u9650(all_members/only_owner) */
       edit_permission?: string
-      /** 新群主 ID */
+      /** \u65b0\u7fa4\u4e3b ID */
       owner_id?: string
-      /** 入群消息可见性(only_owner/all_members/not_anyone) */
+      /** \u5165\u7fa4\u6d88\u606f\u53ef\u89c1\u6027(only_owner/all_members/not_anyone) */
       join_message_visibility?: string
-      /** 出群消息可见性(only_owner/all_members/not_anyone) */
+      /** \u51fa\u7fa4\u6d88\u606f\u53ef\u89c1\u6027(only_owner/all_members/not_anyone) */
       leave_message_visibility?: string
-      /** 加群审批(no_approval_required/approval_required) */
+      /** \u52a0\u7fa4\u5ba1\u6279(no_approval_required/approval_required) */
       membership_approval?: string
-      /** 防泄密模式设置 */
+      /** \u9632\u6cc4\u5bc6\u6a21\u5f0f\u8bbe\u7f6e */
       restricted_mode_setting?: Lark.RestrictedModeSetting
-      /** 群类型 */
+      /** \u7fa4\u7c7b\u578b */
       chat_type?: string
-      /** 群消息模式 */
+      /** \u7fa4\u6d88\u606f\u6a21\u5f0f */
       group_message_type?: 'chat' | 'thread'
-      /** 谁可以加急 */
+      /** \u8c01\u53ef\u4ee5\u52a0\u6025 */
       urgent_setting?: 'only_owner' | 'all_members'
-      /** 谁可以发起视频会议 */
+      /** \u8c01\u53ef\u4ee5\u53d1\u8d77\u89c6\u9891\u4f1a\u8bae */
       video_conference_setting?: 'only_owner' | 'all_members'
-      /** 隐藏群成员人数设置 */
+      /** \u9690\u85cf\u7fa4\u6210\u5458\u4eba\u6570\u8bbe\u7f6e */
       hide_member_count_setting?: 'all_members' | 'only_owner'
     }
 
     export interface UpdateQuery {
-      /** 此次调用中使用的用户ID的类型 */
+      /** \u6b64\u6b21\u8c03\u7528\u4e2d\u4f7f\u7528\u7684\u7528\u6237ID\u7684\u7c7b\u578b */
       user_id_type?: 'user_id' | 'union_id' | 'open_id'
     }
 
     export interface GetQuery {
-      /** 此次调用中使用的用户ID的类型 */
+      /** \u6b64\u6b21\u8c03\u7528\u4e2d\u4f7f\u7528\u7684\u7528\u6237ID\u7684\u7c7b\u578b */
       user_id_type?: 'user_id' | 'union_id' | 'open_id'
     }
 
     export interface GetResponse {
-      /** 群头像URL */
+      /** \u7fa4\u5934\u50cfURL */
       avatar?: string
-      /** 群名称 */
+      /** \u7fa4\u540d\u79f0 */
       name?: string
-      /** 群描述 */
+      /** \u7fa4\u63cf\u8ff0 */
       description?: string
-      /** 群国际化名称 */
+      /** \u7fa4\u56fd\u9645\u5316\u540d\u79f0 */
       i18n_names?: Lark.I18nNames
-      /** 加user/bot入群权限(all_members/only_owner) */
+      /** \u52a0user/bot\u5165\u7fa4\u6743\u9650(all_members/only_owner) */
       add_member_permission?: string
-      /** 群分享权限(allowed/not_allowed) */
+      /** \u7fa4\u5206\u4eab\u6743\u9650(allowed/not_allowed) */
       share_card_permission?: string
-      /** at所有人权限(all_members/only_owner) */
+      /** at\u6240\u6709\u4eba\u6743\u9650(all_members/only_owner) */
       at_all_permission?: string
-      /** 群编辑权限(all_members/only_owner) */
+      /** \u7fa4\u7f16\u8f91\u6743\u9650(all_members/only_owner) */
       edit_permission?: string
-      /** 群主ID的类型(open_id/user_id/union_id) */
+      /** \u7fa4\u4e3bID\u7684\u7c7b\u578b(open_id/user_id/union_id) */
       owner_id_type?: string
-      /** 群主ID */
+      /** \u7fa4\u4e3bID */
       owner_id?: string
-      /** 用户管理员列表 */
+      /** \u7528\u6237\u7ba1\u7406\u5458\u5217\u8868 */
       user_manager_id_list?: string[]
-      /** 机器人管理员列表 */
+      /** \u673a\u5668\u4eba\u7ba1\u7406\u5458\u5217\u8868 */
       bot_manager_id_list?: string[]
-      /** 群消息模式 */
+      /** \u7fa4\u6d88\u606f\u6a21\u5f0f */
       group_message_type?: string
-      /** 群模式 */
+      /** \u7fa4\u6a21\u5f0f */
       chat_mode?: string
-      /** 群类型 */
+      /** \u7fa4\u7c7b\u578b */
       chat_type?: string
-      /** 优先级最高的一个群tag */
+      /** \u4f18\u5148\u7ea7\u6700\u9ad8\u7684\u4e00\u4e2a\u7fa4tag */
       chat_tag?: string
-      /** 入群消息可见性 */
+      /** \u5165\u7fa4\u6d88\u606f\u53ef\u89c1\u6027 */
       join_message_visibility?: string
-      /** 出群消息可见性 */
+      /** \u51fa\u7fa4\u6d88\u606f\u53ef\u89c1\u6027 */
       leave_message_visibility?: string
-      /** 加群审批 */
+      /** \u52a0\u7fa4\u5ba1\u6279 */
       membership_approval?: string
-      /** 发言权限 */
+      /** \u53d1\u8a00\u6743\u9650 */
       moderation_permission?: string
-      /** 是否是外部群 */
+      /** \u662f\u5426\u662f\u5916\u90e8\u7fa4 */
       external?: boolean
       /** tenant key */
       tenant_key?: string
-      /** 群成员人数 */
+      /** \u7fa4\u6210\u5458\u4eba\u6570 */
       user_count?: string
-      /** 群机器人数 */
+      /** \u7fa4\u673a\u5668\u4eba\u6570 */
       bot_count?: string
-      /** 防泄密模式设置 */
+      /** \u9632\u6cc4\u5bc6\u6a21\u5f0f\u8bbe\u7f6e */
       restricted_mode_setting?: Lark.RestrictedModeSetting
-      /** 谁可以加急 */
+      /** \u8c01\u53ef\u4ee5\u52a0\u6025 */
       urgent_setting?: 'only_owner' | 'all_members'
-      /** 谁可以发起视频会议 */
+      /** \u8c01\u53ef\u4ee5\u53d1\u8d77\u89c6\u9891\u4f1a\u8bae */
       video_conference_setting?: 'only_owner' | 'all_members'
-      /** 隐藏群成员人数设置 */
+      /** \u9690\u85cf\u7fa4\u6210\u5458\u4eba\u6570\u8bbe\u7f6e */
       hide_member_count_setting?: 'all_members' | 'only_owner'
-      /** 群状态 */
+      /** \u7fa4\u72b6\u6001 */
       chat_status?: 'normal' | 'dissolved' | 'dissolved_save'
     }
 
     export interface ListQuery extends Pagination {
-      /** 此次调用中使用的用户ID的类型 */
+      /** \u6b64\u6b21\u8c03\u7528\u4e2d\u4f7f\u7528\u7684\u7528\u6237ID\u7684\u7c7b\u578b */
       user_id_type?: 'user_id' | 'union_id' | 'open_id'
-      /** 群组排序方式 */
+      /** \u7fa4\u7ec4\u6392\u5e8f\u65b9\u5f0f */
       sort_type?: 'ByCreateTimeAsc' | 'ByActiveTimeDesc'
     }
 
     export interface SearchQuery extends Pagination {
-      /** 此次调用中使用的用户ID的类型 */
+      /** \u6b64\u6b21\u8c03\u7528\u4e2d\u4f7f\u7528\u7684\u7528\u6237ID\u7684\u7c7b\u578b */
       user_id_type?: 'user_id' | 'union_id' | 'open_id'
-      /** 关键词。注意：如果query为空值将返回空的结果 */
+      /** \u5173\u952e\u8bcd\u3002\u6ce8\u610f\uff1a\u5982\u679cquery\u4e3a\u7a7a\u503c\u5c06\u8fd4\u56de\u7a7a\u7684\u7ed3\u679c */
       query?: string
     }
 
     export interface LinkRequest {
-      /** 群分享链接有效时长，可选值week、year、permanently，分别表示7天、1年以及永久有效 */
+      /** \u7fa4\u5206\u4eab\u94fe\u63a5\u6709\u6548\u65f6\u957f\uff0c\u53ef\u9009\u503cweek\u3001year\u3001permanently\uff0c\u5206\u522b\u8868\u793a7\u5929\u30011\u5e74\u4ee5\u53ca\u6c38\u4e45\u6709\u6548 */
       validity_period?: 'week' | 'year' | 'permanently'
     }
 
     export interface LinkResponse {
-      /** 群分享链接 */
+      /** \u7fa4\u5206\u4eab\u94fe\u63a5 */
       share_link?: string
-      /** 分享链接过期时间戳（秒级） */
+      /** \u5206\u4eab\u94fe\u63a5\u8fc7\u671f\u65f6\u95f4\u6233\uff08\u79d2\u7ea7\uff09 */
       expire_time?: string
-      /** 分享链接是否永久有效 */
+      /** \u5206\u4eab\u94fe\u63a5\u662f\u5426\u6c38\u4e45\u6709\u6548 */
       is_permanent?: boolean
     }
 
     export namespace Moderation {
       export interface Methods {
         /**
-         * 更新群发言权限
+         * \u66f4\u65b0\u7fa4\u53d1\u8a00\u6743\u9650
          * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat-moderation/update
          */
         update(chat_id: string, body: UpdateRequest, query?: UpdateQuery): Promise<void>
         /**
-         * 获取群成员发言权限
+         * \u83b7\u53d6\u7fa4\u6210\u5458\u53d1\u8a00\u6743\u9650
          * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat-moderation/get
          */
         get(chat_id: string, query?: GetQuery): Promise<GetResponse>
       }
 
       export interface UpdateRequest {
-        /** 群发言模式（all_members/only_owner/moderator_list，其中 moderator_list 表示部分用户可发言的模式） */
+        /** \u7fa4\u53d1\u8a00\u6a21\u5f0f\uff08all_members/only_owner/moderator_list\uff0c\u5176\u4e2d moderator_list \u8868\u793a\u90e8\u5206\u7528\u6237\u53ef\u53d1\u8a00\u7684\u6a21\u5f0f\uff09 */
         moderation_setting?: string
-        /** 选择部分用户可发言模式时，添加的可发言用户列表（自动过滤不在群内的用户） */
+        /** \u9009\u62e9\u90e8\u5206\u7528\u6237\u53ef\u53d1\u8a00\u6a21\u5f0f\u65f6\uff0c\u6dfb\u52a0\u7684\u53ef\u53d1\u8a00\u7528\u6237\u5217\u8868\uff08\u81ea\u52a8\u8fc7\u6ee4\u4e0d\u5728\u7fa4\u5185\u7684\u7528\u6237\uff09 */
         moderator_added_list?: string[]
-        /** 选择部分用户可发言模式时，移除的可发言用户列表（自动过滤不在群内的用户） */
+        /** \u9009\u62e9\u90e8\u5206\u7528\u6237\u53ef\u53d1\u8a00\u6a21\u5f0f\u65f6\uff0c\u79fb\u9664\u7684\u53ef\u53d1\u8a00\u7528\u6237\u5217\u8868\uff08\u81ea\u52a8\u8fc7\u6ee4\u4e0d\u5728\u7fa4\u5185\u7684\u7528\u6237\uff09 */
         moderator_removed_list?: string[]
       }
 
       export interface UpdateQuery {
-        /** 此次调用中使用的用户ID的类型 */
+        /** \u6b64\u6b21\u8c03\u7528\u4e2d\u4f7f\u7528\u7684\u7528\u6237ID\u7684\u7c7b\u578b */
         user_id_type?: 'user_id' | 'union_id' | 'open_id'
       }
 
       export interface GetQuery extends Pagination {
-        /** 此次调用中使用的用户ID的类型 */
+        /** \u6b64\u6b21\u8c03\u7528\u4e2d\u4f7f\u7528\u7684\u7528\u6237ID\u7684\u7c7b\u578b */
         user_id_type?: 'user_id' | 'union_id' | 'open_id'
       }
 
       export interface GetResponse {
-        /** 群发言模式 */
+        /** \u7fa4\u53d1\u8a00\u6a21\u5f0f */
         moderation_setting?: string
-        /** 分页标记，当 has_more 为 true 时，会同时返回新的 page_token，否则不返回 page_token */
+        /** \u5206\u9875\u6807\u8bb0\uff0c\u5f53 has_more \u4e3a true \u65f6\uff0c\u4f1a\u540c\u65f6\u8fd4\u56de\u65b0\u7684 page_token\uff0c\u5426\u5219\u4e0d\u8fd4\u56de page_token */
         page_token?: string
-        /** 是否还有更多项 */
+        /** \u662f\u5426\u8fd8\u6709\u66f4\u591a\u9879 */
         has_more?: boolean
-        /** 可发言用户列表 */
+        /** \u53ef\u53d1\u8a00\u7528\u6237\u5217\u8868 */
         items?: Lark.ListModerator[]
       }
     }
@@ -1023,19 +1023,19 @@ export namespace Im {
     export namespace TopNotice {
       export interface Methods {
         /**
-         * 更新群置顶
+         * \u66f4\u65b0\u7fa4\u7f6e\u9876
          * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat-top_notice/put_top_notice
          */
         putTopNotice(chat_id: string, body: PutTopNoticeRequest): Promise<void>
         /**
-         * 撤销群置顶
+         * \u64a4\u9500\u7fa4\u7f6e\u9876
          * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat-top_notice/delete_top_notice
          */
         deleteTopNotice(chat_id: string): Promise<void>
       }
 
       export interface PutTopNoticeRequest {
-        /** 要进行发布的群置顶 */
+        /** \u8981\u8fdb\u884c\u53d1\u5e03\u7684\u7fa4\u7f6e\u9876 */
         chat_top_notice: Lark.ChatTopNotice[]
       }
     }
@@ -1043,48 +1043,48 @@ export namespace Im {
     export namespace Managers {
       export interface Methods {
         /**
-         * 指定群管理员
+         * \u6307\u5b9a\u7fa4\u7ba1\u7406\u5458
          * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat-managers/add_managers
          */
         addManagers(chat_id: string, body: AddManagersRequest, query?: AddManagersQuery): Promise<AddManagersResponse>
         /**
-         * 删除群管理员
+         * \u5220\u9664\u7fa4\u7ba1\u7406\u5458
          * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat-managers/delete_managers
          */
         deleteManagers(chat_id: string, body: DeleteManagersRequest, query?: DeleteManagersQuery): Promise<DeleteManagersResponse>
       }
 
       export interface AddManagersRequest {
-        /** 要增加的 manager_id */
+        /** \u8981\u589e\u52a0\u7684 manager_id */
         manager_ids?: string[]
       }
 
       export interface AddManagersQuery {
-        /** 群成员 id 类型 open_id/user_id/union_id/app_id */
+        /** \u7fa4\u6210\u5458 id \u7c7b\u578b open_id/user_id/union_id/app_id */
         member_id_type?: 'user_id' | 'union_id' | 'open_id' | 'app_id'
       }
 
       export interface AddManagersResponse {
-        /** 群目前的管理员id */
+        /** \u7fa4\u76ee\u524d\u7684\u7ba1\u7406\u5458id */
         chat_managers?: string[]
-        /** 群目前的管理员bot id */
+        /** \u7fa4\u76ee\u524d\u7684\u7ba1\u7406\u5458bot id */
         chat_bot_managers?: string[]
       }
 
       export interface DeleteManagersRequest {
-        /** 要删除的 manager_id */
+        /** \u8981\u5220\u9664\u7684 manager_id */
         manager_ids?: string[]
       }
 
       export interface DeleteManagersQuery {
-        /** 群成员 id 类型 open_id/user_id/union_id/app_id */
+        /** \u7fa4\u6210\u5458 id \u7c7b\u578b open_id/user_id/union_id/app_id */
         member_id_type?: 'user_id' | 'union_id' | 'open_id' | 'app_id'
       }
 
       export interface DeleteManagersResponse {
-        /** 群目前的管理员id */
+        /** \u7fa4\u76ee\u524d\u7684\u7ba1\u7406\u5458id */
         chat_managers?: string[]
-        /** 群目前的管理员bot id */
+        /** \u7fa4\u76ee\u524d\u7684\u7ba1\u7406\u5458bot id */
         chat_bot_managers?: string[]
       }
     }
@@ -1092,27 +1092,27 @@ export namespace Im {
     export namespace Members {
       export interface Methods {
         /**
-         * 将用户或机器人拉入群聊
+         * \u5c06\u7528\u6237\u6216\u673a\u5668\u4eba\u62c9\u5165\u7fa4\u804a
          * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat-members/create
          */
         create(chat_id: string, body: CreateRequest, query?: CreateQuery): Promise<CreateResponse>
         /**
-         * 用户或机器人主动加入群聊
+         * \u7528\u6237\u6216\u673a\u5668\u4eba\u4e3b\u52a8\u52a0\u5165\u7fa4\u804a
          * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat-members/me_join
          */
         meJoin(chat_id: string): Promise<void>
         /**
-         * 将用户或机器人移出群聊
+         * \u5c06\u7528\u6237\u6216\u673a\u5668\u4eba\u79fb\u51fa\u7fa4\u804a
          * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat-members/delete
          */
         delete(chat_id: string, body: DeleteRequest, query?: DeleteQuery): Promise<DeleteResponse>
         /**
-         * 获取群成员列表
+         * \u83b7\u53d6\u7fa4\u6210\u5458\u5217\u8868
          * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat-members/get
          */
         get(chat_id: string, query?: GetQuery): Promise<GetResponse>
         /**
-         * 判断用户或机器人是否在群里
+         * \u5224\u65ad\u7528\u6237\u6216\u673a\u5668\u4eba\u662f\u5426\u5728\u7fa4\u91cc
          * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat-members/is_in_chat
          */
         isInChat(chat_id: string): Promise<IsInChatResponse>
@@ -1120,64 +1120,64 @@ export namespace Im {
 
       export interface CreateRequest {
         /**
-         * 成员列表
-         * <b>注意：</b>每次请求，最多拉50个用户或者5个机器人，并且群组最多容纳15个机器人
+         * \u6210\u5458\u5217\u8868
+         * <b>\u6ce8\u610f\uff1a</b>\u6bcf\u6b21\u8bf7\u6c42\uff0c\u6700\u591a\u62c950\u4e2a\u7528\u6237\u6216\u80055\u4e2a\u673a\u5668\u4eba\uff0c\u5e76\u4e14\u7fa4\u7ec4\u6700\u591a\u5bb9\u7eb315\u4e2a\u673a\u5668\u4eba
          */
         id_list?: string[]
       }
 
       export interface CreateQuery {
         /**
-         * 进群成员 id 类型 open_id/user_id/union_id/app_id
-         * <b>注意：</b>拉机器人入群请使用 ==app_id==
+         * \u8fdb\u7fa4\u6210\u5458 id \u7c7b\u578b open_id/user_id/union_id/app_id
+         * <b>\u6ce8\u610f\uff1a</b>\u62c9\u673a\u5668\u4eba\u5165\u7fa4\u8bf7\u4f7f\u7528 ==app_id==
          */
         member_id_type?: 'user_id' | 'union_id' | 'open_id' | 'app_id'
-        /** 出现不可用ID后的处理方式 0/1/2 */
+        /** \u51fa\u73b0\u4e0d\u53ef\u7528ID\u540e\u7684\u5904\u7406\u65b9\u5f0f 0/1/2 */
         succeed_type?: 0 | 1 | 2
       }
 
       export interface CreateResponse {
-        /** ID无效的成员列表 */
+        /** ID\u65e0\u6548\u7684\u6210\u5458\u5217\u8868 */
         invalid_id_list?: string[]
-        /** ID不存在的成员列表 */
+        /** ID\u4e0d\u5b58\u5728\u7684\u6210\u5458\u5217\u8868 */
         not_existed_id_list?: string[]
-        /** 等待群主或管理员审批的成员ID列表 */
+        /** \u7b49\u5f85\u7fa4\u4e3b\u6216\u7ba1\u7406\u5458\u5ba1\u6279\u7684\u6210\u5458ID\u5217\u8868 */
         pending_approval_id_list?: string[]
       }
 
       export interface DeleteRequest {
-        /** 成员列表 */
+        /** \u6210\u5458\u5217\u8868 */
         id_list?: string[]
       }
 
       export interface DeleteQuery {
-        /** 出群成员 id 类型 open_id/user_id/union_id/app_id */
+        /** \u51fa\u7fa4\u6210\u5458 id \u7c7b\u578b open_id/user_id/union_id/app_id */
         member_id_type?: 'user_id' | 'union_id' | 'open_id' | 'app_id'
       }
 
       export interface DeleteResponse {
-        /** 无效成员列表 */
+        /** \u65e0\u6548\u6210\u5458\u5217\u8868 */
         invalid_id_list?: string[]
       }
 
       export interface GetQuery extends Pagination {
-        /** 群成员 用户 ID 类型，详情参见 [用户相关的 ID 概念](https://open.feishu.cn/document/home/user-identity-introduction/introduction) */
+        /** \u7fa4\u6210\u5458 \u7528\u6237 ID \u7c7b\u578b\uff0c\u8be6\u60c5\u53c2\u89c1 [\u7528\u6237\u76f8\u5173\u7684 ID \u6982\u5ff5](https://open.feishu.cn/document/home/user-identity-introduction/introduction) */
         member_id_type?: 'user_id' | 'union_id' | 'open_id'
       }
 
       export interface GetResponse {
-        /** member列表 */
+        /** member\u5217\u8868 */
         items?: Lark.ListMember[]
-        /** 分页标记，当 has_more 为 true 时，会同时返回新的 page_token，否则不返回 page_token */
+        /** \u5206\u9875\u6807\u8bb0\uff0c\u5f53 has_more \u4e3a true \u65f6\uff0c\u4f1a\u540c\u65f6\u8fd4\u56de\u65b0\u7684 page_token\uff0c\u5426\u5219\u4e0d\u8fd4\u56de page_token */
         page_token?: string
-        /** 是否还有更多项 */
+        /** \u662f\u5426\u8fd8\u6709\u66f4\u591a\u9879 */
         has_more?: boolean
-        /** 成员总数 */
+        /** \u6210\u5458\u603b\u6570 */
         member_total?: number
       }
 
       export interface IsInChatResponse {
-        /** 用户或者机器人是否在群中 */
+        /** \u7528\u6237\u6216\u8005\u673a\u5668\u4eba\u662f\u5426\u5728\u7fa4\u4e2d */
         is_in_chat?: boolean
       }
     }
@@ -1185,48 +1185,48 @@ export namespace Im {
     export namespace Announcement {
       export interface Methods {
         /**
-         * 更新群公告信息
+         * \u66f4\u65b0\u7fa4\u516c\u544a\u4fe1\u606f
          * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat-announcement/patch
          */
         patch(chat_id: string, body: PatchRequest): Promise<void>
         /**
-         * 获取群公告信息
+         * \u83b7\u53d6\u7fa4\u516c\u544a\u4fe1\u606f
          * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat-announcement/get
          */
         get(chat_id: string, query?: GetQuery): Promise<GetResponse>
       }
 
       export interface PatchRequest {
-        /** 文档当前版本号 int64 类型，get 接口会返回 */
+        /** \u6587\u6863\u5f53\u524d\u7248\u672c\u53f7 int64 \u7c7b\u578b\uff0cget \u63a5\u53e3\u4f1a\u8fd4\u56de */
         revision: string
         /**
-         * 修改文档请求的序列化字段
-         * 更新公告信息的格式和更新[云文档](https://open.feishu.cn/document/ukTMukTMukTM/uYDM2YjL2AjN24iNwYjN)格式相同
+         * \u4fee\u6539\u6587\u6863\u8bf7\u6c42\u7684\u5e8f\u5217\u5316\u5b57\u6bb5
+         * \u66f4\u65b0\u516c\u544a\u4fe1\u606f\u7684\u683c\u5f0f\u548c\u66f4\u65b0[\u4e91\u6587\u6863](https://open.feishu.cn/document/ukTMukTMukTM/uYDM2YjL2AjN24iNwYjN)\u683c\u5f0f\u76f8\u540c
          */
         requests?: string[]
       }
 
       export interface GetQuery {
-        /** 此次调用中使用的用户ID的类型 */
+        /** \u6b64\u6b21\u8c03\u7528\u4e2d\u4f7f\u7528\u7684\u7528\u6237ID\u7684\u7c7b\u578b */
         user_id_type?: 'user_id' | 'union_id' | 'open_id'
       }
 
       export interface GetResponse {
-        /** CCM 文档序列化信息 */
+        /** CCM \u6587\u6863\u5e8f\u5217\u5316\u4fe1\u606f */
         content?: string
-        /** 文档当前版本号 纯数字 */
+        /** \u6587\u6863\u5f53\u524d\u7248\u672c\u53f7 \u7eaf\u6570\u5b57 */
         revision?: string
-        /** 文档生成的时间戳（秒） */
+        /** \u6587\u6863\u751f\u6210\u7684\u65f6\u95f4\u6233\uff08\u79d2\uff09 */
         create_time?: string
-        /** 消息更新的时间戳（秒） */
+        /** \u6d88\u606f\u66f4\u65b0\u7684\u65f6\u95f4\u6233\uff08\u79d2\uff09 */
         update_time?: string
-        /** 文档所有者id类型， open_id/user_id/union_id/app_id */
+        /** \u6587\u6863\u6240\u6709\u8005id\u7c7b\u578b\uff0c open_id/user_id/union_id/app_id */
         owner_id_type?: 'user_id' | 'union_id' | 'open_id' | 'app_id'
-        /** 文档所有者id */
+        /** \u6587\u6863\u6240\u6709\u8005id */
         owner_id?: string
-        /** 文档最新修改者id类型， open_id/user_id/union_id/app_id */
+        /** \u6587\u6863\u6700\u65b0\u4fee\u6539\u8005id\u7c7b\u578b\uff0c open_id/user_id/union_id/app_id */
         modifier_id_type?: 'user_id' | 'union_id' | 'open_id' | 'app_id'
-        /** 文档最新修改者id */
+        /** \u6587\u6863\u6700\u65b0\u4fee\u6539\u8005id */
         modifier_id?: string
       }
     }
@@ -1234,74 +1234,74 @@ export namespace Im {
     export namespace Tab {
       export interface Methods {
         /**
-         * 添加会话标签页
+         * \u6dfb\u52a0\u4f1a\u8bdd\u6807\u7b7e\u9875
          * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat-tab/create
          */
         create(chat_id: string, body: CreateRequest): Promise<CreateResponse>
         /**
-         * 删除会话标签页
+         * \u5220\u9664\u4f1a\u8bdd\u6807\u7b7e\u9875
          * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat-tab/delete_tabs
          */
         deleteTabs(chat_id: string, body: DeleteTabsRequest): Promise<DeleteTabsResponse>
         /**
-         * 更新会话标签页
+         * \u66f4\u65b0\u4f1a\u8bdd\u6807\u7b7e\u9875
          * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat-tab/update_tabs
          */
         updateTabs(chat_id: string, body: UpdateTabsRequest): Promise<UpdateTabsResponse>
         /**
-         * 会话标签页排序
+         * \u4f1a\u8bdd\u6807\u7b7e\u9875\u6392\u5e8f
          * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat-tab/sort_tabs
          */
         sortTabs(chat_id: string, body: SortTabsRequest): Promise<SortTabsResponse>
         /**
-         * 拉取会话标签页
+         * \u62c9\u53d6\u4f1a\u8bdd\u6807\u7b7e\u9875
          * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat-tab/list_tabs
          */
         listTabs(chat_id: string): Promise<ListTabsResponse>
       }
 
       export interface CreateRequest {
-        /** 会话标签页 */
+        /** \u4f1a\u8bdd\u6807\u7b7e\u9875 */
         chat_tabs: Lark.ChatTab[]
       }
 
       export interface CreateResponse {
-        /** 群标签列表 */
+        /** \u7fa4\u6807\u7b7e\u5217\u8868 */
         chat_tabs?: Lark.ChatTab[]
       }
 
       export interface DeleteTabsRequest {
-        /** 会话标签页id列表 */
+        /** \u4f1a\u8bdd\u6807\u7b7e\u9875id\u5217\u8868 */
         tab_ids: string[]
       }
 
       export interface DeleteTabsResponse {
-        /** 群标签列表 */
+        /** \u7fa4\u6807\u7b7e\u5217\u8868 */
         chat_tabs?: Lark.ChatTab[]
       }
 
       export interface UpdateTabsRequest {
-        /** 会话标签页 */
+        /** \u4f1a\u8bdd\u6807\u7b7e\u9875 */
         chat_tabs?: Lark.ChatTab[]
       }
 
       export interface UpdateTabsResponse {
-        /** 群标签列表 */
+        /** \u7fa4\u6807\u7b7e\u5217\u8868 */
         chat_tabs?: Lark.ChatTab[]
       }
 
       export interface SortTabsRequest {
-        /** 会话标签页ID列表 */
+        /** \u4f1a\u8bdd\u6807\u7b7e\u9875ID\u5217\u8868 */
         tab_ids?: string[]
       }
 
       export interface SortTabsResponse {
-        /** 群标签列表 */
+        /** \u7fa4\u6807\u7b7e\u5217\u8868 */
         chat_tabs?: Lark.ChatTab[]
       }
 
       export interface ListTabsResponse {
-        /** 会话标签页 */
+        /** \u4f1a\u8bdd\u6807\u7b7e\u9875 */
         chat_tabs?: Lark.ChatTab[]
       }
     }
@@ -1309,59 +1309,59 @@ export namespace Im {
     export namespace MenuTree {
       export interface Methods {
         /**
-         * 添加群菜单
+         * \u6dfb\u52a0\u7fa4\u83dc\u5355
          * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat-menu_tree/create
          */
         create(chat_id: string, body: CreateRequest): Promise<CreateResponse>
         /**
-         * 删除群菜单
+         * \u5220\u9664\u7fa4\u83dc\u5355
          * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat-menu_tree/delete
          */
         delete(chat_id: string, body: DeleteRequest): Promise<DeleteResponse>
         /**
-         * 排序群菜单
+         * \u6392\u5e8f\u7fa4\u83dc\u5355
          * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat-menu_tree/sort
          */
         sort(chat_id: string, body: SortRequest): Promise<SortResponse>
         /**
-         * 获取群菜单
+         * \u83b7\u53d6\u7fa4\u83dc\u5355
          * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat-menu_tree/get
          */
         get(chat_id: string): Promise<GetResponse>
       }
 
       export interface CreateRequest {
-        /** 要向群内追加的菜单 */
+        /** \u8981\u5411\u7fa4\u5185\u8ffd\u52a0\u7684\u83dc\u5355 */
         menu_tree: Lark.ChatMenuTree
       }
 
       export interface CreateResponse {
-        /** 追加后群内现有菜单 */
+        /** \u8ffd\u52a0\u540e\u7fa4\u5185\u73b0\u6709\u83dc\u5355 */
         menu_tree?: Lark.ChatMenuTree
       }
 
       export interface DeleteRequest {
-        /** 要删除的一级菜单ID列表 */
+        /** \u8981\u5220\u9664\u7684\u4e00\u7ea7\u83dc\u5355ID\u5217\u8868 */
         chat_menu_top_level_ids: string[]
       }
 
       export interface DeleteResponse {
-        /** 群内现有菜单 */
+        /** \u7fa4\u5185\u73b0\u6709\u83dc\u5355 */
         menu_tree?: Lark.ChatMenuTree
       }
 
       export interface SortRequest {
-        /** 一级菜单id列表 */
+        /** \u4e00\u7ea7\u83dc\u5355id\u5217\u8868 */
         chat_menu_top_level_ids: string[]
       }
 
       export interface SortResponse {
-        /** 排序后群内菜单 */
+        /** \u6392\u5e8f\u540e\u7fa4\u5185\u83dc\u5355 */
         menu_tree?: Lark.ChatMenuTree
       }
 
       export interface GetResponse {
-        /** 群内所有菜单 */
+        /** \u7fa4\u5185\u6240\u6709\u83dc\u5355 */
         menu_tree?: Lark.ChatMenuTree
       }
     }
@@ -1369,16 +1369,16 @@ export namespace Im {
     export namespace MenuItem {
       export interface Methods {
         /**
-         * 修改群菜单元信息
+         * \u4fee\u6539\u7fa4\u83dc\u5355\u5143\u4fe1\u606f
          * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat-menu_item/patch
          */
         patch(chat_id: string, menu_item_id: string, body: PatchRequest): Promise<PatchResponse>
       }
 
       export interface PatchRequest {
-        /** 修改的字段 */
+        /** \u4fee\u6539\u7684\u5b57\u6bb5 */
         update_fields: ('ICON' | 'NAME' | 'I18N_NAME' | 'REDIRECT_LINK')[]
-        /** 元信息 */
+        /** \u5143\u4fe1\u606f */
         chat_menu_item: Lark.ChatMenuItem
       }
 
@@ -1392,72 +1392,72 @@ export namespace Im {
     export interface Methods {
       batch: Batch.Methods
       /**
-       * 创建应用消息流卡片
+       * \u521b\u5efa\u5e94\u7528\u6d88\u606f\u6d41\u5361\u7247
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/group/im-v2/app_feed_card/create
        */
       create(body: CreateRequest, query?: CreateQuery): Promise<CreateResponse>
     }
 
     export interface CreateRequest {
-      /** 应用消息卡片 */
+      /** \u5e94\u7528\u6d88\u606f\u5361\u7247 */
       app_feed_card?: Lark.OpenAppFeedCard
-      /** 用户 ID */
+      /** \u7528\u6237 ID */
       user_ids?: string[]
     }
 
     export interface CreateQuery {
-      /** 用户 ID 类型 */
+      /** \u7528\u6237 ID \u7c7b\u578b */
       user_id_type?: 'open_id' | 'union_id' | 'user_id'
     }
 
     export interface CreateResponse {
-      /** 失败的卡片 */
+      /** \u5931\u8d25\u7684\u5361\u7247 */
       failed_cards?: Lark.OpenFailedUserAppFeedCardItem[]
-      /** 卡片业务 ID */
+      /** \u5361\u7247\u4e1a\u52a1 ID */
       biz_id?: string
     }
 
     export namespace Batch {
       export interface Methods {
         /**
-         * 更新应用消息流卡片
+         * \u66f4\u65b0\u5e94\u7528\u6d88\u606f\u6d41\u5361\u7247
          * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/group/im-v2/app_feed_card-batch/update
          */
         update(body: UpdateRequest, query?: UpdateQuery): Promise<UpdateResponse>
         /**
-         * 删除应用消息流卡片
+         * \u5220\u9664\u5e94\u7528\u6d88\u606f\u6d41\u5361\u7247
          * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/group/im-v2/app_feed_card-batch/delete
          */
         delete(body: DeleteRequest, query?: DeleteQuery): Promise<DeleteResponse>
       }
 
       export interface UpdateRequest {
-        /** 应用消息卡片 */
+        /** \u5e94\u7528\u6d88\u606f\u5361\u7247 */
         feed_cards?: Lark.UserOpenAppFeedCardUpdater[]
       }
 
       export interface UpdateQuery {
-        /** 此次调用中使用的用户ID的类型 可选值有:     - open_id: 以open_id来识别用户     - user_id: 以user_id来识别用户     - union_id: 以union_id来识别用户 */
+        /** \u6b64\u6b21\u8c03\u7528\u4e2d\u4f7f\u7528\u7684\u7528\u6237ID\u7684\u7c7b\u578b \u53ef\u9009\u503c\u6709:     - open_id: \u4ee5open_id\u6765\u8bc6\u522b\u7528\u6237     - user_id: \u4ee5user_id\u6765\u8bc6\u522b\u7528\u6237     - union_id: \u4ee5union_id\u6765\u8bc6\u522b\u7528\u6237 */
         user_id_type?: 'open_id' | 'user_id' | 'union_id'
       }
 
       export interface UpdateResponse {
-        /** 失败的卡片 */
+        /** \u5931\u8d25\u7684\u5361\u7247 */
         failed_cards?: Lark.OpenFailedUserAppFeedCardItem[]
       }
 
       export interface DeleteRequest {
-        /** 应用消息卡片 */
+        /** \u5e94\u7528\u6d88\u606f\u5361\u7247 */
         feed_cards?: Lark.UserOpenAppFeedCardDeleter[]
       }
 
       export interface DeleteQuery {
-        /** 此次调用中使用的用户ID的类型 可选值有:     - open_id: 以open_id来识别用户     - user_id: 以user_id来识别用户     - union_id: 以union_id来识别用户 */
+        /** \u6b64\u6b21\u8c03\u7528\u4e2d\u4f7f\u7528\u7684\u7528\u6237ID\u7684\u7c7b\u578b \u53ef\u9009\u503c\u6709:     - open_id: \u4ee5open_id\u6765\u8bc6\u522b\u7528\u6237     - user_id: \u4ee5user_id\u6765\u8bc6\u522b\u7528\u6237     - union_id: \u4ee5union_id\u6765\u8bc6\u522b\u7528\u6237 */
         user_id_type?: 'open_id' | 'user_id' | 'union_id'
       }
 
       export interface DeleteResponse {
-        /** 失败的卡片 */
+        /** \u5931\u8d25\u7684\u5361\u7247 */
         failed_cards?: Lark.OpenFailedUserAppFeedCardItem[]
       }
     }
@@ -1466,48 +1466,48 @@ export namespace Im {
   export namespace FeedCard {
     export interface Methods {
       /**
-       * 机器人单聊即时提醒
+       * \u673a\u5668\u4eba\u5355\u804a\u5373\u65f6\u63d0\u9192
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/group/im-v2/feed_card/bot_time_sentive
        */
       botTimeSentive(body: BotTimeSentiveRequest, query?: BotTimeSentiveQuery): Promise<BotTimeSentiveResponse>
       /**
-       * 即时提醒
+       * \u5373\u65f6\u63d0\u9192
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/group/im-v2/feed_card/patch
        */
       patch(feed_card_id: string, body: PatchRequest, query?: PatchQuery): Promise<PatchResponse>
     }
 
     export interface BotTimeSentiveRequest {
-      /** 临时置顶状态，true-打开，false-关闭 */
+      /** \u4e34\u65f6\u7f6e\u9876\u72b6\u6001\uff0ctrue-\u6253\u5f00\uff0cfalse-\u5173\u95ed */
       time_sensitive: boolean
-      /** 用户id 列表 */
+      /** \u7528\u6237id \u5217\u8868 */
       user_ids: string[]
     }
 
     export interface BotTimeSentiveQuery {
-      /** 此次调用中使用的用户ID的类型 可选值有:     - open_id: 以open_id来识别用户     - user_id: 以user_id来识别用户     - union_id: 以union_id来识别用户 */
+      /** \u6b64\u6b21\u8c03\u7528\u4e2d\u4f7f\u7528\u7684\u7528\u6237ID\u7684\u7c7b\u578b \u53ef\u9009\u503c\u6709:     - open_id: \u4ee5open_id\u6765\u8bc6\u522b\u7528\u6237     - user_id: \u4ee5user_id\u6765\u8bc6\u522b\u7528\u6237     - union_id: \u4ee5union_id\u6765\u8bc6\u522b\u7528\u6237 */
       user_id_type: 'open_id' | 'user_id' | 'union_id'
     }
 
     export interface BotTimeSentiveResponse {
-      /** 失败原因 */
+      /** \u5931\u8d25\u539f\u56e0 */
       failed_user_reasons?: Lark.FailedReason[]
     }
 
     export interface PatchRequest {
-      /** 临时置顶状态，true-打开，false-关闭 */
+      /** \u4e34\u65f6\u7f6e\u9876\u72b6\u6001\uff0ctrue-\u6253\u5f00\uff0cfalse-\u5173\u95ed */
       time_sensitive: boolean
-      /** 用户id 列表 */
+      /** \u7528\u6237id \u5217\u8868 */
       user_ids: string[]
     }
 
     export interface PatchQuery {
-      /** 此次调用中使用的用户ID的类型 可选值有:     - open_id: 以open_id来识别用户     - user_id: 以user_id来识别用户     - union_id: 以union_id来识别用户 */
+      /** \u6b64\u6b21\u8c03\u7528\u4e2d\u4f7f\u7528\u7684\u7528\u6237ID\u7684\u7c7b\u578b \u53ef\u9009\u503c\u6709:     - open_id: \u4ee5open_id\u6765\u8bc6\u522b\u7528\u6237     - user_id: \u4ee5user_id\u6765\u8bc6\u522b\u7528\u6237     - union_id: \u4ee5union_id\u6765\u8bc6\u522b\u7528\u6237 */
       user_id_type: 'open_id' | 'user_id' | 'union_id'
     }
 
     export interface PatchResponse {
-      /** 失败原因 */
+      /** \u5931\u8d25\u539f\u56e0 */
       failed_user_reasons?: Lark.FailedReason[]
     }
   }
@@ -1515,28 +1515,28 @@ export namespace Im {
   export namespace ChatButton {
     export interface Methods {
       /**
-       * 更新消息流卡片按钮
+       * \u66f4\u65b0\u6d88\u606f\u6d41\u5361\u7247\u6309\u94ae
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/group/im-v2/chat_button/update
        */
       update(body: UpdateRequest, query?: UpdateQuery): Promise<UpdateResponse>
     }
 
     export interface UpdateRequest {
-      /** 用户 ID 列表 */
+      /** \u7528\u6237 ID \u5217\u8868 */
       user_ids?: string[]
-      /** 群 ID */
+      /** \u7fa4 ID */
       chat_id: string
-      /** 按钮 */
+      /** \u6309\u94ae */
       buttons?: Lark.OpenAppFeedCardButtons
     }
 
     export interface UpdateQuery {
-      /** 用户 ID 类型 */
+      /** \u7528\u6237 ID \u7c7b\u578b */
       user_id_type?: 'open_id' | 'union_id' | 'user_id'
     }
 
     export interface UpdateResponse {
-      /** 失败的用户 */
+      /** \u5931\u8d25\u7684\u7528\u6237 */
       failed_user_reasons?: Lark.FailedReason[]
     }
   }
@@ -1544,49 +1544,49 @@ export namespace Im {
   export namespace BizEntityTagRelation {
     export interface Methods {
       /**
-       * 查询实体与标签的绑定关系
+       * \u67e5\u8be2\u5b9e\u4f53\u4e0e\u6807\u7b7e\u7684\u7ed1\u5b9a\u5173\u7cfb
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/group/im-v2/biz_entity_tag_relation/get
        */
       get(query?: GetQuery): Promise<GetResponse>
       /**
-       * 绑定标签到群
+       * \u7ed1\u5b9a\u6807\u7b7e\u5230\u7fa4
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/group/im-v2/biz_entity_tag_relation/create
        */
       create(body: CreateRequest): Promise<void>
       /**
-       * 解绑标签与群
+       * \u89e3\u7ed1\u6807\u7b7e\u4e0e\u7fa4
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/group/im-v2/biz_entity_tag_relation/update
        */
       update(body: UpdateRequest): Promise<void>
     }
 
     export interface GetQuery {
-      /** 业务类型 */
+      /** \u4e1a\u52a1\u7c7b\u578b */
       tag_biz_type: 'chat'
-      /** 业务实体id */
+      /** \u4e1a\u52a1\u5b9e\u4f53id */
       biz_entity_id: string
     }
 
     export interface GetResponse {
-      /** 标签内容及绑定时间 */
+      /** \u6807\u7b7e\u5185\u5bb9\u53ca\u7ed1\u5b9a\u65f6\u95f4 */
       tag_info_with_bind_versions?: Lark.TagInfoWithBindVersion[]
     }
 
     export interface CreateRequest {
-      /** 业务类型 */
+      /** \u4e1a\u52a1\u7c7b\u578b */
       tag_biz_type: 'chat'
-      /** 业务实体id */
+      /** \u4e1a\u52a1\u5b9e\u4f53id */
       biz_entity_id: string
-      /** 标签id */
+      /** \u6807\u7b7eid */
       tag_ids?: string[]
     }
 
     export interface UpdateRequest {
-      /** 业务类型 */
+      /** \u4e1a\u52a1\u7c7b\u578b */
       tag_biz_type: 'chat'
-      /** 业务实体id */
+      /** \u4e1a\u52a1\u5b9e\u4f53id */
       biz_entity_id: string
-      /** 标签id */
+      /** \u6807\u7b7eid */
       tag_ids?: string[]
     }
   }
@@ -1594,38 +1594,38 @@ export namespace Im {
   export namespace Tag {
     export interface Methods {
       /**
-       * 创建标签
+       * \u521b\u5efa\u6807\u7b7e
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/group/im-v2/tag/create
        */
       create(body: CreateRequest): Promise<CreateResponse>
       /**
-       * 修改标签
+       * \u4fee\u6539\u6807\u7b7e
        * @see https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/group/im-v2/tag/patch
        */
       patch(tag_id: string, body: PatchRequest): Promise<PatchResponse>
     }
 
     export interface CreateRequest {
-      /** 创建标签 */
+      /** \u521b\u5efa\u6807\u7b7e */
       create_tag: Lark.CreateTag
     }
 
     export interface CreateResponse {
-      /** 创建的tagid */
+      /** \u521b\u5efa\u7684tagid */
       id?: string
-      /** 创建失败原因 */
+      /** \u521b\u5efa\u5931\u8d25\u539f\u56e0 */
       create_tag_fail_reason?: Lark.CreateTagFailReason
     }
 
     export interface PatchRequest {
-      /** 编辑标签 */
+      /** \u7f16\u8f91\u6807\u7b7e */
       patch_tag?: Lark.PatchTag
     }
 
     export interface PatchResponse {
-      /** 编辑后的taginfo */
+      /** \u7f16\u8f91\u540e\u7684taginfo */
       tag_info?: Lark.TagInfo
-      /** 修改失败原因 */
+      /** \u4fee\u6539\u5931\u8d25\u539f\u56e0 */
       patch_tag_fail_reason?: Lark.PatchTagFailReason
     }
   }

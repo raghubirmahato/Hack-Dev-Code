@@ -36,13 +36,13 @@ async function makeTempDbPath(filename = 'memory-store.sqlite'): Promise<string>
 
 async function createRuntimeHost(dbPath: string, extraConfig: Config = {}): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistryPlugin)
-  await ctx.plugin(MemoryStoreService, { dbPath, ...extraConfig })
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SessionStore)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistryPlugin)
+  await ctx.use(MemoryStoreService, { dbPath, ...extraConfig })
   return ctx
 }
 

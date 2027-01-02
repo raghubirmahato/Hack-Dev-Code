@@ -35,11 +35,11 @@ function plainTool(name: string) {
 async function setup() {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt, {})
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   const agent = { id: brandString<SessionId>('groups') } as Agent
   const execute = (overrides: Partial<ToolExecutionInput>): Promise<ToolExecutionResult> => executeToolFixture(ctx, {
     agent, name: 'screen', arguments: {}, callId: brandString<ToolCallId>('call'), signal: new AbortController().signal,
@@ -163,7 +163,7 @@ it('keeps each Agent\'s grouped tools in its own scope, so two Agents can regist
   const firstAgent = { id: SessionId('first') } as Agent
   const secondAgent = { id: SessionId('second') } as Agent
   const scopes: Scope[] = []
-  await h.ctx.plugin(Object.assign((inner: Context) => {
+  await h.ctx.use(Object.assign((inner: Context) => {
     scopes.push(createScope(inner, firstAgent), createScope(inner, secondAgent))
   }, { inject: ['tools'] }))
   const [first, second] = scopes as [Scope, Scope]

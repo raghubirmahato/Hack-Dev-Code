@@ -211,7 +211,7 @@ describe('LlmRuntime failover chain', () => {
   it('moves to the next route on a simulated 429 and falls through to local Ollama on quota exhaustion', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(LlmRuntime, {
+    await ctx.use(LlmRuntime, {
       failover: [
         { provider: 'backup', model: 'backup-chat' },
         { provider: 'ollama', model: 'gemma4:e2b' },
@@ -258,7 +258,7 @@ describe('LlmRuntime failover chain', () => {
   it('surfaces the soonest provider reset delay when every route in the failover chain is out of quota', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(LlmRuntime, {
+    await ctx.use(LlmRuntime, {
       failover: [{ provider: 'backup', model: 'backup-chat' }],
     })
 
@@ -288,7 +288,7 @@ describe('LlmRuntime failover chain', () => {
   it('never fails over after partial streamed output has already been emitted', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(LlmRuntime, {
+    await ctx.use(LlmRuntime, {
       failover: [{ provider: 'backup', model: 'backup-chat' }],
     })
 
@@ -317,7 +317,7 @@ describe('LlmRuntime failover chain', () => {
   it('surfaces an already-resting primary route reset time when the remaining route exhausts with a longer or absent reset', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(LlmRuntime, {
+    await ctx.use(LlmRuntime, {
       failover: [{ provider: 'backup', model: 'backup-chat' }],
     })
 

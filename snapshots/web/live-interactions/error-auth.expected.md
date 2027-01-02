@@ -1,6 +1,6 @@
 - banner:
   - navigation "Session hierarchy": Reply with a one-sentence description
-  - text: Standard mode
+  - text: Legacy mode
   - button "Session panel"
   - button "More actions"
   - button "Open right sidebar"
@@ -13,9 +13,7 @@
 - status: Failed
 - button "Failed" [disabled] [expanded]
 - button "Injected context"
-- status:
-  - text: This turn failedThe API key was rejected. Enter a valid key in Settings > Models.
-  - code: AUTH
+- status: This turn failedThe API key is invalid or lacks permission. Check the key and base URL in Settings → Models.
 - textbox "Message or run a task, / commands, @ files or sessions"
 - button "Add files or run commands"
 - 'button "Access mode, current: Workspace Write"': Workspace Write

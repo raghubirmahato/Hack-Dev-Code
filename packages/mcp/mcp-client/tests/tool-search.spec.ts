@@ -23,17 +23,17 @@ afterEach(async () => { await Promise.all(roots.splice(0).map(ctx => ctx.fiber.d
 async function host(): Promise<Context> {
   const ctx = new Context()
   roots.push(ctx)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   return ctx
 }
 
 async function createAgent(ctx: Context): Promise<Agent> {
   const agent = {} as Agent
-  await ctx.plugin({ inject: ['tools'], apply(inner: Context) { createScope(inner, agent) } })
+  await ctx.use({ inject: ['tools'], apply(inner: Context) { createScope(inner, agent) } })
   return agent
 }
 
@@ -49,7 +49,7 @@ function serverTools(server: string) {
 /** One server in its own plugin context, published once with its tools. */
 async function server(ctx: Context, name: string, mode: 'on-demand' | 'search'): Promise<ToolDisposers> {
   let owner!: Context
-  await ctx.plugin({ inject: ['tools'], apply(inner: Context) { owner = inner } })
+  await ctx.use({ inject: ['tools'], apply(inner: Context) { owner = inner } })
   const status = new McpStatusCell(() => {})
   const loader = new McpToolLoader(owner, name, 160, status, mode === 'search')
   const opts: ToolBridgeOptions = {

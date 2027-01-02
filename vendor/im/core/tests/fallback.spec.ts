@@ -48,11 +48,11 @@ describe('core fallback table', () => {
     expect(xml(lower(h('a', { href: 'https://a.test' }, h('b', 'bold')), { parent: 'p' }))).toBe('<b>bold</b> (https://a.test)')
     expect(text(lower(h('at', { type: 'user', id: 'u1' }), { parent: 'p' }))).toBe('@u1')
     expect(text(lower(h('at', { type: 'user', id: 'u1', name: 'Bob' }), { parent: 'p', variant: 'user' }))).toBe('@Bob')
-    expect(text(lower(h('at', { type: 'all' }), { parent: 'p', variant: 'all' }))).toBe('@所有人')
-    expect(text(lower(h('at', { type: 'here' }), { parent: 'p' }))).toBe('@在线成员')
+    expect(text(lower(h('at', { type: 'all' }), { parent: 'p', variant: 'all' }))).toBe('@\u6240\u6709\u4eba')
+    expect(text(lower(h('at', { type: 'here' }), { parent: 'p' }))).toBe('@\u5728\u7ebf\u6210\u5458')
     expect(text(lower(h('channel', { id: 'c1' }), { parent: 'p' }))).toBe('#c1')
     expect(text(lower(h('emoji', { id: '1', name: 'smile' }), { parent: 'p' }))).toBe(':smile:')
-    expect(text(lower(h('emoji', { id: '14', name: '微笑' }), { parent: 'p' }))).toBe('[微笑]')
+    expect(text(lower(h('emoji', { id: '14', name: '\u5fae\u7b11' }), { parent: 'p' }))).toBe('[\u5fae\u7b11]')
   })
 
   it('headings go to the next lower supported level, else bold paragraphs', () => {
@@ -112,11 +112,11 @@ describe('core fallback table', () => {
 
   it('narrow tables become a monospace grid with alignment and CJK widths', () => {
     const table = h('table',
-      h('tr', h('th', '名称'), h('th', { align: 'right' }, 'n'), h('th', { align: 'center' }, 'c')),
+      h('tr', h('th', '\u540d\u79f0'), h('th', { align: 'right' }, 'n'), h('th', { align: 'center' }, 'c')),
       h('tr', h('td', 'a'), h('td', '10'), h('td', 'x')))
     const [pre] = lower(table)
     expect(pre!.type).toBe('pre')
-    expect(toText(pre!)).toBe(['名称 |  n | c', '-----+----+--', 'a    | 10 | x'].join('\n'))
+    expect(toText(pre!)).toBe(['\u540d\u79f0 |  n | c', '-----+----+--', 'a    | 10 | x'].join('\n'))
     const headless = h('table', h('tr', h('td', 'a'), h('td', 'b')))
     expect(toText(lower(headless))).toBe('a | b')
   })
@@ -151,15 +151,15 @@ describe('core fallback table', () => {
   })
 
   it('media become labelled text; audio/video prefer <file> when supported', () => {
-    expect(text(lower(h('img', { src: 'https://x.test/a.png', alt: 'cat' })))).toBe('[图片: cat] (https://x.test/a.png)')
-    expect(text(lower(h('img', { src: 'satori:lark/1/resource/k' })))).toBe('[图片]')
-    expect(text(lower(h('img', { src: 'https://x.test/i.png' }), { parent: 'p', variant: 'inline' }))).toBe('[图片] (https://x.test/i.png)')
+    expect(text(lower(h('img', { src: 'https://x.test/a.png', alt: 'cat' })))).toBe('[\u56fe\u7247: cat] (https://x.test/a.png)')
+    expect(text(lower(h('img', { src: 'satori:lark/1/resource/k' })))).toBe('[\u56fe\u7247]')
+    expect(text(lower(h('img', { src: 'https://x.test/i.png' }), { parent: 'p', variant: 'inline' }))).toBe('[\u56fe\u7247] (https://x.test/i.png)')
     expect(xml(lower(h('audio', { src: 'https://x.test/a.mp3', name: 'a.mp3' }), { renders: ['element.file'] })))
       .toBe('<file src="https://x.test/a.mp3" name="a.mp3"/>')
-    expect(text(lower(h('audio', { src: 'data:audio/ogg;base64,AA' })))).toBe('[语音]')
-    expect(text(lower(h('video', { src: 'https://x.test/v.mp4', name: 'v' })))).toBe('[视频: v] (https://x.test/v.mp4)')
+    expect(text(lower(h('audio', { src: 'data:audio/ogg;base64,AA' })))).toBe('[\u8bed\u97f3]')
+    expect(text(lower(h('video', { src: 'https://x.test/v.mp4', name: 'v' })))).toBe('[\u89c6\u9891: v] (https://x.test/v.mp4)')
     expect(lower(h('video', { src: 'https://x.test/v.mp4' }), { renders: ['element.file'] })[0]!.type).toBe('file')
-    expect(text(lower(h('file', { src: 'base64:AA', name: 'f.txt' })))).toBe('[文件: f.txt]')
+    expect(text(lower(h('file', { src: 'base64:AA', name: 'f.txt' })))).toBe('[\u6587\u4ef6: f.txt]')
   })
 
   it('buttons become links, input text or bracketed labels (reported as dropped)', () => {
@@ -202,7 +202,7 @@ describe('core fallback table', () => {
       .toBe('<p>[Size: Small]</p>')
     expect(report.dropped.map(entry => entry.what)).toEqual(['input:title', 'input:notes', 'input:agree', 'select:sel'])
     expect(report.dropped.every(entry => entry.reason === INTERACTION_DROPPED)).toBe(true)
-    expect(report.summary()).toContain('按钮不可点击')
+    expect(report.summary()).toContain('\u6309\u94ae\u4e0d\u53ef\u70b9\u51fb')
   })
 
   it('a form keeps its children; a lost submit keeps its click', () => {
@@ -215,7 +215,7 @@ describe('core fallback table', () => {
   it('markdown (its literal source without the markdown service), forward and raw', () => {
     const md = defaultFallback('markdown')!(h.markdown('**x**'), { renders: rendersWith(), ancestors: [], report: createRenderReport() })
     expect(xml(normalizeChildren(md as never, 'message'))).toBe('<p>**x**</p>')
-    expect(text(lower(h('forward', { id: 'f' })))).toBe('[合并转发]')
+    expect(text(lower(h('forward', { id: 'f' })))).toBe('[\u5408\u5e76\u8f6c\u53d1]')
     expect(text(lower(h('raw', { platform: 'p', type: 't' }, 'fallback text')))).toBe('fallback text')
   })
 
@@ -250,7 +250,7 @@ describe('render report', () => {
     report.moved.push({ tag: 'img', reason: 'own paragraph', path: 'message/p[1]/img[2]' }, { tag: 'button', reason: 'keyboard', path: 'x' })
     report.split = 2
     report.folded = 1
-    expect(report.summary()).toBe('表格、提及（所有人）已降级；按钮不可点击；已省略quote；2 处元素已移位；已拆分为 3 条消息；已折叠 1 个面板')
+    expect(report.summary()).toBe('\u8868\u683c\u3001\u63d0\u53ca\uff08\u6240\u6709\u4eba\uff09\u5df2\u964d\u7ea7\uff1b\u6309\u94ae\u4e0d\u53ef\u70b9\u51fb\uff1b\u5df2\u7701\u7565quote\uff1b2 \u5904\u5143\u7d20\u5df2\u79fb\u4f4d\uff1b\u5df2\u62c6\u5206\u4e3a 3 \u6761\u6d88\u606f\uff1b\u5df2\u6298\u53e0 1 \u4e2a\u9762\u677f')
     expect(report.summary('en')).toBe('degraded: table, mention (all); buttons are not clickable; dropped: quote; 2 elements moved; split into 3 messages; 1 panel folded')
   })
 

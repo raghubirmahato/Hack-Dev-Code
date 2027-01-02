@@ -27,8 +27,8 @@ const ONE_RESULT = {
 
 async function boot() {
   const ctx = new Context()
-  await ctx.plugin(WebRuntime, {})
-  await ctx.plugin(DeepSeekAuth)
+  await ctx.use(WebRuntime, {})
+  await ctx.use(DeepSeekAuth)
   const live = await liveConfig(ctx, deepseekPlugin, { apiKey: 'ds-key', baseURL: 'https://search.entry.test/v1' })
   return { ctx, live }
 
@@ -72,7 +72,7 @@ describe('web-search-deepseek settings section', () => {
     expect(listed).toMatchObject({ id: 'deepseek-official' })
     expect(listed).not.toHaveProperty('title')
     expect(listed?.description).toMatchObject({
-      en: 'Slower, and every search uses extra model tokens. Requires a DeepSeek account or API key.',
+      en: 'Slower, and every search uses extra model tokens. Does not support image search. Requires a DeepSeek account or API key.',
     })
     await bench.ctx.fiber.dispose()
   })

@@ -60,11 +60,11 @@ let ctx: Context
 
 beforeEach(async () => {
   ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
 })
 
 afterEach(async () => {
@@ -86,7 +86,7 @@ function text(result: Awaited<ReturnType<typeof run>>): string {
 describe('desktop_sequence', () => {
   it('runs a predictable flow in one call and reports each step and the window in front', async () => {
     const { backend, actions } = fakeDesktop()
-    await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+    await ctx.use({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
     const result = await run([
       { action: 'keys', keys: 'win+r' },
       { action: 'wait', title: 'Run', timeout_ms: 2000 },
@@ -106,7 +106,7 @@ describe('desktop_sequence', () => {
 
   it('carries on past an optional step that fails and says it was skipped', async () => {
     const { backend, actions } = fakeDesktop()
-    await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+    await ctx.use({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
     const result = await run([
       { action: 'keys', keys: 'win+r' },
       // No such prompt is open: the step is skipped instead of ending the sequence.
@@ -121,7 +121,7 @@ describe('desktop_sequence', () => {
 
   it('stops at the first failing step and lists what already happened', async () => {
     const { backend, actions } = fakeDesktop()
-    await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+    await ctx.use({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
     const result = await run([
       { action: 'open', target: 'ms-settings:display' },
       { action: 'keys', keys: 'ctrl+hyper' },
@@ -135,7 +135,7 @@ describe('desktop_sequence', () => {
 
   it('opens an app that an open step names', async () => {
     const { backend, actions } = fakeDesktop()
-    await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+    await ctx.use({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
     const result = await run([{ action: 'open', app: 'Calculator' }])
     expect(result.isError).toBe(false)
     expect(actions).toEqual(['launch Calculator'])
@@ -147,7 +147,7 @@ describe('desktop_sequence', () => {
     // Like Files, which titles its window with the folder it shows.
     backend.windows = async () => (await windows()).map(window => window.handle === 4 ? { ...window, title: 'w', process: 'nautilus' } : window)
     backend.readText = async handle => handle === 4 ? 'ListItem "a.txt"' : ''
-    await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+    await ctx.use({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
     const result = await run([
       { action: 'launch', app: 'Files' },
       { action: 'wait', title: 'Files', timeout_ms: 500 },
@@ -162,7 +162,7 @@ describe('desktop_sequence', () => {
     backend.windows = async () => [{
       handle: 9, pid: 9, process: 'chrome', title: 'My mail - Google Chrome', x: 0, y: 0, width: 800, height: 600, minimized: false, foreground: true,
     }]
-    await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+    await ctx.use({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
     const refused = await run([{ action: 'keys', keys: 'ctrl+l' }, { action: 'type', text: 'example.com' }])
     expect(refused.isError).toBe(true)
     expect(text(refused)).toContain('ctrl+l would replace the page the person has open')
@@ -177,7 +177,7 @@ describe('desktop_sequence', () => {
     backend.windows = async () => [{
       handle: 9, pid: 9, process: 'chrome', title: 'My mail - Google Chrome', x: 0, y: 0, width: 800, height: 600, minimized: false, foreground: true,
     }]
-    await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+    await ctx.use({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
     await call('desktop_keys', { keys: 'ctrl+t' })
     expect((await call('desktop_keys', { keys: 'ctrl+w', repeat: 3 })).isError).toBe(true)
     expect((await call('desktop_keys', { keys: 'ctrl+shift+w' })).isError).toBe(true)
@@ -189,7 +189,7 @@ describe('desktop_sequence', () => {
   it('waits for a dialog that is drawn inside the window in front', async () => {
     const { backend } = fakeDesktop()
     backend.readText = async () => '[1] Dialog "Add Custom Shortcut" @(400,300)\n[2] Edit "Name" @(400,340)'
-    await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+    await ctx.use({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
     const result = await run([{ action: 'wait', title: 'Add Custom Shortcut' }])
     expect(result.isError).toBe(false)
     expect(text(result)).toContain('inside the window in front')
@@ -198,7 +198,7 @@ describe('desktop_sequence', () => {
 
   it.runIf(process.platform === 'linux')('starts a program that is given with its arguments as something to open', async () => {
     const { backend, actions } = fakeDesktop()
-    await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+    await ctx.use({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
     await run([{ action: 'open', target: 'gnome-control-center keyboard' }])
     expect(actions).toEqual(['launch gnome-control-center keyboard'])
   }, 30_000)
@@ -206,7 +206,7 @@ describe('desktop_sequence', () => {
   it('launches an app by name, moves its window and waits for text in one call', async () => {
     const { backend, actions } = fakeDesktop()
     backend.readText = async handle => handle === 4 ? 'Text: Display is 12\n' : ''
-    await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+    await ctx.use({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
     const result = await run([
       { action: 'launch', app: 'Calculator' },
       { action: 'move', title: 'Calculator', x: 10, y: 20 },
@@ -222,7 +222,7 @@ describe('desktop_sequence', () => {
 
   it('rejects empty, oversized and unknown sequences', async () => {
     const { backend } = fakeDesktop()
-    await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+    await ctx.use({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
     expect(text(await run([]))).toContain('steps is empty')
     expect(text(await run(Array.from({ length: 31 }, () => ({ action: 'sleep', ms: 50 }))))).toContain('at most 30 steps')
     expect(text(await run([{ action: 'teleport' }]))).toContain('unknown action \\"teleport\\"')
@@ -232,7 +232,8 @@ describe('desktop_sequence', () => {
 describe('holding buttons and keys', () => {
   it('presses and releases a button and a chord across calls, and releases what is left on unload', async () => {
     const { backend, actions } = fakeDesktop()
-    const fork = await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+    const fork = ctx.use({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+    await fork
     expect(text(await call('desktop_keys', { keys: 'shift', hold: 'down' }))).toContain('Holding shift down')
     expect(text(await call('desktop_pointer', { x: 10, y: 20, press: 'down' }))).toContain('holding the left button')
     expect(text(await call('desktop_pointer', { x: 30, y: 40, press: 'up' }))).toContain('Released the left button')
@@ -248,7 +249,7 @@ describe('holding buttons and keys', () => {
 describe('reading and seeing windows', () => {
   it('reads the text of a window by title', async () => {
     const { backend } = fakeDesktop()
-    await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+    await ctx.use({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
     await run([{ action: 'keys', keys: 'win+r' }, { action: 'wait', title: 'Run' }, { action: 'type', text: 'notepad\n' }, { action: 'wait', title: 'Notepad' }])
     const result = await call('desktop_window', { action: 'read', title: 'Notepad' })
     expect(result.isError).toBe(false)
@@ -258,7 +259,7 @@ describe('reading and seeing windows', () => {
 
   it('captures one window and returns the image with its coordinate mapping', async () => {
     const { backend, actions } = fakeDesktop()
-    await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+    await ctx.use({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
     const result = await call('desktop_screenshot', { title: 'Desktop', max_dimension: 800 })
     expect(result.isError).toBe(false)
     expect(actions).toEqual(['capture 0,0 1920x1080 max 800'])

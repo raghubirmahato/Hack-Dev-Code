@@ -1,63 +1,48 @@
-/** Confirmation dialog for deleting a Session permanently. */
-import { useCallback, useState } from 'react'
+/** Confirmation for permanently deleting a Session. */
+import { useCallback } from 'react'
 import { Button, Modal } from '@hackdevcode/dsh-client-ui-primitives/client'
-import type { SessionDeleteConfirmInjected, SessionDeleteConfirmProps, SessionDeleteConfirmRequest } from '../contract/slots.ts'
+import type { SessionDeleteConfirmProps } from '../contract/slots.ts'
 import browserCss from '../rows/WorkspaceBrowser.module.css'
 
 /**
- * The `shell.overlay` entry: nothing while no deletion waits for confirmation, otherwise one dialog per request (keyed
- * by the Session). Confirming deletes the Session and the subagent Sessions it started; cancelling keeps it.
+ * The `shell.overlay` entry: nothing while no confirmation is pending,
+ * otherwise the confirmation for one Session. Confirming starts the deletion
+ * and closes at once; cancelling keeps the Session.
  * @param props - the request hook, its settlement, the deletion, and the locale seat.
  * @returns the open dialog, or null.
  */
-export function SessionDeleteConfirmDialog({ useDeleteRequest, settleSessionDelete, deleteSession, t }: SessionDeleteConfirmProps) {
+export function SessionDeleteConfirmDialog({
+  useDeleteRequest, settleSessionDelete, deleteSession, t,
+}: SessionDeleteConfirmProps) {
   const request = useDeleteRequest(pending => pending)
-  if (request === null) return null
-  return <DeleteConfirmForm key={request.sessionId} request={request} deleteSession={deleteSession} onSettle={settleSessionDelete} t={t} />
-}
-
-/** One request's dialog: in-flight and error state die with it. */
-function DeleteConfirmForm({ request, deleteSession, onSettle, t }: {
-  request: SessionDeleteConfirmRequest
-  deleteSession: SessionDeleteConfirmInjected['deleteSession']
-  onSettle: () => void
-  t: SessionDeleteConfirmProps['t']
-}) {
-  const [deleting, setDeleting] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const close = useCallback((): void => {
-    if (deleting) return
-    onSettle()
-  }, [deleting, onSettle])
+  const sessionId = request?.sessionId
   const confirm = useCallback((): void => {
-    setDeleting(true)
-    setError(null)
-    deleteSession(request.sessionId).then(() => {
-      setDeleting(false)
-      onSettle()
-    }).catch((reason: unknown) => {
-      setDeleting(false)
-      setError(reason instanceof Error ? reason.message : String(reason))
-    })
-  }, [deleteSession, onSettle, request.sessionId])
+    /* v8 ignore next -- the button renders only while a request is pending. */
+    if (sessionId === undefined) return
+    settleSessionDelete()
+    deleteSession(sessionId)
+  }, [deleteSession, sessionId, settleSessionDelete])
+  if (request === null) return null
+  const label = request.blank ? t('session.new') : (request.title || t('session.untitled'))
+  const title = request.sideConversation ? t('deleteSideConversation.confirm.title') : t('deleteSession.confirm.title')
+  const description = request.sideConversation
+    ? t('deleteSideConversation.confirm.desc', { title: label })
+    : t('deleteSession.confirm.desc', { title: label })
   return (
     <Modal
       open
-      onClose={close}
+      onClose={settleSessionDelete}
       closeLabel={t('close')}
-      title={t('delete.confirm.title')}
-      description={t('delete.confirm.desc', { title: request.displayTitle.trim() || t('session.untitled') })}
+      title={title}
+      description={description}
       footer={(
         <>
-          <Button variant="outline" disabled={deleting} onClick={close}>{t('cancel')}</Button>
-          <Button variant="outline" className={browserCss.deleteAction} disabled={deleting} onClick={confirm}>
-            {t('delete.confirm.action')}
+          <Button variant="outline" onClick={settleSessionDelete}>{t('cancel')}</Button>
+          <Button variant="outline" className={browserCss.deleteAction} onClick={confirm}>
+            {t('deleteSession.confirm.action')}
           </Button>
         </>
       )}
-    >
-      {deleting && <div className={browserCss.deleteStatus} role="status">{t('delete.confirm.pending')}</div>}
-      {error !== null && <div className={browserCss.renameError} role="alert">{error}</div>}
-    </Modal>
+    />
   )
 }

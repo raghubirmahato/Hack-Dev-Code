@@ -25,11 +25,10 @@ async function reachable(scaffold: WebScaffold, agent: Agent): Promise<string[]>
 
 // This fixture exercises the macOS provider’s permission setup.
 it.skipIf(process.platform !== 'darwin').each([
-  { selectedDefault: undefined, codingTools: false, script: false },
-  { selectedDefault: undefined, codingTools: true, script: false },
-  { selectedDefault: 'minimal', codingTools: true, script: false },
-  { selectedDefault: undefined, codingTools: true, script: true },
-] as const)('preserves Coding Tools=$codingTools and default=$selectedDefault and Script=$script across CUA toggles', async ({ selectedDefault, codingTools, script }) => {
+  { selectedDefault: 'ptc', codingTools: false },
+  { selectedDefault: undefined, codingTools: true },
+  { selectedDefault: 'chat', codingTools: true },
+] as const)('preserves Coding Tools=$codingTools and default=$selectedDefault across CUA toggles', async ({ selectedDefault, codingTools }) => {
   const directory = await mkdtemp(join(tmpdir(), 'cua-optin-web-'))
   let ownedScaffold: WebScaffold | undefined
   let browser: Browser | undefined
@@ -37,13 +36,11 @@ it.skipIf(process.platform !== 'darwin').each([
     const patch = join(directory, 'native-fixture.yml')
     // Permission inspection fails against this non-helper executable; activation still permits dismissing setup.
     await writeFile(patch, JSON.stringify([{ id: 'cua-macos', config: { helperPath: process.execPath } }]))
-    // Explicit one-shot profiles retain their execution mode across bundle activation.
+    // Explicit runtime configuration overrides survive bundle activation.
     const defaults = join(directory, 'ptc-defaults')
     await mkdir(defaults)
     await writeFile(join(defaults, 'package.json'), JSON.stringify({ name: 'cua-ptc-defaults', version: '1.0.0', dsh: { bundle: { patch: 'cordis.patch.yml' } } }))
-    await writeFile(join(defaults, 'cordis.patch.yml'), script
-      ? '- id: ptc-runtime\n  config:\n    executionMode: vm-script\n    scriptPersistence: false\n'
-      : '- id: ptc-runtime\n  config:\n    executionMode: per-call\n')
+    await writeFile(join(defaults, 'cordis.patch.yml'), '- id: ptc-runtime\n  config:\n    timeoutMs: 90000\n')
     const harnessHome = join(directory, 'home')
     const scaffold = ownedScaffold = await launchWebScaffold({
       profile: { packages: [{ dir: defaults, enabled: true }] },
@@ -62,7 +59,8 @@ it.skipIf(process.platform !== 'darwin').each([
     const plugins = page.locator('[data-plugin-panel]')
     const card = plugins.locator('[data-mine-group="builtin"] [data-plugin-item="ui-cua"]')
     await card.waitFor()
-    let toggle = card.getByRole('switch', { name: 'Enable computer use', exact: true })
+    expect(await card.getByRole('switch').count()).toBe(0)
+    let toggle = plugins.locator('[data-plugin-item-detail="ui-cua"]').getByRole('switch', { name: 'Enable computer use', exact: true })
     const originalAgent = scaffold.ctx.agents.list()[0]!
     const ptcAgent = (await scaffold.ctx.agents.create({
       sessionId: brandString<SessionId>('cua-existing-ptc'),
@@ -74,13 +72,15 @@ it.skipIf(process.platform !== 'darwin').each([
     expect(originalRuntimeFiber).toBeDefined()
     const originalRuntime = scaffold.ctx.ptcRuntime
     expect(scaffold.ctx.agentPresets.defaultId).toBe(initialDefault)
-    expect(originalRuntime.programFormat).toBe(script ? 'script' : 'function-body')
+    expect(originalRuntime.programFormat).toBe('scoped-repl')
     expect(scaffold.ctx.get('computerUse')).toBeUndefined()
     const profileManifest = () => readProfileManifest('scaffold', join(scaffold.harnessHome, 'profiles/scaffold'))
     const initialManifest = profileManifest()
     await card.getByRole('button', { name: 'Computer use', exact: true }).click()
     const itemDetail = plugins.locator('[data-plugin-item-detail="ui-cua"]')
     await itemDetail.waitFor()
+    const detailToggle = itemDetail.getByRole('switch', { name: 'Enable computer use', exact: true })
+    expect(await detailToggle.textContent()).toContain('Enable')
     await card.hover()
     await toggle.click()
     await toggle.and(page.locator('[aria-checked="true"]')).waitFor()
@@ -103,15 +103,15 @@ it.skipIf(process.platform !== 'darwin').each([
     expect(scaffold.ctx.agents.get(originalAgent.id) === originalAgent).toBe(true)
     expect(scaffold.ctx.agents.get(ptcAgent.id) === ptcAgent).toBe(true)
     expect(scaffold.ctx.agentPresets.composedPreset(originalAgent.ctx)).toBe(initialDefault)
-    expect((await reachable(scaffold, originalAgent)).includes('cua')).toBe(false)
-    expect((await reachable(scaffold, originalAgent)).includes('cua_run_code')).toBe(true)
+    expect((await reachable(scaffold, originalAgent)).includes('cua')).toBe(initialDefault === 'ptc')
+    expect((await reachable(scaffold, originalAgent)).includes('cua_run_code')).toBe(initialDefault === 'standard')
     expect((await reachable(scaffold, ptcAgent)).includes('cua_run_code')).toBe(false)
     expect((await reachable(scaffold, ptcAgent)).includes('cua')).toBe(true)
     expect((await scaffold.ctx.systemPrompt.assemble({ scope: ptcAgent })).tools.map(tool => tool.name)).toEqual(['run_code'])
-    for (const preset of ['ptc', 'standard', 'ptc', initialDefault]) {
+    for (const preset of ['ptc', 'standard', 'minimal', 'ptc', initialDefault]) {
       await scaffold.ctx.agentPresets.select(originalAgent, preset)
       expect((await reachable(scaffold, originalAgent)).includes('cua')).toBe(preset === 'ptc')
-      expect((await reachable(scaffold, originalAgent)).includes('cua_run_code')).toBe(preset !== 'ptc')
+      expect((await reachable(scaffold, originalAgent)).includes('cua_run_code')).toBe(preset === 'standard')
     }
     const child = await scaffold.ctx.agents.create({
       sessionId: brandString<SessionId>('cua-child'),
@@ -122,7 +122,8 @@ it.skipIf(process.platform !== 'darwin').each([
     expect(scaffold.ctx.tools.getAll(child.agent).some(tool => tool.name === 'cua')).toBe(false)
     expect(scaffold.ctx.agentPresets.defaultId).toBe(initialDefault)
     expect(runtimeFiber() === originalRuntimeFiber).toBe(true)
-    expect(scaffold.ctx.ptcRuntime.programFormat).toBe(script ? 'script' : 'function-body')
+    expect(scaffold.ctx.ptcRuntime.programFormat).toBe('scoped-repl')
+    expect(scaffold.ctx.ptcRuntime.resolve({ program: '1', bindings: [] }).timeoutMs).toBe(90_000)
     await setup.waitFor()
     expect(await setup.getByText('Computer use is enabled, but system permissions could not be checked. Open the plugin details to view the error and try again.', { exact: true }).count()).toBe(1)
     await setup.getByRole('button', { name: 'Later', exact: true }).click()
@@ -130,12 +131,11 @@ it.skipIf(process.platform !== 'darwin').each([
     const saved = await readFile(settingsPath, 'utf8')
     expect(parseEntryYaml(saved)).toContainEqual(expect.objectContaining({ id: 'ui-cua', config: expect.objectContaining({ enabled: true }) as object }))
     expect(scaffold.ctx.settings.describe().find(row => row.ns === 'ui-settings')?.value).toMatchObject({ enabled: codingTools })
-    expect(saved).not.toContain('executionMode:')
     if (selectedDefault === undefined) {
       expect(parseEntryYaml(saved)).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: 'agent-preset-registry' })]))
     } else {
       expect(parseEntryYaml(saved)).toEqual(expect.arrayContaining([
-        expect.objectContaining({ id: 'agent-preset-registry', config: { default: 'standard', selectedDefault } }),
+        expect.objectContaining({ id: 'agent-preset-registry', config: { default: 'standard', legacyEnabled: true, selectedDefault } }),
       ]))
     }
     const freshDefault = (await scaffold.ctx.agents.create({
@@ -143,8 +143,8 @@ it.skipIf(process.platform !== 'darwin').each([
       setup: async (ctx) => { await scaffold.ctx.agentPresets.mount(ctx) },
     })).agent
     expect(scaffold.ctx.agentPresets.composedPreset(freshDefault.ctx)).toBe(initialDefault)
-    expect((await reachable(scaffold, freshDefault)).includes('cua')).toBe(false)
-    expect((await reachable(scaffold, freshDefault)).includes('cua_run_code')).toBe(true)
+    expect((await reachable(scaffold, freshDefault)).includes('cua')).toBe(initialDefault === 'ptc')
+    expect((await reachable(scaffold, freshDefault)).includes('cua_run_code')).toBe(initialDefault === 'standard')
     const fresh = (await scaffold.ctx.agents.create({
       sessionId: brandString<SessionId>('cua-new-ptc'),
       setup: async (ctx) => { await scaffold.ctx.agentPresets.mount(ctx, 'ptc') },
@@ -152,9 +152,14 @@ it.skipIf(process.platform !== 'darwin').each([
     expect(scaffold.ctx.agentPresets.composedPreset(fresh.ctx)).toBe('ptc')
     expect((await reachable(scaffold, fresh)).includes('cua')).toBe(true)
     const detail = itemDetail.locator('[data-detail-document]')
-    await detail.getByRole('img', { name: 'Allow the agent to directly control applications on your computer.' }).waitFor()
+    const preview = detail.getByRole('img', { name: 'Allow the agent to directly control applications on your computer.' })
+    await preview.waitFor()
+    const stage = preview.locator('..')
+    const radius = await stage.evaluate(element => (s => s.borderRadius.replace(/\d+(?:\.\d+)?px/g, v => `${Math.round(parseFloat(v) / Number(s.getPropertyValue('--dsw-corner-radius-scale') || 1) * 100) / 100}px`))(getComputedStyle(element)))
+    expect(radius).toBe('14px')
     const guidance = plugins.locator('[data-cua-guidance]')
     await guidance.getByText(/Make sure the app allows automation, and use caution/).waitFor()
+    await guidance.getByText(/We recommend Agent Mode for tasks that use both apps you authorize and other tools/).waitFor()
     expect(await guidance.textContent()).not.toContain('helperPath')
     expect(await detail.textContent()).not.toContain('PTC')
     toggle = itemDetail.getByRole('switch', { name: 'Enable computer use', exact: true })
@@ -164,8 +169,27 @@ it.skipIf(process.platform !== 'darwin').each([
       expect(await panel.getByText(title, { exact: true }).count()).toBe(0)
     }
     if (!codingTools) {
-      for (const width of [1680, 390]) {
+      for (const width of [1680, 1024, 390]) {
         await page.setViewportSize({ width, height: 1000 })
+        const layout = await itemDetail.evaluate((element) => {
+          const identity = element.querySelector('[class*="identity"]')!.getBoundingClientRect()
+          const image = element.querySelector('[data-plugin-preview]')!.getBoundingClientRect()
+          const settings = element.querySelector('[data-cua-settings]')!.getBoundingClientRect()
+          return {
+            top: image.top - identity.top, horizontal: image.left - identity.right,
+            vertical: image.top - identity.bottom, aspect: image.width / image.height,
+            below: settings.top - image.bottom, fullWidth: image.width - element.clientWidth,
+          }
+        })
+        expect(layout.aspect).toBeCloseTo(16 / 9, 2)
+        expect(layout.below).toBeGreaterThanOrEqual(31)
+        if (width === 1680) {
+          expect(layout.top).toBeCloseTo(0, 0)
+          expect(layout.horizontal).toBeCloseTo(64, 0)
+        } else {
+          expect(layout.vertical).toBeCloseTo(24, 0)
+          expect(layout.fullWidth).toBeCloseTo(0, 0)
+        }
         for (const colorScheme of ['light', 'dark'] as const) {
           await page.emulateMedia({ colorScheme })
           await expect.poll(() => page.evaluate(() => document.body.hasAttribute('data-ds-dark-theme'))).toBe(colorScheme === 'dark')

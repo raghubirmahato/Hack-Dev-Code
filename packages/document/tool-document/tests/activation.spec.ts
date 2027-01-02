@@ -14,7 +14,7 @@ import { type EpochHeader, type SessionId, SessionLogOffset } from '@hackdevcode
 import * as JsonlPersistence from '@hackdevcode/dsh-session-persistence-jsonl'
 import SkillRegistry from '@hackdevcode/dsh-skill'
 import * as ToolSkill from '@hackdevcode/dsh-tool-skill'
-import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
+import { executeToolFixture, stepToolNames } from '@hackdevcode/dsh-tool-testkit'
 import { projectToolSchema } from '@hackdevcode/dsh-tools'
 import { ToolStep } from '@hackdevcode/dsh-tools/pipeline'
 import * as ToolDocument from '../src/index.ts'
@@ -74,18 +74,19 @@ async function harness(script: StreamChunk[][] = [], options: {
   const cwd = await mkdtemp(join(tmpdir(), 'office-activation-'))
   onTestFinished(async () => { await ctx.fiber.dispose(); await rm(cwd, { recursive: true, force: true }) })
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true, tools: { mode: options.ptc ? 'ptc' : 'native' } })
-  if (options.ptc) await ctx.plugin(SkillRuntime)
-  if (options.root !== undefined) await ctx.plugin(JsonlPersistence, { root: options.root, compression: 'none' })
+  if (options.ptc) await ctx.use(SkillRuntime)
+  if (options.root !== undefined) await ctx.use(JsonlPersistence, { root: options.root, compression: 'none' })
   const loop = await mountAgentLoopTestHarness(ctx)
-  await ctx.plugin(SkillRegistry)
+  await ctx.use(SkillRegistry)
   for (const name of [...SKILLS, 'office-docx', 'other', 'custom-office']) ctx.skills.register({ name, source: 'runtime', description: name, content: `${name} instructions` })
-  if (!options.officeFirst) await ctx.plugin(ToolSkill)
+  if (!options.officeFirst) await ctx.use(ToolSkill)
   // Most cases here check skill gating, so the render tool waits for a skill unless a case asks otherwise.
-  const fiber = await ctx.plugin(ToolDocument, {
+  const fiber = ctx.use(ToolDocument, {
     renderWithoutSkill: options.renderWithoutSkill ?? false,
     ...options.skills === undefined ? {} : { activationSkills: options.skills },
   })
-  if (options.officeFirst) await ctx.plugin(ToolSkill)
+  await fiber
+  if (options.officeFirst) await ctx.use(ToolSkill)
   const adapter = new ScriptedAdapter(script)
   ctx.llm.registerAdapter(['fixture'], adapter)
   const agent = await loop.create(brandString<SessionId>(`office-${randomUUID()}`), { provider: 'fixture', model: 'fixture' }, { cwd })
@@ -109,8 +110,7 @@ function admitted(ctx: Context, agent: Agent): string[] {
 /** Office tools an Agent's next step can call: its native entries, or the bindings a PTC step declares in its SDK. */
 async function callable(ctx: Context, agent: Agent): Promise<string[]> {
   const assembly = await ctx.systemPrompt.assemble({ scope: agent, agent, toolStep: ToolStep.capture(ctx.tools, agent) })
-  const sdk = assembly.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
-  return NAMES.filter(name => assembly.tools.some(tool => tool.name === name) || new RegExp(`^ {2}${name}: `, 'mu').test(sdk)).sort()
+  return stepToolNames(assembly).filter(name => NAMES.includes(name))
 }
 
 describe('Office skill admission', () => {
@@ -127,7 +127,7 @@ describe('Office skill admission', () => {
     const { ctx, agent, fiber } = await harness([], { renderWithoutSkill: true })
     await fiber.dispose()
     expect(admitted(ctx, agent)).toEqual([])
-    await ctx.plugin(ToolDocument, {})
+    await ctx.use(ToolDocument, {})
     expect(admitted(ctx, agent)).toEqual(['document_render'])
   })
 
@@ -239,7 +239,7 @@ describe('Office skill admission', () => {
     expect(await callable(ctx, agent)).toEqual(NAMES)
     await fiber.dispose()
     expect(await callable(ctx, agent)).toEqual([])
-    await ctx.plugin(ToolDocument, { renderWithoutSkill: false })
+    await ctx.use(ToolDocument, { renderWithoutSkill: false })
     // A PTC header records only run_code, so the reloaded plugin cannot restore the earlier skill load.
     expect(await callable(ctx, agent)).toEqual(ptc ? [] : NAMES)
     expect(await callable(ctx, unrelated)).toEqual([])
@@ -289,8 +289,12 @@ describe('Office skill admission', () => {
     const resumed = (await next.ctx.agents.resume({ resumeSessionId: sessionId })).agent
     expect(await callable(next.ctx, resumed)).toEqual(ptc ? [] : NAMES)
     await turn(resumed)
-    const forked = await next.ctx.agents.create({ sessionId: brandString<SessionId>('office-fork'), seed,
-      inheritedEventCount: SessionLogOffset(seed.length), meta: { isSeeded: true, parentSession: sessionId } })
+    const data = await next.ctx.sessionData.create(
+      brandString<SessionId>('office-fork'),
+      { isSeeded: true, parentSession: sessionId },
+      { seed, inheritedEventCount: SessionLogOffset(seed.length) },
+    )
+    const forked = await next.ctx.agents.createFromData(data)
     expect(forked.agent.session.requestHeader()?.tools).toEqual(first.agent.session.requestHeader()?.tools)
     expect(await callable(next.ctx, forked.agent)).toEqual(ptc ? [] : NAMES)
     await turn(forked.agent)
@@ -311,7 +315,7 @@ describe('Office skill admission', () => {
     expect(agent.session.requestHeader()).toBe(header)
     // Reload the plugin so that only the retained header can restore the tools.
     await fiber.dispose()
-    await ctx.plugin(ToolDocument, { renderWithoutSkill: false })
+    await ctx.use(ToolDocument, { renderWithoutSkill: false })
     expect(admitted(ctx, agent)).toEqual(NAMES)
   })
 
@@ -322,7 +326,7 @@ describe('Office skill admission', () => {
     expect(agent.session.requestHeader()?.tools?.map(tool => tool.name).filter(name => NAMES.includes(name))).toEqual([])
     await fiber.dispose()
     expect(admitted(ctx, agent)).toEqual([])
-    await ctx.plugin(ToolDocument, { renderWithoutSkill: false })
+    await ctx.use(ToolDocument, { renderWithoutSkill: false })
     expect(admitted(ctx, agent)).toEqual([])
     await executeToolFixture(ctx, { name: 'skill', arguments: { name: 'office' }, agent, callId: brandString<ToolCallId>('reload'), signal })
     expect(admitted(ctx, agent)).toEqual(NAMES)

@@ -110,7 +110,7 @@ async function loadYaml(lines: readonly string[]): Promise<Context> {
   await writeFile(configPath, [...lines, ''].join('\n'))
   context = new Context()
   context.baseUrl = pathToFileURL(root as string).href + '/'
-  await context.plugin(Loader)
+  await context.use(Loader)
   context.loader.builtins.include = Include
   const modules = new Map<string, unknown>([
     ['@hackdevcode/dsh-llm', LlmRuntime],
@@ -170,7 +170,7 @@ async function boot(visionDown = false) {
   ])
   const routes = new ScriptedRoutes({ reference, render }, visionDown)
   loaded.llm.registerAdapter(['mixed'], routes)
-  const agent = await loaded.agentLoop.create(brandString<SessionId>('vision-tools'), { provider: 'mixed', model: 'chat' })
+  const agent = (await loaded.agents.create({ sessionId: brandString<SessionId>('vision-tools'), agentOptions: { provider: 'mixed', model: 'chat' } })).agent
   agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Rebuild reference.png in 3D.' }], source: { kind: 'user' } }))
   await agent.whenIdle()
   return { loaded, routes }

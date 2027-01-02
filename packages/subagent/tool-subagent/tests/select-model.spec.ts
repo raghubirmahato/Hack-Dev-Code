@@ -18,11 +18,11 @@ const ROUTES = [{ provider: 'alpha', model: 'fast' }, { provider: 'alpha', model
 async function mount(options: { hostSetting: boolean; selection?: boolean; discovery?: boolean }) {
   const ctx = ownContext(new Context())
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
-  await ctx.plugin(SubagentModelSelectionConfig, { enabled: options.hostSetting, allowedModels: ROUTES })
+  await ctx.use(AgentLoop, { agents: [] })
+  await ctx.use(SubagentModelSelectionConfig, { enabled: options.hostSetting, allowedModels: ROUTES })
   await mountWorkingDirectoryFixture(ctx)
-  await ctx.plugin(SubagentRuntime)
-  await ctx.plugin(tool, {
+  await ctx.use(SubagentRuntime)
+  await ctx.use(tool, {
     provider: 'unused', modelDiscovery: options.discovery ?? true, modelSelection: options.selection ?? true,
   })
   const { agent } = await ctx.agents.create({

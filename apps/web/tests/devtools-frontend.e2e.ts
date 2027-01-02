@@ -108,7 +108,7 @@ it('serves the built DevTools frontend under its own path without rebuilding Dev
     page.on('websocket', (socket) => { sockets.push(socket.url()) })
     const missing = new URL('../stall-profiles/1.cpuprofile?at=1', root)
     await page.goto(`${root}devtools_app.html?panel=timeline&dshProfile=${encodeURIComponent(missing.href)}`, { waitUntil: 'load' })
-    await page.getByRole('alert').filter({ hasText: '这个卡顿采样已不可用' }).waitFor({ state: 'visible' })
+    await page.getByRole('alert').filter({ hasText: '\u8fd9\u4e2a\u5361\u987f\u91c7\u6837\u5df2\u4e0d\u53ef\u7528' }).waitFor({ state: 'visible' })
     expect(new URL(page.url()).searchParams.has('ws')).toBe(false)
     expect(sockets.filter(url => url.includes('/inspector/devtools/cdp'))).toEqual([])
     expect(captureRequests).toEqual([`HEAD ${missing.pathname}${missing.search}`])

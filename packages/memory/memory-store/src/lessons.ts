@@ -15,7 +15,7 @@ import type { SessionEvent } from '@hackdevcode/dsh-session'
 import { joinCalls, splitCalls, withoutMadeUp } from './calls.ts'
 import type { UpsertPlaybookInput } from './types.ts'
 
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface LlmRequestPurposeMap {
     /** Looks back on a conversation for what is worth remembering. */
     reflection: true

@@ -8,9 +8,8 @@ import type { Context } from '@hackdevcode/cordis'
 import type { SubagentAddress } from '@hackdevcode/dsh-subagent/client'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import type { WorkspaceId } from '@hackdevcode/dsh-workspace/types'
-import type { RemoteResult } from '@hackdevcode/dsh-typert-protocol'
 import type { AgentContext } from '../scope.ts'
-import type { SessionSearchResultItem } from '../sessions/manager.ts'
+import type { SessionSearchFrame, SessionSearchStreamRequest } from '../../types.ts'
 import type { SessionBinding, SessionListState } from '../sessions/service.ts'
 import type { SessionFace } from './session.ts'
 import type { ObservableSnapshot } from '@hackdevcode/dsh-client-store'
@@ -91,8 +90,8 @@ export interface ISessions {
    */
   retainInfo(id: SessionId): ObservableSnapshot<SessionRetainInfo>
   /**
-   * The `session.search` result bound the wire schema fixes, exposed to
-   * presentation as injected data. Not per-connection state: every transport
+   * The number of hits the first `session.searchStream` page requests, exposed
+   * to presentation as injected data. Not per-connection state: every transport
    * (fixture included) reports the same number.
    */
   readonly searchResultLimit: number
@@ -129,23 +128,13 @@ export interface ISessions {
    */
   refresh(): Promise<void>
   /**
-   * Search the Host's visible message-content index. Results stay
-   * request-local; the list snapshot remains the metadata authority.
-   * @param query - non-blank literal phrase.
-   * @param signal - cancellation for a superseded search.
-   * @returns bounded results, or a business/transport error.
+   * Stream ranked content search hits from the Host's index. Results stay request-local; the list
+   * snapshot remains the metadata authority.
+   * @param request - search text, archived-Session choice, and follow-up `expanded`, `seen`, and `continuation` options.
+   * @param signal - cancellation for a superseded search; it closes the Remote stream.
+   * @returns `matches` batches followed by one `done` frame; a transport or Host failure rejects iteration.
    */
-  search(
-    query: string,
-    signal: AbortSignal,
-  ): Promise<RemoteResult<{ items: SessionSearchResultItem[]; hasMore: boolean }>>
-  /**
-   * Delete a Session permanently, with the subagent Sessions it started. Each removal reaches the list through the
-   * Host's removal announcement.
-   * @param sessionId - Session to delete.
-   * @returns the deleted Session identities, or a business/transport error.
-   */
-  delete?(sessionId: SessionId): Promise<RemoteResult<{ readonly deleted: readonly SessionId[] }>>
+  searchStream(request: SessionSearchStreamRequest, signal: AbortSignal): AsyncIterable<SessionSearchFrame>
   /**
    * Fork a session from an exact inclusive prefix of the source; on
    * resolution the child is catalogued and can be explicitly retained.

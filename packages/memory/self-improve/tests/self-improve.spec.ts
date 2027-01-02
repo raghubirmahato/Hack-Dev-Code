@@ -401,7 +401,7 @@ describe('dsh-self-improve policy and worktree runner', () => {
     onTestFinished(async () => {
       await ctx.fiber.dispose()
     })
-    await ctx.plugin(SelfImproveService, { repoRoot: dataRoot })
+    await ctx.use(SelfImproveService, { repoRoot: dataRoot })
 
     const serviceResult = await ctx.selfImprove.run(
       {

@@ -1,6 +1,9 @@
 /** What `patches/chrome-devtools-mcp@1.9.0.patch` adds to the browser server, without a browser. */
 import { EventEmitter } from 'node:events'
-import { describe, expect, it } from 'vitest'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it, onTestFinished } from 'vitest'
 
 /** One rule of the patched server, as far as the tests set it. */
 interface Rule {
@@ -187,5 +190,166 @@ describe('sign-ins in what the patched server shows', () => {
     expect(hideSecrets({ list: [{ name: 'sid', value: 'abc', domain: 'shop' }, { name: 'Authorization', value: 'x' }, { name: 'color', value: 'red' }], headersText: 'Cookie: a' })).toEqual({
       list: [{ name: 'sid', value: '<hidden>', domain: 'shop' }, { name: 'Authorization', value: '<hidden>' }, { name: 'color', value: 'red' }], headersText: '<hidden>',
     })
+  })
+})
+
+it('offers the added tools beside those of the server', async () => {
+  const { createTools } = await import(`${server}../tools/tools.js`) as { createTools: (args: object) => Array<{ name: string }> }
+  const names = createTools({}).map(({ name }) => name)
+  expect(names).toEqual(expect.arrayContaining(['click', 'new_page', 'download_file', 'downloads', 'search_requests', 'use_saved_sign_in']))
+  expect(new Set(names).size).toBe(names.length)
+})
+
+/** One download as the patched server keeps it. */
+interface DownloadRecord { id: string; state: string; name: string; path?: string }
+
+interface Log {
+  records: DownloadRecord[]
+  watch(connection: object, find: (frameId: string) => object | undefined): Promise<void>
+  during(page: object, work: () => Promise<void>): Promise<void>
+  expect(page: object): { within(ms: number): Promise<DownloadRecord | undefined> }
+  settled(records: DownloadRecord | DownloadRecord[], ms: number): Promise<void>
+  cancel(record: DownloadRecord): Promise<void>
+  describe(record: DownloadRecord): string
+  news(): { began: boolean; lines: string[] }
+}
+
+const { DownloadLog, moveDownload, shownAddress, sizeText } = await import(`${server}downloads.js`) as {
+  DownloadLog: new (now?: () => number) => Log
+  moveDownload: (record: DownloadRecord, target: string) => Promise<string>
+  shownAddress: (url: string) => string
+  sizeText: (bytes: number) => string
+}
+
+describe('downloads the patched server keeps', () => {
+  /** A connection to a browser with a page this server opened and one of the person. */
+  async function browser(log: Log) {
+    const sent: Array<{ method: string; params: unknown }> = []
+    const connection = Object.assign(new EventEmitter(), {
+      send: async (method: string, params: unknown) => { sent.push({ method, params }) },
+    })
+    const mine = { mine: true, pptrPage: {} }, persons = { mine: false, pptrPage: {} }
+    await log.watch(connection, frameId => ({ MINE: mine, INNER: mine, PERSON: persons })[frameId])
+    return {
+      connection, sent, mine, persons,
+      begin: (guid: string, frameId = 'MINE', suggestedFilename = 'report.pdf') => {
+        connection.emit('Browser.downloadWillBegin', { guid, frameId, url: 'https://a.example/f?key=secret', suggestedFilename })
+      },
+      progress: (guid: string, state: string, receivedBytes: number, filePath?: string) => {
+        connection.emit('Browser.downloadProgress', { guid, state, totalBytes: 2000, receivedBytes, filePath })
+      },
+    }
+  }
+
+  it('only listens, and tells each download once when it begins and once when it ends', async () => {
+    const log = new DownloadLog()
+    const { sent, begin, progress } = await browser(log)
+    expect(sent).toEqual([{ method: 'Browser.setDownloadBehavior', params: { behavior: 'default', eventsEnabled: true } }])
+    begin('G')
+    progress('G', 'inProgress', 500)
+    const { began, lines } = log.news()
+    expect(began).toBe(true)
+    expect(lines.join('\n')).toMatch(/^Download d1: report\.pdf is running, 25% of 2\.0 KB.*id d1.*Do not click again\.$/u)
+    expect(log.news()).toEqual({ began: false, lines: [] })
+    progress('G', 'completed', 2000, join('folder', 'report (1).pdf'))
+    expect(log.news()).toEqual({ began: false, lines: [`Download d1: report (1).pdf finished, 2.0 KB, saved as ${join('folder', 'report (1).pdf')}.`] })
+  })
+
+  it('takes a download from a frame, a new tab or a tool\'s own action, and leaves the person\'s own unseen', async () => {
+    const log = new DownloadLog()
+    const { connection, persons, begin } = await browser(log)
+    begin('PRIVATE', 'PERSON')
+    begin('UNKNOWN', 'NOWHERE')
+    expect(log.records).toEqual([])
+    begin('G1', 'INNER')
+    connection.emit('Target.targetCreated', { targetInfo: { targetId: 'NEW', openerId: 'MINE' } })
+    begin('G2', 'NEW')
+    await log.during(persons, async () => { begin('G3', 'PERSON') })
+    expect(log.records.map(({ id }) => id)).toEqual(['d1', 'd2', 'd3'])
+  })
+
+  it('says what is known of a download that did not arrive, and of one that waits for the person', async () => {
+    let now = 0
+    const log = new DownloadLog(() => now)
+    const { sent, begin, progress } = await browser(log)
+    const describeLast = () => log.describe(log.records.at(-1)!)
+    begin('G1')
+    progress('G1', 'inProgress', 500)
+    progress('G1', 'canceled', 500)
+    expect(describeLast()).toContain('the connection broke after 500 bytes of 2.0 KB')
+    begin('G2')
+    progress('G2', 'canceled', 0)
+    expect(describeLast()).toContain('without giving a reason')
+    begin('G3')
+    progress('G3', 'inProgress', 2000)
+    now += 11_000
+    expect(describeLast()).toContain('Chrome is probably waiting for the person')
+    begin('G4', 'MINE', 'setup.exe')
+    now += 11_000
+    expect(describeLast()).toContain('nothing came for 11 s')
+    progress('G4', 'completed', 2000, 'setup.exe')
+    expect(describeLast()).toContain('it was not opened or run')
+    begin('G5')
+    const cancelled = log.cancel(log.records.at(-1)!)
+    progress('G5', 'canceled', 0)
+    await cancelled
+    expect(sent.at(-1)).toEqual({ method: 'Browser.cancelDownload', params: { guid: 'G5' } })
+    expect(describeLast()).toBe('Download d5: report.pdf was cancelled.')
+  })
+
+  it('keeps its records when the connection ends, without claiming how a running one went', async () => {
+    const log = new DownloadLog()
+    const first = await browser(log)
+    first.begin('G1')
+    first.progress('G1', 'completed', 2000, 'report.pdf')
+    first.begin('G2')
+    log.news()
+    const second = await browser(log)
+    expect(log.records.map(({ state }) => state)).toEqual(['finished', 'unknown'])
+    expect(log.news().lines).toEqual([expect.stringContaining('look there before starting it again')])
+    // The old connection says nothing any more.
+    first.begin('G3')
+    expect(log.records).toHaveLength(2)
+    second.begin('G4')
+    expect(log.records.at(-1)?.id).toBe('d3')
+  })
+
+  it('waits for the next download of one page, and for running ones to end', async () => {
+    const log = new DownloadLog()
+    const { mine, persons, begin, progress } = await browser(log)
+    const none = log.expect(persons.pptrPage), some = log.expect(mine.pptrPage)
+    begin('G1')
+    expect((await some.within(1_000))?.id).toBe('d1')
+    expect(await none.within(20)).toBeUndefined()
+    await log.settled(log.records, 20)
+    expect(log.records[0]?.state).toBe('running')
+    const ended = log.settled(log.records, 10_000)
+    progress('G1', 'completed', 2000, 'report.pdf')
+    await ended
+    expect(log.records[0]?.state).toBe('finished')
+  })
+
+  it('moves a finished file beside what is there, never over it', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'hackdev-copy-'))
+    onTestFinished(() => { rmSync(folder, { recursive: true, force: true }) })
+    const path = join(folder, 'report.pdf'), target = join(folder, 'project')
+    writeFileSync(path, 'new')
+    mkdirSync(target)
+    writeFileSync(join(target, 'report.pdf'), 'old')
+    const record = { id: 'd1', state: 'finished', name: 'report.pdf', path }
+    // A new folder is made when the path ends like one.
+    expect(await moveDownload(record, join(target, 'sub') + '/')).toBe(join(target, 'sub', 'report.pdf'))
+    expect(existsSync(path)).toBe(false)
+    expect(await moveDownload(record, target)).toBe(join(target, 'report (1).pdf'))
+    expect(record).toMatchObject({ path: join(target, 'report (1).pdf'), name: 'report (1).pdf' })
+    expect(readFileSync(join(target, 'report.pdf'), 'utf8')).toBe('old')
+    expect(readFileSync(record.path, 'utf8')).toBe('new')
+    await expect(moveDownload({ id: 'd2', state: 'finished', name: 'x' }, target)).rejects.toThrow('does not tell where')
+  })
+
+  it('shows an address without what may hold a key', () => {
+    expect(shownAddress('https://me:pw@a.example/f.pdf?token=x#y')).toBe('https://a.example/f.pdf')
+    expect(shownAddress('data:text/plain;base64,c2VjcmV0')).toBe('data:text/plain\u2026')
+    expect([0, 999, 1500, 430_000_000, 1_400_000_000].map(sizeText)).toEqual(['0 bytes', '999 bytes', '1.5 KB', '430 MB', '1.4 GB'])
   })
 })

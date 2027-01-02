@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-ui-session-panel",
   "description": "Floating Session panel opened from the Session header, composed of sections that plugins register",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
@@ -36,6 +36,7 @@
   },
   "devDependencies": {
     "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/dsh-api-remote-access": "workspace:*",
     "@hackdevcode/dsh-api-remotes": "workspace:*",
     "@hackdevcode/dsh-api-session-controller": "workspace:*",
     "@hackdevcode/dsh-api-workspace-controller": "workspace:*",
@@ -50,6 +51,7 @@
     "@hackdevcode/dsh-client-ui-renderer": "workspace:*",
     "@hackdevcode/dsh-client-ui-session": "workspace:*",
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
+    "@hackdevcode/dsh-client-ui-workspace": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
     "@hackdevcode/dsh-util-workspace-path": "workspace:*",
     "@hackdevcode/dsh-working-directory": "workspace:*",

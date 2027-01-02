@@ -1,6 +1,6 @@
 /** Source-safe browser registration of the mods band: the Remote stream behind a store, the dock entry, the press. */
 
-import type { Context } from '@hackdevcode/cordis'
+import type { Context, FiberState } from '@hackdevcode/cordis'
 import type {} from '@hackdevcode/dsh-api-remotes/client'
 import type {} from '@hackdevcode/dsh-api-session-controller/client'
 import type {} from '@hackdevcode/dsh-client-locale/client'
@@ -12,6 +12,9 @@ import type { SessionId } from '@hackdevcode/dsh-session/types'
 import type { TypertRemoteContribution } from '@hackdevcode/dsh-typert-protocol'
 import { Band, type BandInjected } from './Band.tsx'
 import { en, NS, type ModsBandKey } from './locales.ts'
+
+/** Value mirror of the `FiberState.FAILED` const enum member, which has no runtime object to import. */
+const FIBER_FAILED = 3 as FiberState.FAILED
 
 declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
@@ -116,13 +119,12 @@ function registerUi(ctx: Context): void {
  */
 export async function mountModsBand(ctx: Context, contribution: TypertRemoteContribution): Promise<() => Promise<void>> {
   const disposeRemote = await ctx.remote.$mount(contribution)
-  const ui = ctx.inject(['remote.claudeCodeMods', 'slots', 'locale'], registerUi)
-  try {
-    await ui
-  } catch (error) {
+  const ui = ctx.inject(['remote:claudeCodeMods', 'slots', 'locale'], registerUi)
+  const settled = await ui.settle()
+  if (settled.state === FIBER_FAILED) {
     await ui.dispose()
     await disposeRemote()
-    throw error
+    throw settled.reason
   }
   return async () => {
     await ui.dispose()

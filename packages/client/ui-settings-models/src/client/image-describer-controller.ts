@@ -99,7 +99,7 @@ export class ImageDescriberController {
 
   /**
    * @param scope - bound `llm-vision-bridge` settings scope.
-   * @param ctx - this plugin's context; its `remote.session` answers the model catalog.
+   * @param ctx - this plugin's context; its `remote:session` answers the model catalog.
    */
   constructor(private readonly scope: SettingsFormScope<ImageDescriberSettings>, private readonly ctx: ClientContext) {
     this.store = createSnapshotStore(this.projection())

@@ -3,7 +3,7 @@ import type {
   AssistantBlock, ConversationLocation, ConversationMatch,
   ConversationNodeContext, ConversationNodeDefinition,
 } from '@hackdevcode/dsh-client-ui-conversation/client'
-import type { StreamChunk } from '@hackdevcode/dsh-llm'
+import type { StreamChunk } from '@hackdevcode/dsh-llm/types'
 import type {} from '@hackdevcode/dsh-llm-retry/types'
 import type { SessionEvent } from '@hackdevcode/dsh-session/types'
 import type { AssistantChatData } from '../contract/chat-nodes.ts'

@@ -33,7 +33,7 @@ describe('hackdev audit verify', () => {
     roots.push(dir)
     const filePath = join(dir, 'audit.jsonl')
     const ctx = new Context()
-    await ctx.plugin(AuditLogService, { filePath })
+    await ctx.use(AuditLogService, { filePath })
     await ctx.auditLog.recordToolCall({
       tool: 'read_file',
       argumentHash: hashArguments({ path: 'README.md' }),
@@ -70,7 +70,7 @@ describe('hackdev audit verify', () => {
     roots.push(dir)
     const validPath = join(dir, 'valid.jsonl')
     const ctx = new Context()
-    await ctx.plugin(AuditLogService, { filePath: validPath })
+    await ctx.use(AuditLogService, { filePath: validPath })
     await ctx.auditLog.recordToolCall({
       tool: 'read_file', argumentHash: hashArguments({ path: 'a.ts' }), decision: 'allow', approver: 'policy', resultStatus: 'ok',
     })

@@ -204,6 +204,7 @@ export function stripNonEnglishTypeScript(content: string, relativePath: string)
   if (isLocaleModule) {
     let hasEn = false
     const nonEnDecls: ts.VariableStatement[] = []
+    const removed: { start: number; end: number }[] = []
     for (const stmt of sf.statements) {
       if (!ts.isVariableStatement(stmt)) continue
       for (const decl of stmt.declarationList.declarations) {
@@ -217,11 +218,17 @@ export function stripNonEnglishTypeScript(content: string, relativePath: string)
         const start = decl.getFullStart()
         let end = decl.getEnd()
         while (end < out.length && (out[end] === '\r' || out[end] === '\n')) end += 1
-        edits.push({ start, end, replacement: '\n' })
+        // Neighbouring dictionaries share the blank line between them; one joined edit keeps
+        // `applyEdits` from dropping every second one as an overlap.
+        const last = removed.at(-1)
+        if (last !== undefined && start <= last.end) last.end = Math.max(last.end, end)
+        else removed.push({ start, end })
       }
+      for (const range of removed) edits.push({ ...range, replacement: '\n' })
     }
     // Rewrite `keyof typeof zh` -> `keyof typeof en` and `Record<keyof typeof zh, ...>` -> `typeof en`.
     const visitType = (node: ts.Node): void => {
+      if (ts.isVariableStatement(node) && nonEnDecls.includes(node)) return
       if (ts.isTypeQueryNode(node) && ts.isIdentifier(node.exprName) && NON_ENGLISH_LOCALE_IDS.has(node.exprName.text) && hasEn) {
         edits.push({ start: node.exprName.getStart(sf), end: node.exprName.getEnd(), replacement: 'en' })
       }

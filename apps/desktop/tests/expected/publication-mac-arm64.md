@@ -16,7 +16,6 @@ After checking the details below, click **Review deployments**, select <code>des
 | Update YAML | <a href="https&#58;//example.com/dsh-desk/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/feeds/mac-arm64/nightly-mac.yml">https&#58;//example.com/dsh-desk/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/feeds/mac-arm64/nightly-mac.yml</a><br>This publication updates the file; before approval it may not exist yet or may still point at an older release. |
 | Packaging source | <a href="https&#58;//github.com/owner/repo/actions/runs/10/attempts/2">View packaging run #10 · attempt 2</a><br>Source: <code>master @ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb</code><br>Packaging machine: <code>fixture-runner</code> |
 | Signature and notarization | DMG verified<br>App inside the ZIP verified |
-| Git tag | Not created (test environment) |
 
 ### After approval
 

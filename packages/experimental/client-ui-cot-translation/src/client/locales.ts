@@ -7,10 +7,12 @@ export const NS = 'cotTranslation'
 /** English copy and key source. */
 export const en = {
   provider: 'Translation service', google: 'Google', bing: 'Bing',
-  deepseekAccount: 'DeepSeek Flash — account (paid)', deepseekOfficial: 'DeepSeek Flash — official API (paid)',
+  selectedModel: 'Selected model',
   providerUnavailableOption: '{provider} — unavailable',
-  providerUnavailable: 'This provider is unavailable. Configure your DeepSeek account or official API provider, or choose an available service.',
-  paidNotice: 'Each uncached fragment sends a separate paid DeepSeek Flash request through the selected account or official API credentials. Reopening reasoning reuses saved results; changing the provider, language, source text, or request settings may send a new paid request.',
+  providerUnavailable: 'The model service is disabled. Choose Bing or Google, or enable the model service.',
+  modelFailed: 'Model translation failed. Showing the original. Check your credentials and the translation model in cordis.patch.yml.',
+  modelNotice: 'Each uncached fragment is sent in a separate request to the translation model you choose on this page. The model provider may charge for these requests. Reopening reasoning reuses saved results when the text, languages, model and request settings match.',
+  modelHint: 'Translation model settings apply only after you choose “{selectedModel}” as the translation service and save.',
   anonymousNotice: 'Bing and Google need no translation login or API key. Their anonymous endpoints may reject or limit requests.', targetLanguage: 'Target language',
   targetLanguageHint: 'auto follows the UI language; language codes such as en, ja, and fr also work.',
   privacy: 'Expanded reasoning is sent to the selected service. It may contain private code or conversation details.',

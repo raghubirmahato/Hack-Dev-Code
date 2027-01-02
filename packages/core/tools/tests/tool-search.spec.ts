@@ -32,11 +32,11 @@ function plainTool(name: string, description: string) {
 async function setup() {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt, {})
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   const agent = { id: brandString<SessionId>('searcher') } as Agent
   let counter = 0
   const search = async (query: string, limit?: number) => {

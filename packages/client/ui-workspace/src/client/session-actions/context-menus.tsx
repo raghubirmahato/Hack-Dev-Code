@@ -7,11 +7,12 @@ import type { MenuAction, MenuContribution, ContextMenuTargetMap } from '@hackde
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import type {} from '@hackdevcode/dsh-client-ui-session-status/client'
 import type {
-  ArchiveSessionInjected, ForkSessionInjected, PinSessionInjected, RenameSessionInjected, SessionIdInjected,
+  ArchiveSessionInjected, DeleteSessionInjected, ForkSessionInjected, PinSessionInjected, RenameSessionInjected,
+  SessionIdInjected,
 } from '../contract/slots.ts'
 
 type Actions = Omit<PinSessionInjected & ArchiveSessionInjected, 'hooks'>
-  & ForkSessionInjected & RenameSessionInjected & SessionIdInjected
+  & ForkSessionInjected & RenameSessionInjected & SessionIdInjected & DeleteSessionInjected
   & { readonly markSession: (sessionId: SessionId, unread: boolean) => void }
   & { readonly requestSessionDelete?: (sessionId: SessionId, displayTitle: string) => void }
 
@@ -89,10 +90,12 @@ export function registerSessionMenus(ctx: Context, actions: Actions): void {
       run: () => { (restoring ? actions.unarchiveSession : actions.archiveSession)(target.sessionId) },
     }]
   })
-  const requestDelete = actions.requestSessionDelete
-  if (requestDelete === undefined) return
-  register('delete', 700, ['session/delete'], target => allowed(target, 'session/delete') ? [{
-    id: 'delete', label: t('menu.deleteSession'), icon: { key: 'workspace.delete' }, danger: true, afterContent: true,
-    run: () => { requestDelete(target.sessionId, target.displayTitle) },
-  }] : [])
+  // Same group as archive, after it; offered only where the Host's Session storage supports deletion.
+  register('delete', 700, ['workspace/deleteSession'], (target) => {
+    if (!ctx.workspaces.list.getSnapshot().capabilities.sessionDelete || !allowed(target, 'workspace/deleteSession')) return []
+    return [{
+      id: 'delete', label: t('menu.deleteSession'), icon: { key: 'workspace.delete' }, danger: true, afterContent: true,
+      run: () => { actions.requestSessionDelete(target.sessionId) },
+    }]
+  })
 }

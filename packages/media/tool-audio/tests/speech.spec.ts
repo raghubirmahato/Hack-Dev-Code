@@ -51,13 +51,13 @@ async function host(): Promise<{ ctx: Context; dir: string }> {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-speech-'))
   const ctx = new Context()
   cleanups.push(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }), () => ctx.fiber.dispose())
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(LocalFileSystem)
-  await ctx.plugin(WorkingDirectory)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(LocalFileSystem)
+  await ctx.use(WorkingDirectory)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   return { ctx, dir }
 }
 
@@ -110,7 +110,7 @@ describe('create_speech', () => {
 
   it('exists only while a speech service is mounted', async () => {
     const { ctx } = await host()
-    await ctx.plugin(ToolAudio)
+    await ctx.use(ToolAudio)
     expect(ctx.tools.get('read_audio')).toBeDefined()
     expect(ctx.tools.get('create_speech')).toBeUndefined()
     ;(ctx.provide as (name: string, value: unknown) => void)('textToSpeech', speech())

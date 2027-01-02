@@ -12,7 +12,7 @@ import type { Session } from '@hackdevcode/dsh-session'
 import type { KnowledgeStore } from './store.ts'
 import { contentStems, gistOf } from './text.ts'
 
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface LlmRequestPurposeMap {
     /** Takes notes on a source being studied. */
     'study-notes': true

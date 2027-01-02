@@ -131,12 +131,13 @@ describe('skill-filesystem watcher failures', () => {
     const root = join(alias, '.dsh/skills')
     await writeSkill(root, 'canonical-skill')
     const ctx = new Context()
-    await ctx.plugin(SkillRegistry)
-    const fiber = await ctx.plugin(SkillFileSystem, {
+    await ctx.use(SkillRegistry)
+    const fiber = ctx.use(SkillFileSystem, {
       dshHome: join(alias, '.dsh'),
       agentsHome: join(alias, '.agents'),
       watch: true,
     })
+    await fiber
 
     expect((await ctx.skills.list()).map(skill => skill.name)).toEqual(['canonical-skill'])
     expect(watcherHarness.watchers[0]?.path).toBe(await realpath(root))
@@ -151,13 +152,14 @@ describe('skill-filesystem watcher failures', () => {
     await writeSkill(target, 'linked-skill')
     await symlink(target, alias, process.platform === 'win32' ? 'junction' : 'dir')
     const ctx = new Context()
-    await ctx.plugin(SkillRegistry)
-    const fiber = await ctx.plugin(SkillFileSystem, {
+    await ctx.use(SkillRegistry)
+    const fiber = ctx.use(SkillFileSystem, {
       includeDefaultRoots: false,
       customSkillDirs: [alias],
       watch: true,
       watchFollowSymlinks: false,
     })
+    await fiber
 
     try {
       expect((await ctx.skills.list()).map(skill => skill.name)).toEqual(['linked-skill'])
@@ -173,14 +175,15 @@ describe('skill-filesystem watcher failures', () => {
   it('ignores missing-path probes until the observed path actually changes', async () => {
     const home = await tempDir('skill-watch-missing-stable')
     const ctx = new Context()
-    await ctx.plugin(SkillRegistry)
-    const fiber = await ctx.plugin(SkillFileSystem, {
+    await ctx.use(SkillRegistry)
+    const fiber = ctx.use(SkillFileSystem, {
       dshHome: join(home, '.dsh'),
       agentsHome: join(home, '.agents'),
       claudeHome: join(home, '.claude'),
       watch: true,
       watchPollIntervalMs: 10,
     })
+    await fiber
     expect(await ctx.skills.snapshot()).toEqual({ skills: [], complete: true })
     expect(watcherHarness.watchFiles).toHaveLength(3)
     let invalidations = 0
@@ -207,8 +210,8 @@ describe('skill-filesystem watcher failures', () => {
     )
     watcherHarness.closeErrors = 1
     const ctx = new Context()
-    await ctx.plugin(SkillRegistry)
-    const fiber = await ctx.plugin(SkillFileSystem, {
+    await ctx.use(SkillRegistry)
+    const fiber = ctx.use(SkillFileSystem, {
       dshHome: join(home, '.dsh'),
       agentsHome: join(home, '.agents'),
       watch: true,
@@ -217,6 +220,7 @@ describe('skill-filesystem watcher failures', () => {
       watchPollIntervalMs: 10,
       watchStabilityThresholdMs: 20,
     })
+    await fiber
 
     expect(await ctx.skills.snapshot()).toMatchObject({
       skills: [{ name: 'retry-skill' }],
@@ -248,14 +252,15 @@ describe('skill-filesystem watcher failures', () => {
     const root = join(home, '.dsh/skills')
     await writeSkill(root, 'watched-skill')
     const ctx = new Context()
-    await ctx.plugin(SkillRegistry)
-    const fiber = await ctx.plugin(SkillFileSystem, {
+    await ctx.use(SkillRegistry)
+    const fiber = ctx.use(SkillFileSystem, {
       dshHome: join(home, '.dsh'),
       agentsHome: join(home, '.agents'),
       watch: true,
       watchPollIntervalMs: 10,
       watchStabilityThresholdMs: 20,
     })
+    await fiber
     expect((await ctx.skills.list()).map(skill => skill.name)).toEqual(['watched-skill'])
     let invalidations = 0
     ctx.on('skills/change', () => { invalidations += 1 })
@@ -295,14 +300,15 @@ describe('skill-filesystem watcher failures', () => {
     const root = join(home, '.dsh/skills')
     await writeSkill(root, 'removed-skill')
     const ctx = new Context()
-    await ctx.plugin(SkillRegistry)
-    const fiber = await ctx.plugin(SkillFileSystem, {
+    await ctx.use(SkillRegistry)
+    const fiber = ctx.use(SkillFileSystem, {
       dshHome: join(home, '.dsh'),
       agentsHome: join(home, '.agents'),
       watch: true,
       watchPollIntervalMs: 10,
       watchStabilityThresholdMs: 20,
     })
+    await fiber
 
     expect((await ctx.skills.list()).map(skill => skill.name)).toEqual(['removed-skill'])
     const original = watcherHarness.watchers[0]
@@ -323,14 +329,15 @@ describe('skill-filesystem watcher failures', () => {
     const root = join(home, '.dsh/skills')
     await writeSkill(root, 'old-skill')
     const ctx = new Context()
-    await ctx.plugin(SkillRegistry)
-    const fiber = await ctx.plugin(SkillFileSystem, {
+    await ctx.use(SkillRegistry)
+    const fiber = ctx.use(SkillFileSystem, {
       dshHome: join(home, '.dsh'),
       agentsHome: join(home, '.agents'),
       watch: true,
       watchPollIntervalMs: 10,
       watchStabilityThresholdMs: 20,
     })
+    await fiber
 
     expect((await ctx.skills.list()).map(skill => skill.name)).toEqual(['old-skill'])
     const original = watcherHarness.watchers[0]
@@ -358,7 +365,7 @@ describe('skill-filesystem watcher failures', () => {
     await writeSkill(root, 'racing-skill')
     watcherHarness.deferredReady = 1
     const ctx = new Context()
-    await ctx.plugin(SkillRegistry)
+    await ctx.use(SkillRegistry)
     let provider!: InstanceType<typeof SkillFileSystem.FileSystemSkillProvider>
     const disposeProvider = ctx.skills.registerProvider((control) => {
       provider = new SkillFileSystem.FileSystemSkillProvider(ctx, control, {
@@ -395,7 +402,7 @@ describe('skill-filesystem watcher failures', () => {
     }
     watcherHarness.statGates.push(statGate)
     const ctx = new Context()
-    await ctx.plugin(SkillRegistry)
+    await ctx.use(SkillRegistry)
     let provider!: InstanceType<typeof SkillFileSystem.FileSystemSkillProvider>
     const disposeProvider = ctx.skills.registerProvider((control) => {
       provider = new SkillFileSystem.FileSystemSkillProvider(ctx, control, {
@@ -426,7 +433,7 @@ describe('skill-filesystem watcher failures', () => {
     await writeSkill(root, 'rejected-skill')
     watcherHarness.deferredReady = 1
     const ctx = new Context()
-    await ctx.plugin(SkillRegistry)
+    await ctx.use(SkillRegistry)
     let provider!: InstanceType<typeof SkillFileSystem.FileSystemSkillProvider>
     const disposeProvider = ctx.skills.registerProvider((control) => {
       provider = new SkillFileSystem.FileSystemSkillProvider(ctx, control, {
@@ -456,7 +463,7 @@ describe('skill-filesystem watcher failures', () => {
     const root = join(home, '.dsh/skills')
     await writeSkill(root, 'closing-skill')
     const ctx = new Context()
-    await ctx.plugin(SkillRegistry)
+    await ctx.use(SkillRegistry)
     let provider!: InstanceType<typeof SkillFileSystem.FileSystemSkillProvider>
     const disposeProvider = ctx.skills.registerProvider((control) => {
       provider = new SkillFileSystem.FileSystemSkillProvider(ctx, control, {
@@ -497,8 +504,8 @@ describe('skill-filesystem watcher failures', () => {
     await writeFile(join(project, '.cursor/rules/sub/first.mdc'), '---\ndescription: First\n---\n\nBody.\n')
 
     const ctx = new Context()
-    await ctx.plugin(SkillRegistry)
-    const fiber = await ctx.plugin(SkillFileSystem, {
+    await ctx.use(SkillRegistry)
+    const fiber = ctx.use(SkillFileSystem, {
       dshHome: join(dir, '.dsh'),
       agentsHome: join(dir, '.agents'),
       claudeHome: join(dir, '.claude'),
@@ -506,6 +513,7 @@ describe('skill-filesystem watcher failures', () => {
       watchPollIntervalMs: 10,
       watchStabilityThresholdMs: 20,
     })
+    await fiber
 
     expect((await ctx.skills.list({ cwd: project })).map(skill => skill.name)).toEqual([
       'claude-one',

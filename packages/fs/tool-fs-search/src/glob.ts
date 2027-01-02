@@ -120,6 +120,11 @@ function capitalizedExtensionGlob(pattern: string): string | undefined {
   return `${stem}${extensions.length === 1 ? capitals : `{${capitals}}`}`
 }
 
+/** The non-empty lines of a ripgrep listing. */
+function splitLines(stdout: string): string[] {
+  return stdout.split('\n').filter(line => line.length > 0)
+}
+
 /**
  * Build the fixed `rg --files` argv for one `glob` call. Every
  * model-controlled value ({@link GlobInput.pattern}, {@link GlobInput.path})
@@ -179,6 +184,21 @@ export function buildGlobCommand(input: GlobInput): string[] {
   ]
   if (input.path !== undefined) parts.push('--', input.path)
   return parts
+}
+
+/**
+ * Build the argv that lists every file the ignore rules keep below the same search root. A positive glob makes ripgrep
+ * list files that an ignore rule names, and the local filter cannot read an execution host's ignore files, so a search
+ * there is compared with this listing.
+ * @param input - the validated arguments.
+ * @returns the complete ripgrep argument vector (excluding the binary itself).
+ */
+export function buildKeptFilesCommand(input: GlobInput): string[] {
+  return [
+    '--files', '--hidden',
+    ...[...GLOB_VCS_EXCLUDES, ...GLOB_DEFAULT_EXCLUDES].flatMap(name => [`--glob=!**/${name}`, `--glob=!**/${name}/**`]),
+    ...input.path !== undefined ? ['--', input.path] : [],
+  ]
 }
 
 /**
@@ -560,7 +580,13 @@ export function applyGlobTool(ctx: Context, caps: GlobToolCaps): void {
             workdir === undefined ? undefined : { workdir, ...cwd !== undefined ? { cwd } : {} })
           : searchExecHost(exec, host, 'glob', argv, caps.rawOutputMaxBytes)
       }
-      const { attempt, run, found } = await runAttempts(attempts, start, stdout => stdout.split('\n').filter(line => line.length > 0))
+      const { attempt, run, found: matched } = await runAttempts(attempts, start, splitLines)
+      let found = matched
+      if (host !== undefined && input.includeIgnored !== true && matched.length > 0) {
+        const kept = await searchExecHost(exec, host, 'glob', buildKeptFilesCommand(input), caps.rawOutputMaxBytes)
+        const names = new Set(splitLines(kept.stdout))
+        found = matched.filter(line => names.has(line))
+      }
       const searched = attempt.cwd ?? attempt.path
       const root = searched === undefined ? '.' : toWorkdirRelative(searched, run.workdir)
       const all = found.map(line => toWorkdirRelative(attemptPath(attempt, line), run.workdir))

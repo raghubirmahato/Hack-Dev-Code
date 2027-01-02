@@ -96,8 +96,8 @@ function platform(overrides: Record<string, Route> = {}) {
 async function mount(input: Record<string, unknown> = {}, overrides: Record<string, Route> = {}) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(Http)
-  await ctx.plugin(Satori)
+  await ctx.use(Http)
+  await ctx.use(Satori)
   const routes = platform(overrides)
   // The plugin's hook types speak undici's `WebSocket`; this fake only has to stay open.
   ctx.on('http/websocket', (() => new Socket()) as never)
@@ -116,7 +116,7 @@ async function mount(input: Record<string, unknown> = {}, overrides: Record<stri
     return await routes.handler(call)
   })
   const config: LarkConfig = Config({ appId: 'cli_lark', appSecret: 'secret', ...input } as LarkConfig)
-  await ctx.plugin(LarkBot, config)
+  await ctx.use(LarkBot, config)
   const bot = ctx.bots[0] as LarkBot
   return { ctx, bot, config, calls: routes.calls }
 }
@@ -185,7 +185,7 @@ describe('LarkBot shell', () => {
       '/open-apis/im/v1/chats/oc_probe/members': () => Response.json({
         code: 0,
         data: {
-          items: [{ member_id: 'ou_a', name: '张三', member_id_type: 'open_id' }, { name: 'no id' }],
+          items: [{ member_id: 'ou_a', name: '\u5f20\u4e09', member_id_type: 'open_id' }, { name: 'no id' }],
           has_more: true,
           page_token: 'p2',
         },
@@ -193,7 +193,7 @@ describe('LarkBot shell', () => {
     })
     const page = await bot.members({ id: 'oc_probe', type: 'group' })
     // The id a mention addresses is the `open_id`, and a member reported without one addresses nobody.
-    expect(page.data).toEqual([{ id: 'ou_a', name: '张三' }])
+    expect(page.data).toEqual([{ id: 'ou_a', name: '\u5f20\u4e09' }])
     expect(page.next).toBe('p2')
     expect(calls.filter(call => call.path.endsWith('/members'))).toHaveLength(1)
   })
@@ -203,14 +203,14 @@ describe('LarkBot shell', () => {
       '/open-apis/im/v1/chats/oc_probe/members': () => Response.json({
         code: 0,
         data: {
-          items: [{ member_id: 'ou_a', name: '张三', member_id_type: 'open_id' }],
+          items: [{ member_id: 'ou_a', name: '\u5f20\u4e09', member_id_type: 'open_id' }],
           has_more: false,
         },
       }),
     })
     const thread = bot.threadChat({ id: 'oc_probe', type: 'group' }, 'om_root')!
     const page = await bot.members(thread)
-    expect(page).toEqual({ data: [{ id: 'ou_a', name: '张三' }] })
+    expect(page).toEqual({ data: [{ id: 'ou_a', name: '\u5f20\u4e09' }] })
     expect(calls.filter(call => call.path === '/open-apis/im/v1/chats/oc_probe/members')).toHaveLength(1)
   })
 

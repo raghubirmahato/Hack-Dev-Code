@@ -16,6 +16,8 @@ export interface TreeCheckpoint {
   turn: number
   before: string
   after: string
+  /** The directory the turn worked in; older records, which lack it, mean the Session's first directory. */
+  cwd?: string
 }
 
 /**
@@ -31,6 +33,8 @@ export interface FilesCheckpoint {
   kind: 'files'
   /** Slash-separated paths relative to the working directory, with their content before the turn. */
   files: { path: string; before: FileBefore }[]
+  /** The directory the turn worked in; older records, which lack it, mean the Session's first directory. */
+  cwd?: string
 }
 
 /** One recorded turn of a Session's checkpoint index. */
@@ -108,6 +112,7 @@ function parseCheckpoint(value: unknown): Checkpoint | undefined {
   const line = value as Record<string, unknown>
   const { seq, turn } = line
   if (typeof seq !== 'number' || typeof turn !== 'number') return undefined
+  const place = typeof line['cwd'] === 'string' ? { cwd: line['cwd'] } : {}
   if (line['kind'] === 'files') {
     if (!Array.isArray(line['files'])) return undefined
     const files: FilesCheckpoint['files'] = []
@@ -117,10 +122,10 @@ function parseCheckpoint(value: unknown): Checkpoint | undefined {
       if (typeof path !== 'string' || !(before === null || typeof before === 'string')) return undefined
       files.push({ path, before })
     }
-    return { seq, turn, kind: 'files', files }
+    return { seq, turn, kind: 'files', files, ...place }
   }
   const { before, after } = line
-  return typeof before === 'string' && typeof after === 'string' ? { seq, turn, before, after } : undefined
+  return typeof before === 'string' && typeof after === 'string' ? { seq, turn, before, after, ...place } : undefined
 }
 
 /**
@@ -139,6 +144,23 @@ export async function copyCheckpoints(directory: string, from: string, to: strin
 /** Whether a checkpoint records a turn outside a git repository. */
 function isFiles(checkpoint: Checkpoint): checkpoint is FilesCheckpoint {
   return 'kind' in checkpoint
+}
+
+/**
+ * The turns after a point by the directory they worked in, since a Session can move to another one.
+ * @param checkpoints - the Session's recorded turns.
+ * @param afterTurn - the last turn to keep.
+ * @param first - the directory of records that name none.
+ * @returns the later turns of each directory.
+ */
+export function laterByDirectory(checkpoints: readonly Checkpoint[], afterTurn: number, first: string): Map<string, Checkpoint[]> {
+  const places = new Map<string, Checkpoint[]>()
+  for (const checkpoint of checkpoints) {
+    if (checkpoint.turn <= afterTurn) continue
+    const place = checkpoint.cwd ?? first
+    places.set(place, [...places.get(place) ?? [], checkpoint])
+  }
+  return places
 }
 
 /**

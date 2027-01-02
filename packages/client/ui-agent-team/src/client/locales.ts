@@ -17,6 +17,7 @@ export const en = {
   'mode.off': 'Off',
   'mode.description': 'Coordinate work and progress across agents with a shared task board for better results on complex tasks, with correspondingly higher token costs.',
   'mode.failed': 'Could not confirm the agent teamwork setting was saved. Try again: {message}',
+  'mode.defaultFailed': 'Team mode changed for this session. Could not confirm the default was saved for new sessions.',
   'disable.title': 'Disable agent teamwork?',
   'disable.description': 'Disabling agent teamwork during a conversation stops the use of shared task tools and team coordination instructions.',
   'disable.warning': 'Disabling it may affect cache reuse, increase subsequent token usage and costs, and affect collaboration on the current task.',

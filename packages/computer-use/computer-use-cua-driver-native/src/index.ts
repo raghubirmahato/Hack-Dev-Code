@@ -194,7 +194,7 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
   let driver: NativeDriver | undefined
   // Cordis announces disposal before it awaits asynchronous plugin startup.
   ctx.on('internal/plugin', (fiber) => {
-    if (fiber === ctx.fiber && fiber.uid === null) lifetime.abort()
+    if (fiber === ctx.fiber && fiber.isDisposed) lifetime.abort()
   }, { global: true })
   // A Host started over SSH or as a service takes the display from the person's running desktop session. A service that
   // starts with the login, or at boot, comes before the desktop: its tools are added once the desktop is there.
@@ -213,7 +213,7 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
         driver.uniffiDestroy()
       }
     }
-    const mount = () => ctx.plugin({
+    const mount = () => ctx.use({
       name: 'computer-use-cua-driver-native-runtime',
       inject: ['tools', 'systemPrompt'],
       apply: mountRuntime,

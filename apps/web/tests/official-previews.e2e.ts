@@ -21,7 +21,7 @@ const excludedPackages = packages.filter(pkg => HIDDEN_BUNDLES.has(pkg.name))
 const expectedPath = fileURLToPath(new URL('./expected/official-previews/inventory.expected.md', import.meta.url))
 const labels = {
   en: { plugins: 'Plugins', settings: 'Settings', general: 'General', light: 'Light', dark: 'Dark' },
-  zh: { plugins: '插件', settings: '设置', general: '通用设置', light: '浅色', dark: '深色' },
+  zh: { plugins: 'Plugins', settings: 'Settings', general: 'General', light: 'Light', dark: 'Dark' },
 } as const
 
 /** Select the product theme through Settings rather than mutating CSS or settings storage. */

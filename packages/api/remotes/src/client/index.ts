@@ -9,6 +9,7 @@ import commandsRemote from '@hackdevcode/dsh-commands/remote'
 import agentTeamsRemote from '@hackdevcode/dsh-agent-team/remote'
 export type {} from '@hackdevcode/dsh-agent-team/remote'
 import accountRemote from '@hackdevcode/dsh-deepseek-account/remote'
+import accountNotificationsRemote from '@hackdevcode/dsh-deepseek-account-notifications/remote'
 import settingsControllerRemote from '@hackdevcode/dsh-api-settings-controller/remote'
 import officeKitRemote from '@hackdevcode/dsh-office-kit/remote'
 import goalsRemote from '@hackdevcode/dsh-goal/remote'
@@ -76,6 +77,7 @@ export type {} from '@hackdevcode/dsh-commands/remote'
 export type {} from '@hackdevcode/dsh-web/remote'
 export type {} from '@hackdevcode/dsh-api-settings-controller/remote'
 export type {} from '@hackdevcode/dsh-deepseek-account/remote'
+export type {} from '@hackdevcode/dsh-deepseek-account-notifications/remote'
 export type {} from '@hackdevcode/dsh-goal/remote'
 export type {} from '@hackdevcode/dsh-schedule/remote'
 export type {} from '@hackdevcode/dsh-office-kit/remote'
@@ -215,6 +217,7 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
   try {
     for (const contribution of [
       productAnalyticsRemote, agentPresetsRemote, commandsRemote, agentTeamsRemote, settingsControllerRemote, accountRemote,
+      accountNotificationsRemote,
       goalsRemote, llmRemote, llmUsageRemote, shellSudoRemote, dynamicRemote, scheduleRemote,
       customizeRemote, pluginInventoryRemote, pluginManagerRemote, mcpManagerRemote, pluginMarketRemote, pluginRegistryProbeRemote,
       connectorAccountsRemote,

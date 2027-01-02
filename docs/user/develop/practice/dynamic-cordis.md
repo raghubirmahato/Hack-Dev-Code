@@ -4,7 +4,7 @@ Standard and Creator modes provide [Plugin Manager](../../../../packages/boot/pl
 
 ## Connect an MCP server
 
-Start the Web profile and select Creator mode. With a reachable Streamable HTTP MCP server that exposes `ping`, send this prompt using its actual endpoint:
+Start the Web profile and select Agent Mode. With a reachable Streamable HTTP MCP server that exposes `ping`, send this prompt using its actual endpoint:
 
 > Configure the MCP server at `<endpoint>` in this profile as `demo`. Make its tools available now, then call its ping tool and tell me the result.
 

@@ -1,3 +1,5 @@
+import { AuxiliaryModel } from '@hackdevcode/dsh-auxiliary-model'
+import * as ModelSlot from '@hackdevcode/dsh-auxiliary-model/slot'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import Loader from '@hackdevcode/cordis-plugin-loader'
@@ -79,7 +81,7 @@ async function loadComposition(
 
   context = new Context()
   context.baseUrl = pathToFileURL(root).href + '/'
-  await context.plugin(Loader)
+  await context.use(Loader)
   context.loader.builtins.include = Include
   const modules = new Map<string, unknown>([
     ['@hackdevcode/dsh-llm', LlmRuntime],
@@ -141,9 +143,16 @@ describe('session-title Loader composition', () => {
       'maxInputBytes: 1000',
       'maxOutputTokens: 32',
       'timeoutMs: 1000',
-      "provider: 'title-route'",
-      "model: 'title-model'",
-    ])
+    ], [
+      "- name: '@hackdevcode/dsh-auxiliary-model'",
+      '- id: auxiliary-model-session-title',
+      "  name: '@hackdevcode/dsh-auxiliary-model/slot'",
+      '  config:',
+      '    model: { provider: title-route, model: title-model }',
+    ], new Map<string, unknown>([
+      ['@hackdevcode/dsh-auxiliary-model', AuxiliaryModel],
+      ['@hackdevcode/dsh-auxiliary-model/slot', ModelSlot],
+    ]))
     const unloaded = [...ctx.loader.entries()]
       .filter(entry => entry.fiber === undefined && !entry.disabled)
       .map(entry => entry.options.name)

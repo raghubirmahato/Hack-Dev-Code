@@ -85,6 +85,8 @@ describe('daemon unattended preset on schedule-started Sessions', () => {
         return found
       },
       () => ctx.get('sessionController'),
+      () => Promise.resolve(undefined),
+      () => Promise.resolve(),
     )
     onTestFinished(() => runtime.dispose())
 

@@ -27,9 +27,9 @@ async function tempHome(): Promise<string> {
 async function withStore<T>(kind: 'jsonl' | 'sqlite', root: string, use: (ctx: Context) => Promise<T>): Promise<T> {
   const ctx = new Context()
   try {
-    await ctx.plugin(SessionStore)
-    if (kind === 'jsonl') await ctx.plugin(Jsonl, { root, compression: 'zstd' })
-    else await ctx.plugin(Sqlite, { root, compression: 'zstd' })
+    await ctx.use(SessionStore)
+    if (kind === 'jsonl') await ctx.use(Jsonl, { root, compression: 'zstd' })
+    else await ctx.use(Sqlite, { root, compression: 'zstd' })
     return await use(ctx)
   } finally {
     await ctx.fiber.dispose()

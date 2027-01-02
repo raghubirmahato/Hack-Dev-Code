@@ -167,7 +167,13 @@ Function InstallerPreflight
         StrCpy $InstallerError "$(INSTALLER_PATH_WRITABLE)"
         Return
     ${EndIf}
-    IntOp $2 ${APP_64_UNPACKED_SIZE} + 65536
+    !ifdef APP_ARM64_UNPACKED_SIZE
+        IntOp $2 ${APP_ARM64_UNPACKED_SIZE} + 65536
+    !else ifdef APP_64_UNPACKED_SIZE
+        IntOp $2 ${APP_64_UNPACKED_SIZE} + 65536
+    !else
+        !error "Missing Windows application unpacked size"
+    !endif
     System::Int64Op $2 * 1024
     Pop $2
     ; The archive, nearly as large as this file, is first unpacked to the temporary folder. On the same drive both must fit.

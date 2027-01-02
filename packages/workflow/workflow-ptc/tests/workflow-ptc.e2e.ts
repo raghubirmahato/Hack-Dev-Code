@@ -23,12 +23,12 @@ async function harness(): Promise<Context> {
   const built = new Context()
   await mountAgentLoopTestDependencies(built, { workingDirectory: true })
   await mountPtcRuntime(built)
-  await built.plugin(AgentLoop, {})
-  await built.plugin(DeepSeekAuth)
-  await built.plugin(LlmDeepSeek)
-  await built.plugin(SubagentRuntime)
-  await built.plugin(Spawn, { providerName: 'spawn' })
-  await built.plugin(PtcWorkflowEngine, { provider: 'spawn' })
+  await built.use(AgentLoop, {})
+  await built.use(DeepSeekAuth)
+  await built.use(LlmDeepSeek)
+  await built.use(SubagentRuntime)
+  await built.use(Spawn, { providerName: 'spawn' })
+  await built.use(PtcWorkflowEngine, { provider: 'spawn' })
   return built
 }
 

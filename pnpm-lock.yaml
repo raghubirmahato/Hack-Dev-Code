@@ -32,16 +32,16 @@ overrides:
 
 patchedDependencies:
   '@botiverse/oar@0.67.0': 65de2ca1966421e30893d8d4fed6a3d88e4247e131e7575fe791246e594538d6
-  '@earendil-works/pi-ai@1.10.0': ea28b0076c337ea67a1d01770a0b0721856143f595eb6ce3db9ea5699bb899da
+  '@earendil-works/pi-ai@1.12.0': ea28b0076c337ea67a1d01770a0b0721856143f595eb6ce3db9ea5699bb899da
   '@electron/osx-sign@1.3.3': 280e7b2816caf01423097d24e79107a66afeb563a348630ce9928ae8499a5861
   '@fortune-sheet/core@1.0.4': 8791a230763dbf853fd65d627c68c31de37209992851377855e16cf08ea70532
   '@fortune-sheet/react@1.0.4': 2932e52e79afcd4ced08cfa123b5eded786c85043da32f622f3e80af6fc96c37
   '@ubjs/node@0.31.0-3': 7116e46b540bb6d9b5de0af469296508d7235cefe7ba70608c0459b5b56d1fb6
-  '@yao-pkg/pkg@6.21.0': 5f86cdffd46809beef2ec11e8cd2b34b263568f49546c9fb27b8094db9cc3914
+  '@yao-pkg/pkg@6.21.0': d8d5053b3fd06a449d086c2c9cae4ccf06c468654d8de81b7cbd736aefb7464f
   app-builder-lib@26.17.0: b70dc2a2a78ffabb80a4f14fafc7c103237f2b0a207e1f296fa1c1387ea29348
-  chrome-devtools-mcp@1.9.0: 6a464a1011d9698842dfa189ed88cdcb42f7099a5d907e335bb70a0ef1297e40
+  chrome-devtools-mcp@1.9.0: 05a621d4744c5f29ade14c4c35a1dc0490ee08b24b41546f8f0d241a6003b7ad
   exceljs@4.4.0: c1bf8ac8f319dab382f08e3a669b715e691d46c703ac5a4163eb383fbedd1d48
-  lexical@0.49.0: 54c4413db208cf234cb68c6a837f2523d3b319aa17911f1da385af08362e1356
+  lexical@0.54.0: ce6fb18b97b43f948b5e5981160041ed20505281d5d2898e61691c0e30d8bd9a
   mdast-util-gfm-autolink-literal@2.0.1: 7fa6fc7927128a45c3f148d31faf388806895e2de39c14a144200edbc1e7aaa0
   micromark-extension-gfm-autolink-literal@2.1.0: 906ae7c0cd1f69e7ee308a41bc0542e0085276ac7517e56e96f0ccaf5a89327d
   node-pty@1.2.0-beta.15: 9d30053266d0f39d3debe894c675867f6782da6bcadbc94a693b3cfb9eff8ed0
@@ -182,6 +182,9 @@ importers:
       '@hackdevcode/dsh-timeline':
         specifier: workspace:*
         version: link:packages/experimental/timeline
+      '@hackdevcode/dsh-tool-cua':
+        specifier: workspace:*
+        version: link:packages/computer-use/tool-cua
       '@hackdevcode/dsh-tool-earlier-conversation':
         specifier: workspace:*
         version: link:packages/compaction/tool-earlier-conversation
@@ -203,6 +206,9 @@ importers:
       '@hackdevcode/dsh-tool-workspace-dependencies':
         specifier: workspace:*
         version: link:packages/skill/tool-workspace-dependencies
+      '@hackdevcode/dsh-typert-api-extractor':
+        specifier: workspace:*
+        version: link:packages/typert/api-extractor
       '@hackdevcode/dsh-web-fetch-http':
         specifier: workspace:*
         version: link:packages/web/web-fetch-http
@@ -256,7 +262,7 @@ importers:
         version: 4.1.11(vitest@4.1.12)
       '@yao-pkg/pkg':
         specifier: 6.21.0
-        version: 6.21.0(patch_hash=5f86cdffd46809beef2ec11e8cd2b34b263568f49546c9fb27b8094db9cc3914)(supports-color@9.4.0)
+        version: 6.21.0(patch_hash=d8d5053b3fd06a449d086c2c9cae4ccf06c468654d8de81b7cbd736aefb7464f)(supports-color@9.4.0)
       '@yarnpkg/cli-dist':
         specifier: 4.18.0
         version: 4.18.0
@@ -337,7 +343,7 @@ importers:
         version: 5.0.0
       tar:
         specifier: ^8.0.2
-        version: 8.1.12
+        version: 8.2.4
       tsc-compat:
         specifier: link:./scripts/tsc-compat
         version: link:scripts/tsc-compat
@@ -345,8 +351,8 @@ importers:
         specifier: ^0.22.2
         version: 0.22.2(oxc-resolver@11.20.0)(publint@0.3.24)(tsx@4.23.13)(typescript@6.0.3)
       tsrs:
-        specifier: 7.1.0-beta.tsrs5
-        version: 7.1.0-beta.tsrs5
+        specifier: 7.1.0
+        version: 7.1.0
       tsx:
         specifier: ^4.23.13
         version: 4.23.13
@@ -354,8 +360,8 @@ importers:
         specifier: ^6.0.3
         version: 6.0.3
       typescript7:
-        specifier: npm:typescript@7.1.0-beta
-        version: typescript@7.1.0-beta
+        specifier: npm:typescript@7.1.2
+        version: typescript@7.1.2
       vite:
         specifier: 8.2.6
         version: 8.2.6(@types/node@22.20.1)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.0)
@@ -395,9 +401,6 @@ importers:
       '@hackdevcode/dsh-agent-preset':
         specifier: workspace:*
         version: link:../../packages/preset/agent-preset
-      '@hackdevcode/dsh-agent-tool-presentation':
-        specifier: workspace:*
-        version: link:../../packages/core/agent-tool-presentation
       '@hackdevcode/dsh-app-boot':
         specifier: workspace:*
         version: link:../../packages/boot/app-boot
@@ -620,6 +623,9 @@ importers:
       '@hackdevcode/dsh-tool-cordis':
         specifier: workspace:*
         version: link:../../packages/extensions/tool-cordis
+      '@hackdevcode/dsh-tool-cua':
+        specifier: workspace:*
+        version: link:../../packages/computer-use/tool-cua
       '@hackdevcode/dsh-tool-fs':
         specifier: workspace:*
         version: link:../../packages/fs/tool-fs
@@ -831,6 +837,9 @@ importers:
       '@hackdevcode/dsh-util-bwrap':
         specifier: workspace:*
         version: link:../../packages/util/bwrap
+      '@hackdevcode/dsh-util-text-secrets':
+        specifier: workspace:*
+        version: link:../../packages/util/text-secrets
       '@hackdevcode/dsh-webhook':
         specifier: workspace:*
         version: link:../../packages/experimental/webhook
@@ -913,6 +922,9 @@ importers:
       '@hackdevcode/dsh-client-ui-theme':
         specifier: workspace:*
         version: link:../../packages/client/ui-theme
+      '@hackdevcode/dsh-credentials-local':
+        specifier: workspace:*
+        version: link:../../packages/credentials/credentials-local
       '@hackdevcode/dsh-deepseek-account':
         specifier: workspace:*
         version: link:../../packages/account/deepseek-account
@@ -928,6 +940,9 @@ importers:
       '@hackdevcode/dsh-host-webserver':
         specifier: workspace:*
         version: link:../../packages/host/webserver
+      '@hackdevcode/dsh-llm-mock-server':
+        specifier: workspace:*
+        version: link:../../packages/test-support/llm-mock-server
       '@hackdevcode/dsh-official-bundles':
         specifier: workspace:*
         version: link:../../packages/util/official-bundles
@@ -985,6 +1000,9 @@ importers:
       node-api-headers:
         specifier: 1.9.0
         version: 1.9.0
+      playwright:
+        specifier: ^1.49.0
+        version: 1.61.1
       pnpm:
         specifier: 11.28.5
         version: 11.28.5
@@ -1027,6 +1045,9 @@ importers:
       '@hackdevcode/dsh-client-connection':
         specifier: workspace:*
         version: link:../../packages/client/connection
+      '@hackdevcode/dsh-credentials-local':
+        specifier: workspace:*
+        version: link:../../packages/credentials/credentials-local
       '@hackdevcode/dsh-deepseek-account':
         specifier: workspace:*
         version: link:../../packages/account/deepseek-account
@@ -1147,7 +1168,7 @@ importers:
         version: 7.8.6
       tar:
         specifier: ^8.0.2
-        version: 8.1.12
+        version: 8.2.4
       yaml:
         specifier: ^2.9.0
         version: 2.9.0
@@ -1381,9 +1402,46 @@ importers:
       '@hackdevcode/dsh-credentials':
         specifier: workspace:*
         version: link:../../credentials/credentials
+      '@hackdevcode/dsh-deepseek-auth':
+        specifier: workspace:*
+        version: link:../deepseek-auth
       '@hackdevcode/dsh-host-webserver':
         specifier: workspace:*
         version: link:../../host/webserver
+      '@hackdevcode/dsh-typert-protocol':
+        specifier: workspace:*
+        version: link:../../typert/protocol
+
+  packages/account/deepseek-account-notifications:
+    dependencies:
+      '@hackdevcode/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-authorization':
+        specifier: workspace:*
+        version: link:../../credentials/authorization
+      '@hackdevcode/dsh-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
+      '@hackdevcode/dsh-credentials':
+        specifier: workspace:*
+        version: link:../../credentials/credentials
+      '@hackdevcode/dsh-credentials-local':
+        specifier: workspace:*
+        version: link:../../credentials/credentials-local
+      '@hackdevcode/dsh-deepseek-account':
+        specifier: workspace:*
+        version: link:../deepseek-account
+      '@hackdevcode/dsh-error':
+        specifier: workspace:*
+        version: link:../../util/error
       '@hackdevcode/dsh-typert-protocol':
         specifier: workspace:*
         version: link:../../typert/protocol
@@ -1399,9 +1457,6 @@ importers:
       '@hackdevcode/dsh-credentials':
         specifier: workspace:*
         version: link:../../credentials/credentials
-      '@hackdevcode/dsh-deepseek-account':
-        specifier: workspace:*
-        version: link:../deepseek-account
       '@hackdevcode/dsh-error':
         specifier: workspace:*
         version: link:../../util/error
@@ -1834,6 +1889,9 @@ importers:
       '@hackdevcode/dsh-api-workspace-files':
         specifier: workspace:*
         version: link:../workspace-files
+      '@hackdevcode/dsh-auxiliary-model':
+        specifier: workspace:*
+        version: link:../../llm/auxiliary-model
       '@hackdevcode/dsh-client-connection':
         specifier: workspace:*
         version: link:../../client/connection
@@ -1873,6 +1931,9 @@ importers:
       '@hackdevcode/dsh-deepseek-account':
         specifier: workspace:*
         version: link:../../account/deepseek-account
+      '@hackdevcode/dsh-deepseek-account-notifications':
+        specifier: workspace:*
+        version: link:../../account/deepseek-account-notifications
       '@hackdevcode/dsh-file-reference':
         specifier: workspace:*
         version: link:../../context/file-reference
@@ -1994,6 +2055,9 @@ importers:
       '@hackdevcode/dsh-api-remote-access':
         specifier: workspace:*
         version: link:../remote-access
+      '@hackdevcode/dsh-api-workspace-files':
+        specifier: workspace:*
+        version: link:../workspace-files
       '@hackdevcode/dsh-attachment':
         specifier: workspace:*
         version: link:../../attachment/attachment
@@ -2015,6 +2079,9 @@ importers:
       '@hackdevcode/dsh-commands':
         specifier: workspace:*
         version: link:../../interaction/commands
+      '@hackdevcode/dsh-exec-host':
+        specifier: workspace:*
+        version: link:../../experimental/exec-host
       '@hackdevcode/dsh-fs':
         specifier: workspace:*
         version: link:../../fs/fs
@@ -2048,6 +2115,9 @@ importers:
       '@hackdevcode/dsh-session-persistence-jsonl':
         specifier: workspace:*
         version: link:../../session/session-persistence-jsonl
+      '@hackdevcode/dsh-session-persistence-sqlite':
+        specifier: workspace:*
+        version: link:../../session/session-persistence-sqlite
       '@hackdevcode/dsh-session-projection':
         specifier: workspace:*
         version: link:../../session/session-projection
@@ -2057,6 +2127,12 @@ importers:
       '@hackdevcode/dsh-session-query':
         specifier: workspace:*
         version: link:../../session-query/session-query
+      '@hackdevcode/dsh-session-search':
+        specifier: workspace:*
+        version: link:../../session-search/session-search
+      '@hackdevcode/dsh-session-search-sqlite':
+        specifier: workspace:*
+        version: link:../../session-search/session-search-sqlite
       '@hackdevcode/dsh-session-store':
         specifier: workspace:*
         version: link:../../core/session-store
@@ -2127,6 +2203,9 @@ importers:
       '@hackdevcode/dsh-agent-preset-registry':
         specifier: workspace:*
         version: link:../../preset/agent-preset-registry
+      '@hackdevcode/dsh-auxiliary-model':
+        specifier: workspace:*
+        version: link:../../llm/auxiliary-model
       '@hackdevcode/dsh-credentials':
         specifier: workspace:*
         version: link:../../credentials/credentials
@@ -2273,6 +2352,9 @@ importers:
       '@hackdevcode/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
+      '@hackdevcode/dsh-session-persistence':
+        specifier: workspace:*
+        version: link:../../session/session-persistence
       '@hackdevcode/dsh-session-store':
         specifier: workspace:*
         version: link:../../core/session-store
@@ -2291,6 +2373,9 @@ importers:
       '@hackdevcode/dsh-deque':
         specifier: workspace:*
         version: link:../../util/deque
+      '@hackdevcode/dsh-fs-exec-host':
+        specifier: workspace:*
+        version: link:../../fs/fs-exec-host
       '@hackdevcode/dsh-typert-protocol':
         specifier: workspace:*
         version: link:../../typert/protocol
@@ -2328,6 +2413,9 @@ importers:
       '@hackdevcode/dsh-client-ui-slots':
         specifier: workspace:*
         version: link:../../client/ui-slots
+      '@hackdevcode/dsh-exec-host':
+        specifier: workspace:*
+        version: link:../../experimental/exec-host
       '@hackdevcode/dsh-fs':
         specifier: workspace:*
         version: link:../../fs/fs
@@ -2352,6 +2440,9 @@ importers:
       '@hackdevcode/dsh-session-projection':
         specifier: workspace:*
         version: link:../../session/session-projection
+      '@hackdevcode/dsh-session-query':
+        specifier: workspace:*
+        version: link:../../session-query/session-query
       '@hackdevcode/dsh-session-store':
         specifier: workspace:*
         version: link:../../core/session-store
@@ -2859,7 +2950,7 @@ importers:
         version: link:../../../vendor/schemastery
       chrome-devtools-mcp:
         specifier: 1.9.0
-        version: 1.9.0(patch_hash=6a464a1011d9698842dfa189ed88cdcb42f7099a5d907e335bb70a0ef1297e40)
+        version: 1.9.0(patch_hash=05a621d4744c5f29ade14c4c35a1dc0490ee08b24b41546f8f0d241a6003b7ad)
       ws:
         specifier: 8.23.0
         version: 8.23.0
@@ -3052,6 +3143,9 @@ importers:
       '@hackdevcode/dsh-authorization':
         specifier: workspace:*
         version: link:../../credentials/authorization
+      '@hackdevcode/dsh-auxiliary-model':
+        specifier: workspace:*
+        version: link:../../llm/auxiliary-model
       '@hackdevcode/dsh-bash-sandbox':
         specifier: workspace:*
         version: link:../../shell/bash-sandbox
@@ -3205,6 +3299,9 @@ importers:
       '@hackdevcode/dsh-session-data-persisted':
         specifier: workspace:*
         version: link:../../session/session-data-persisted
+      '@hackdevcode/dsh-session-environment':
+        specifier: workspace:*
+        version: link:../../session/session-environment
       '@hackdevcode/dsh-session-log-deepseek':
         specifier: workspace:*
         version: link:../../session/session-log-deepseek
@@ -3223,6 +3320,9 @@ importers:
       '@hackdevcode/dsh-session-query-sqlite':
         specifier: workspace:*
         version: link:../../session-query/session-query-sqlite
+      '@hackdevcode/dsh-session-search-sqlite':
+        specifier: workspace:*
+        version: link:../../session-search/session-search-sqlite
       '@hackdevcode/dsh-session-store':
         specifier: workspace:*
         version: link:../../core/session-store
@@ -3758,6 +3858,9 @@ importers:
       '@hackdevcode/dsh-tool-cordis':
         specifier: workspace:*
         version: link:../../extensions/tool-cordis
+      '@hackdevcode/dsh-tool-cua':
+        specifier: workspace:*
+        version: link:../../computer-use/tool-cua
       '@hackdevcode/dsh-tool-document':
         specifier: workspace:*
         version: link:../../document/tool-document
@@ -3849,9 +3952,6 @@ importers:
       '@hackdevcode/dsh-agent-preset-registry':
         specifier: workspace:*
         version: link:../../preset/agent-preset-registry
-      '@hackdevcode/dsh-agent-tool-presentation':
-        specifier: workspace:*
-        version: link:../../core/agent-tool-presentation
       '@hackdevcode/dsh-api-job-controller':
         specifier: workspace:*
         version: link:../../api/job-controller
@@ -3885,6 +3985,9 @@ importers:
       '@hackdevcode/dsh-browser-use-chrome-devtools-mcp':
         specifier: workspace:*
         version: link:../../browser-use/browser-use-chrome-devtools-mcp
+      '@hackdevcode/dsh-client-commands':
+        specifier: workspace:*
+        version: link:../../client/commands
       '@hackdevcode/dsh-client-connection':
         specifier: workspace:*
         version: link:../../client/connection
@@ -3894,6 +3997,9 @@ importers:
       '@hackdevcode/dsh-client-hmr':
         specifier: workspace:*
         version: link:../../client/hmr
+      '@hackdevcode/dsh-client-input-trigger':
+        specifier: workspace:*
+        version: link:../../client/input-trigger
       '@hackdevcode/dsh-client-locale':
         specifier: workspace:*
         version: link:../../client/locale
@@ -3942,6 +4048,9 @@ importers:
       '@hackdevcode/dsh-client-ui-chat':
         specifier: workspace:*
         version: link:../../client/ui-chat
+      '@hackdevcode/dsh-client-ui-code-viewer':
+        specifier: workspace:*
+        version: link:../../client/ui-code-viewer
       '@hackdevcode/dsh-client-ui-commands':
         specifier: workspace:*
         version: link:../../client/ui-commands
@@ -4170,6 +4279,9 @@ importers:
       '@hackdevcode/dsh-customize':
         specifier: workspace:*
         version: link:../../customize/customize
+      '@hackdevcode/dsh-deepseek-account-notifications':
+        specifier: workspace:*
+        version: link:../../account/deepseek-account-notifications
       '@hackdevcode/dsh-deepseek-chat-import':
         specifier: workspace:*
         version: link:../../account/deepseek-chat-import
@@ -4323,6 +4435,9 @@ importers:
       '@hackdevcode/dsh-tool-cordis':
         specifier: workspace:*
         version: link:../../extensions/tool-cordis
+      '@hackdevcode/dsh-tool-cua':
+        specifier: workspace:*
+        version: link:../../computer-use/tool-cua
       '@hackdevcode/dsh-tool-document':
         specifier: workspace:*
         version: link:../../document/tool-document
@@ -4432,6 +4547,12 @@ importers:
       '@hackdevcode/dsh-agent-loop-testkit':
         specifier: workspace:*
         version: link:../../test-support/agent-loop-testkit
+      '@hackdevcode/dsh-api-gateway':
+        specifier: workspace:*
+        version: link:../../api/gateway
+      '@hackdevcode/dsh-api-remote-access':
+        specifier: workspace:*
+        version: link:../../api/remote-access
       '@hackdevcode/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
@@ -4477,6 +4598,9 @@ importers:
       '@hackdevcode/dsh-tools':
         specifier: workspace:*
         version: link:../../core/tools
+      '@hackdevcode/dsh-typert-protocol':
+        specifier: workspace:*
+        version: link:../../typert/protocol
       '@hackdevcode/dsh-typert-registry':
         specifier: workspace:*
         version: link:../../typert/registry
@@ -4487,6 +4611,27 @@ importers:
       '@hackdevcode/dsh-cua-windows':
         specifier: workspace:*
         version: link:../../computer-use/cua-windows
+
+  packages/client/commands:
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-client-input-trigger':
+        specifier: workspace:*
+        version: link:../input-trigger
+      '@hackdevcode/dsh-client-ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
+      '@hackdevcode/dsh-commands':
+        specifier: workspace:*
+        version: link:../../interaction/commands
+      '@hackdevcode/dsh-session':
+        specifier: workspace:*
+        version: link:../../core/session
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
 
   packages/client/config:
     devDependencies:
@@ -4610,6 +4755,36 @@ importers:
       '@hackdevcode/dsh-client-modules':
         specifier: workspace:*
         version: link:../modules
+
+  packages/client/input-trigger:
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-api-session-controller':
+        specifier: workspace:*
+        version: link:../../api/session-controller
+      '@hackdevcode/dsh-client-locale':
+        specifier: workspace:*
+        version: link:../locale
+      '@hackdevcode/dsh-client-store':
+        specifier: workspace:*
+        version: link:../store
+      '@hackdevcode/dsh-client-ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
+      '@hackdevcode/dsh-file-reference':
+        specifier: workspace:*
+        version: link:../../context/file-reference
+      '@hackdevcode/dsh-session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@hackdevcode/dsh-util-values':
+        specifier: workspace:*
+        version: link:../../util/values
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
 
   packages/client/locale:
     dependencies:
@@ -4969,6 +5144,9 @@ importers:
       '@hackdevcode/dsh-deepseek-account':
         specifier: workspace:*
         version: link:../../account/deepseek-account
+      '@hackdevcode/dsh-deepseek-account-notifications':
+        specifier: workspace:*
+        version: link:../../account/deepseek-account-notifications
       '@testing-library/react':
         specifier: ^16.3.3
         version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -5031,10 +5209,20 @@ importers:
         version: 19.3.1
 
   packages/client/ui-agent-preset:
+    dependencies:
+      '@hackdevcode/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
     devDependencies:
       '@hackdevcode/cordis':
         specifier: workspace:~
         version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-agent':
+        specifier: workspace:*
+        version: link:../../core/agent
       '@hackdevcode/dsh-agent-preset-registry':
         specifier: workspace:*
         version: link:../../preset/agent-preset-registry
@@ -5092,6 +5280,12 @@ importers:
       '@hackdevcode/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
+      '@hackdevcode/dsh-session-projection':
+        specifier: workspace:*
+        version: link:../../session/session-projection
+      '@hackdevcode/dsh-settings':
+        specifier: workspace:*
+        version: link:../../settings/settings
       '@hackdevcode/dsh-util-values':
         specifier: workspace:*
         version: link:../../util/values
@@ -5149,6 +5343,9 @@ importers:
       '@hackdevcode/dsh-client-ui-session-panel':
         specifier: workspace:*
         version: link:../ui-session-panel
+      '@hackdevcode/dsh-client-ui-settings':
+        specifier: workspace:*
+        version: link:../ui-settings
       '@hackdevcode/dsh-client-ui-slots':
         specifier: workspace:*
         version: link:../ui-slots
@@ -5342,6 +5539,9 @@ importers:
       '@hackdevcode/dsh-client-connection':
         specifier: workspace:*
         version: link:../connection
+      '@hackdevcode/dsh-client-input-trigger':
+        specifier: workspace:*
+        version: link:../input-trigger
       '@hackdevcode/dsh-client-locale':
         specifier: workspace:*
         version: link:../locale
@@ -5363,9 +5563,6 @@ importers:
       '@hackdevcode/dsh-client-ui-file-drag':
         specifier: workspace:*
         version: link:../ui-file-drag
-      '@hackdevcode/dsh-client-ui-input-trigger':
-        specifier: workspace:*
-        version: link:../ui-input-trigger
       '@hackdevcode/dsh-client-ui-layout':
         specifier: workspace:*
         version: link:../ui-layout
@@ -5441,9 +5638,123 @@ importers:
       '@hackdevcode/dsh-util-workspace-path':
         specifier: workspace:*
         version: link:../../util/workspace-path
+      '@hackdevcode/dsh-working-directory':
+        specifier: workspace:*
+        version: link:../../session/working-directory
       '@tanstack/react-virtual':
         specifier: 3.14.10
         version: 3.14.10(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.3.1
+        version: 19.3.1(react@19.3.1)
+
+  packages/client/ui-code-viewer:
+    devDependencies:
+      '@codemirror/commands':
+        specifier: ^6.11.1
+        version: 6.11.2
+      '@codemirror/lang-cpp':
+        specifier: ^6.0.3
+        version: 6.0.3
+      '@codemirror/lang-css':
+        specifier: ^6.3.1
+        version: 6.3.1
+      '@codemirror/lang-go':
+        specifier: ^6.0.1
+        version: 6.0.1
+      '@codemirror/lang-html':
+        specifier: ^6.4.12
+        version: 6.4.12
+      '@codemirror/lang-java':
+        specifier: ^6.0.2
+        version: 6.0.2
+      '@codemirror/lang-javascript':
+        specifier: ^6.2.5
+        version: 6.2.5
+      '@codemirror/lang-json':
+        specifier: ^6.0.2
+        version: 6.0.2
+      '@codemirror/lang-less':
+        specifier: ^6.0.2
+        version: 6.0.2
+      '@codemirror/lang-markdown':
+        specifier: ^6.5.2
+        version: 6.5.2
+      '@codemirror/lang-php':
+        specifier: ^6.0.2
+        version: 6.0.2
+      '@codemirror/lang-python':
+        specifier: ^6.2.1
+        version: 6.2.1
+      '@codemirror/lang-rust':
+        specifier: ^6.0.2
+        version: 6.0.2
+      '@codemirror/lang-sass':
+        specifier: ^6.0.2
+        version: 6.0.2
+      '@codemirror/lang-sql':
+        specifier: ^6.10.0
+        version: 6.10.0
+      '@codemirror/lang-vue':
+        specifier: ^0.1.3
+        version: 0.1.3
+      '@codemirror/lang-xml':
+        specifier: ^6.1.0
+        version: 6.1.0
+      '@codemirror/lang-yaml':
+        specifier: ^6.1.3
+        version: 6.1.3
+      '@codemirror/language':
+        specifier: ^6.13.1
+        version: 6.13.1
+      '@codemirror/legacy-modes':
+        specifier: ^6.5.5
+        version: 6.5.5
+      '@codemirror/search':
+        specifier: ^6.7.2
+        version: 6.7.3
+      '@codemirror/state':
+        specifier: ^6.7.6
+        version: 6.7.6
+      '@codemirror/view':
+        specifier: ^6.43.15
+        version: 6.44.0
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-client-locale':
+        specifier: workspace:*
+        version: link:../locale
+      '@hackdevcode/dsh-client-shortcuts':
+        specifier: workspace:*
+        version: link:../shortcuts
+      '@hackdevcode/dsh-client-store':
+        specifier: workspace:*
+        version: link:../store
+      '@hackdevcode/dsh-client-test-runtime':
+        specifier: workspace:*
+        version: link:../../test-support/client-runtime
+      '@hackdevcode/dsh-client-ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
+      '@hackdevcode/dsh-client-ui-renderer':
+        specifier: workspace:*
+        version: link:../ui-renderer
+      '@hackdevcode/dsh-client-ui-slots':
+        specifier: workspace:*
+        version: link:../ui-slots
+      '@hackdevcode/dsh-client-ui-theme':
+        specifier: workspace:*
+        version: link:../ui-theme
+      '@lezer/highlight':
+        specifier: ^1.2.5
+        version: 1.2.5
+      '@testing-library/react':
+        specifier: ^16.3.3
+        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -5465,9 +5776,15 @@ importers:
       '@hackdevcode/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
+      '@hackdevcode/dsh-client-commands':
+        specifier: workspace:*
+        version: link:../commands
       '@hackdevcode/dsh-client-connection':
         specifier: workspace:*
         version: link:../connection
+      '@hackdevcode/dsh-client-input-trigger':
+        specifier: workspace:*
+        version: link:../input-trigger
       '@hackdevcode/dsh-client-locale':
         specifier: workspace:*
         version: link:../locale
@@ -5480,9 +5797,6 @@ importers:
       '@hackdevcode/dsh-client-ui-conversation':
         specifier: workspace:*
         version: link:../ui-conversation
-      '@hackdevcode/dsh-client-ui-input-trigger':
-        specifier: workspace:*
-        version: link:../ui-input-trigger
       '@hackdevcode/dsh-client-ui-primitives':
         specifier: workspace:*
         version: link:../ui-primitives
@@ -5654,12 +5968,18 @@ importers:
       '@hackdevcode/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
+      '@hackdevcode/dsh-client-commands':
+        specifier: workspace:*
+        version: link:../commands
       '@hackdevcode/dsh-client-config':
         specifier: workspace:*
         version: link:../config
       '@hackdevcode/dsh-client-file-upload':
         specifier: workspace:*
         version: link:../file-upload
+      '@hackdevcode/dsh-client-input-trigger':
+        specifier: workspace:*
+        version: link:../input-trigger
       '@hackdevcode/dsh-client-locale':
         specifier: workspace:*
         version: link:../locale
@@ -5760,26 +6080,26 @@ importers:
         specifier: workspace:*
         version: link:../../workspace/workspace
       '@lexical/headless':
-        specifier: ^0.49.0
-        version: 0.49.0(typescript@6.0.3)
+        specifier: ^0.54.0
+        version: 0.54.0(typescript@6.0.3)
       '@lexical/history':
-        specifier: ^0.49.0
-        version: 0.49.0(typescript@6.0.3)
+        specifier: ^0.54.0
+        version: 0.54.0(typescript@6.0.3)
       '@lexical/plain-text':
-        specifier: ^0.49.0
-        version: 0.49.0(typescript@6.0.3)
+        specifier: ^0.54.0
+        version: 0.54.0(typescript@6.0.3)
       '@lexical/text':
-        specifier: ^0.49.0
-        version: 0.49.0(typescript@6.0.3)
+        specifier: ^0.54.0
+        version: 0.54.0(typescript@6.0.3)
       '@lexical/utils':
-        specifier: ^0.49.0
-        version: 0.49.0(typescript@6.0.3)
+        specifier: ^0.54.0
+        version: 0.54.0(typescript@6.0.3)
       clsx:
         specifier: ^2.0.0
         version: 2.1.1
       lexical:
-        specifier: ^0.49.0
-        version: 0.49.0(patch_hash=54c4413db208cf234cb68c6a837f2523d3b319aa17911f1da385af08362e1356)(typescript@6.0.3)
+        specifier: ^0.54.0
+        version: 0.54.0(patch_hash=ce6fb18b97b43f948b5e5981160041ed20505281d5d2898e61691c0e30d8bd9a)(typescript@6.0.3)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -5910,9 +6230,6 @@ importers:
       '@hackdevcode/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
-      '@hackdevcode/dsh-sandbox-policy':
-        specifier: workspace:*
-        version: link:../../sandbox/sandbox-policy
       '@hackdevcode/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
@@ -5931,6 +6248,9 @@ importers:
       '@hackdevcode/dsh-util-workspace-path':
         specifier: workspace:*
         version: link:../../util/workspace-path
+      '@hackdevcode/dsh-working-directory':
+        specifier: workspace:*
+        version: link:../../session/working-directory
       '@hackdevcode/dsh-workspace-changes':
         specifier: workspace:*
         version: link:../../deliverables/workspace-changes
@@ -6249,6 +6569,9 @@ importers:
       '@hackdevcode/dsh-api-session-controller':
         specifier: workspace:*
         version: link:../../api/session-controller
+      '@hackdevcode/dsh-client-input-trigger':
+        specifier: workspace:*
+        version: link:../input-trigger
       '@hackdevcode/dsh-client-locale':
         specifier: workspace:*
         version: link:../locale
@@ -6273,15 +6596,9 @@ importers:
       '@hackdevcode/dsh-client-ui-slots':
         specifier: workspace:*
         version: link:../ui-slots
-      '@hackdevcode/dsh-file-reference':
-        specifier: workspace:*
-        version: link:../../context/file-reference
       '@hackdevcode/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
-      '@hackdevcode/dsh-util-values':
-        specifier: workspace:*
-        version: link:../../util/values
       clsx:
         specifier: ^2.0.0
         version: 2.1.1
@@ -6381,6 +6698,9 @@ importers:
       '@hackdevcode/dsh-api-session-controller':
         specifier: workspace:*
         version: link:../../api/session-controller
+      '@hackdevcode/dsh-client-commands':
+        specifier: workspace:*
+        version: link:../commands
       '@hackdevcode/dsh-client-connection':
         specifier: workspace:*
         version: link:../connection
@@ -6396,9 +6716,6 @@ importers:
       '@hackdevcode/dsh-client-ui-chat':
         specifier: workspace:*
         version: link:../ui-chat
-      '@hackdevcode/dsh-client-ui-commands':
-        specifier: workspace:*
-        version: link:../ui-commands
       '@hackdevcode/dsh-client-ui-conversation':
         specifier: workspace:*
         version: link:../ui-conversation
@@ -6462,6 +6779,9 @@ importers:
       '@hackdevcode/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
+      '@hackdevcode/dsh-client-commands':
+        specifier: workspace:*
+        version: link:../commands
       '@hackdevcode/dsh-client-locale':
         specifier: workspace:*
         version: link:../locale
@@ -6474,9 +6794,6 @@ importers:
       '@hackdevcode/dsh-client-test-runtime':
         specifier: workspace:*
         version: link:../../test-support/client-runtime
-      '@hackdevcode/dsh-client-ui-commands':
-        specifier: workspace:*
-        version: link:../ui-commands
       '@hackdevcode/dsh-client-ui-conversation':
         specifier: workspace:*
         version: link:../ui-conversation
@@ -6624,9 +6941,15 @@ importers:
       '@hackdevcode/dsh-api-session-controller':
         specifier: workspace:*
         version: link:../../api/session-controller
+      '@hackdevcode/dsh-client-commands':
+        specifier: workspace:*
+        version: link:../commands
       '@hackdevcode/dsh-client-connection':
         specifier: workspace:*
         version: link:../connection
+      '@hackdevcode/dsh-client-input-trigger':
+        specifier: workspace:*
+        version: link:../input-trigger
       '@hackdevcode/dsh-client-locale':
         specifier: workspace:*
         version: link:../locale
@@ -6642,9 +6965,9 @@ importers:
       '@hackdevcode/dsh-client-ui-conversation':
         specifier: workspace:*
         version: link:../ui-conversation
-      '@hackdevcode/dsh-client-ui-input-trigger':
+      '@hackdevcode/dsh-client-ui-layout':
         specifier: workspace:*
-        version: link:../ui-input-trigger
+        version: link:../ui-layout
       '@hackdevcode/dsh-client-ui-primitives':
         specifier: workspace:*
         version: link:../ui-primitives
@@ -6766,6 +7089,9 @@ importers:
       '@hackdevcode/dsh-api-remotes':
         specifier: workspace:*
         version: link:../../api/remotes
+      '@hackdevcode/dsh-client-input-trigger':
+        specifier: workspace:*
+        version: link:../input-trigger
       '@hackdevcode/dsh-client-locale':
         specifier: workspace:*
         version: link:../locale
@@ -6784,9 +7110,6 @@ importers:
       '@hackdevcode/dsh-client-ui-conversation':
         specifier: workspace:*
         version: link:../ui-conversation
-      '@hackdevcode/dsh-client-ui-input-trigger':
-        specifier: workspace:*
-        version: link:../ui-input-trigger
       '@hackdevcode/dsh-client-ui-layout':
         specifier: workspace:*
         version: link:../ui-layout
@@ -6907,6 +7230,9 @@ importers:
       '@hackdevcode/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
+      '@hackdevcode/dsh-client-connection':
+        specifier: workspace:*
+        version: link:../connection
       '@hackdevcode/dsh-client-locale':
         specifier: workspace:*
         version: link:../locale
@@ -6925,9 +7251,15 @@ importers:
       '@hackdevcode/dsh-client-ui-primitives':
         specifier: workspace:*
         version: link:../ui-primitives
+      '@hackdevcode/dsh-client-ui-renderer':
+        specifier: workspace:*
+        version: link:../ui-renderer
       '@hackdevcode/dsh-client-ui-slots':
         specifier: workspace:*
         version: link:../ui-slots
+      '@hackdevcode/dsh-official-bundles':
+        specifier: workspace:*
+        version: link:../../util/official-bundles
       '@hackdevcode/dsh-package-manifest':
         specifier: workspace:*
         version: link:../../util/package-manifest
@@ -6985,6 +7317,9 @@ importers:
       mdast-util-gfm:
         specifier: ^3.1.0
         version: 3.1.0(supports-color@9.4.0)
+      mdast-util-to-markdown:
+        specifier: ^2.1.2
+        version: 2.1.2
       micromark-core-commonmark:
         specifier: ^2.0.3
         version: 2.0.3
@@ -7057,6 +7392,9 @@ importers:
       '@hackdevcode/dsh-client-connection':
         specifier: workspace:*
         version: link:../connection
+      '@hackdevcode/dsh-client-input-trigger':
+        specifier: workspace:*
+        version: link:../input-trigger
       '@hackdevcode/dsh-client-locale':
         specifier: workspace:*
         version: link:../locale
@@ -7072,9 +7410,6 @@ importers:
       '@hackdevcode/dsh-client-ui-conversation':
         specifier: workspace:*
         version: link:../ui-conversation
-      '@hackdevcode/dsh-client-ui-input-trigger':
-        specifier: workspace:*
-        version: link:../ui-input-trigger
       '@hackdevcode/dsh-client-ui-primitives':
         specifier: workspace:*
         version: link:../ui-primitives
@@ -7105,6 +7440,9 @@ importers:
       '@hackdevcode/dsh-util-workspace-path':
         specifier: workspace:*
         version: link:../../util/workspace-path
+      '@hackdevcode/dsh-working-directory':
+        specifier: workspace:*
+        version: link:../../session/working-directory
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -7270,6 +7608,9 @@ importers:
       '@hackdevcode/dsh-client-ui-slots':
         specifier: workspace:*
         version: link:../ui-slots
+      '@hackdevcode/dsh-util-text-secrets':
+        specifier: workspace:*
+        version: link:../../util/text-secrets
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -7312,6 +7653,9 @@ importers:
       '@hackdevcode/cordis':
         specifier: workspace:~
         version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-api-remote-access':
+        specifier: workspace:*
+        version: link:../../api/remote-access
       '@hackdevcode/dsh-api-remotes':
         specifier: workspace:*
         version: link:../../api/remotes
@@ -7357,6 +7701,9 @@ importers:
       '@hackdevcode/dsh-client-ui-slots':
         specifier: workspace:*
         version: link:../ui-slots
+      '@hackdevcode/dsh-client-ui-workspace':
+        specifier: workspace:*
+        version: link:../ui-workspace
       '@hackdevcode/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
@@ -7768,6 +8115,12 @@ importers:
       '@hackdevcode/dsh-client-test-runtime':
         specifier: workspace:*
         version: link:../../test-support/client-runtime
+      '@hackdevcode/dsh-client-ui-model-selection':
+        specifier: workspace:*
+        version: link:../ui-model-selection
+      '@hackdevcode/dsh-client-ui-plugin-manager':
+        specifier: workspace:*
+        version: link:../ui-plugin-manager
       '@hackdevcode/dsh-client-ui-primitives':
         specifier: workspace:*
         version: link:../ui-primitives
@@ -8096,24 +8449,6 @@ importers:
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
     devDependencies:
-      '@codemirror/commands':
-        specifier: ^6.11.1
-        version: 6.11.2
-      '@codemirror/language':
-        specifier: ^6.13.1
-        version: 6.13.1
-      '@codemirror/language-data':
-        specifier: ^6.5.2
-        version: 6.5.2
-      '@codemirror/search':
-        specifier: ^6.7.2
-        version: 6.7.3
-      '@codemirror/state':
-        specifier: ^6.7.6
-        version: 6.7.6
-      '@codemirror/view':
-        specifier: ^6.43.15
-        version: 6.44.0
       '@fortune-sheet/core':
         specifier: 1.0.4
         version: 1.0.4(patch_hash=8791a230763dbf853fd65d627c68c31de37209992851377855e16cf08ea70532)
@@ -8150,15 +8485,15 @@ importers:
       '@hackdevcode/dsh-client-resources':
         specifier: workspace:*
         version: link:../resources
-      '@hackdevcode/dsh-client-shortcuts':
-        specifier: workspace:*
-        version: link:../shortcuts
       '@hackdevcode/dsh-client-store':
         specifier: workspace:*
         version: link:../store
       '@hackdevcode/dsh-client-test-runtime':
         specifier: workspace:*
         version: link:../../test-support/client-runtime
+      '@hackdevcode/dsh-client-ui-code-viewer':
+        specifier: workspace:*
+        version: link:../ui-code-viewer
       '@hackdevcode/dsh-client-ui-context-menu':
         specifier: workspace:*
         version: link:../ui-context-menu
@@ -8168,6 +8503,9 @@ importers:
       '@hackdevcode/dsh-client-ui-file-drag':
         specifier: workspace:*
         version: link:../ui-file-drag
+      '@hackdevcode/dsh-client-ui-layout':
+        specifier: workspace:*
+        version: link:../ui-layout
       '@hackdevcode/dsh-client-ui-primitives':
         specifier: workspace:*
         version: link:../ui-primitives
@@ -8198,15 +8536,18 @@ importers:
       '@hackdevcode/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
-      '@hackdevcode/dsh-util-code-language':
+      '@hackdevcode/dsh-typert-protocol':
         specifier: workspace:*
-        version: link:../../util/code-language
+        version: link:../../typert/protocol
+      '@hackdevcode/dsh-util-crypto':
+        specifier: workspace:*
+        version: link:../../util/crypto
       '@hackdevcode/dsh-util-workspace-path':
         specifier: workspace:*
         version: link:../../util/workspace-path
-      '@lezer/highlight':
-        specifier: ^1.2.5
-        version: 1.2.5
+      '@hackdevcode/dsh-working-directory':
+        specifier: workspace:*
+        version: link:../../session/working-directory
       '@testing-library/react':
         specifier: ^16.3.3
         version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -8303,6 +8644,9 @@ importers:
       '@hackdevcode/dsh-util-workspace-path':
         specifier: workspace:*
         version: link:../../util/workspace-path
+      '@hackdevcode/dsh-working-directory':
+        specifier: workspace:*
+        version: link:../../session/working-directory
       '@testing-library/react':
         specifier: ^16.3.3
         version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -8483,6 +8827,9 @@ importers:
       '@hackdevcode/dsh-client-connection':
         specifier: workspace:*
         version: link:../connection
+      '@hackdevcode/dsh-client-input-trigger':
+        specifier: workspace:*
+        version: link:../input-trigger
       '@hackdevcode/dsh-client-locale':
         specifier: workspace:*
         version: link:../locale
@@ -8492,9 +8839,6 @@ importers:
       '@hackdevcode/dsh-client-ui-conversation':
         specifier: workspace:*
         version: link:../ui-conversation
-      '@hackdevcode/dsh-client-ui-input-trigger':
-        specifier: workspace:*
-        version: link:../ui-input-trigger
       '@hackdevcode/dsh-client-ui-primitives':
         specifier: workspace:*
         version: link:../ui-primitives
@@ -8525,6 +8869,9 @@ importers:
       '@hackdevcode/dsh-util-workspace-path':
         specifier: workspace:*
         version: link:../../util/workspace-path
+      '@hackdevcode/dsh-working-directory':
+        specifier: workspace:*
+        version: link:../../session/working-directory
       '@testing-library/react':
         specifier: ^16.3.3
         version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -8787,6 +9134,9 @@ importers:
       '@hackdevcode/dsh-util-workspace-path':
         specifier: workspace:*
         version: link:../../util/workspace-path
+      '@hackdevcode/dsh-working-directory':
+        specifier: workspace:*
+        version: link:../../session/working-directory
       '@testing-library/react':
         specifier: ^16.3.3
         version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -9792,12 +10142,18 @@ importers:
       '@hackdevcode/dsh-system-prompt':
         specifier: workspace:*
         version: link:../../core/system-prompt
+      '@hackdevcode/dsh-tool-cua':
+        specifier: workspace:*
+        version: link:../tool-cua
       '@hackdevcode/dsh-tool-registry-native':
         specifier: workspace:*
         version: link:../../core/tool-registry-native
       '@hackdevcode/dsh-tool-registry-ptc':
         specifier: workspace:*
         version: link:../../core/tool-registry-ptc
+      '@hackdevcode/dsh-tool-skill':
+        specifier: workspace:*
+        version: link:../../skill/tool-skill
       '@hackdevcode/dsh-tools':
         specifier: workspace:*
         version: link:../../core/tools
@@ -9868,6 +10224,9 @@ importers:
       '@hackdevcode/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
+      '@hackdevcode/dsh-settings':
+        specifier: workspace:*
+        version: link:../../settings/settings
       '@hackdevcode/dsh-subprocess':
         specifier: workspace:*
         version: link:../../subprocess/subprocess
@@ -10094,6 +10453,9 @@ importers:
       '@hackdevcode/dsh-system-prompt':
         specifier: workspace:*
         version: link:../../core/system-prompt
+      '@hackdevcode/dsh-tool-cua':
+        specifier: workspace:*
+        version: link:../tool-cua
       '@hackdevcode/dsh-tool-registry-native':
         specifier: workspace:*
         version: link:../../core/tool-registry-native
@@ -10263,6 +10625,25 @@ importers:
         specifier: ^0.35.3
         version: 0.35.5(@types/node@22.20.1)
 
+  packages/computer-use/tool-cua:
+    dependencies:
+      '@hackdevcode/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-cua':
+        specifier: workspace:*
+        version: link:../cua
+      '@hackdevcode/dsh-system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@hackdevcode/dsh-tools':
+        specifier: workspace:*
+        version: link:../../core/tools
+
   packages/connector/cli-account:
     dependencies:
       '@hackdevcode/dsh-brand':
@@ -10396,7 +10777,7 @@ importers:
         version: link:../../../vendor/schemastery
       tar:
         specifier: ^8.0.2
-        version: 8.1.12
+        version: 8.2.4
       yaml:
         specifier: ^2.4.2
         version: 2.9.0
@@ -11106,49 +11487,6 @@ importers:
         specifier: workspace:*
         version: link:../tools
 
-  packages/core/agent-tool-presentation:
-    dependencies:
-      '@hackdevcode/dsh-tool-registry-native':
-        specifier: workspace:*
-        version: link:../tool-registry-native
-      '@hackdevcode/dsh-tool-registry-ptc':
-        specifier: workspace:*
-        version: link:../tool-registry-ptc
-      '@hackdevcode/schemastery':
-        specifier: link:../../../vendor/schemastery
-        version: link:../../../vendor/schemastery
-    devDependencies:
-      '@hackdevcode/cordis':
-        specifier: workspace:~
-        version: link:../../../vendor/cordis
-      '@hackdevcode/dsh-agent':
-        specifier: workspace:*
-        version: link:../agent
-      '@hackdevcode/dsh-brand':
-        specifier: workspace:*
-        version: link:../../util/brand
-      '@hackdevcode/dsh-ptc-runtime':
-        specifier: workspace:*
-        version: link:../../ptc-runtime/ptc-runtime
-      '@hackdevcode/dsh-scope':
-        specifier: workspace:*
-        version: link:../scope
-      '@hackdevcode/dsh-session':
-        specifier: workspace:*
-        version: link:../session
-      '@hackdevcode/dsh-session-data-persisted':
-        specifier: workspace:*
-        version: link:../../session/session-data-persisted
-      '@hackdevcode/dsh-session-projection':
-        specifier: workspace:*
-        version: link:../../session/session-projection
-      '@hackdevcode/dsh-system-prompt':
-        specifier: workspace:*
-        version: link:../system-prompt
-      '@hackdevcode/dsh-tools':
-        specifier: workspace:*
-        version: link:../tools
-
   packages/core/scope:
     devDependencies:
       '@hackdevcode/cordis':
@@ -11313,6 +11651,9 @@ importers:
       '@hackdevcode/dsh-error':
         specifier: workspace:*
         version: link:../../util/error
+      '@hackdevcode/dsh-exec-host':
+        specifier: workspace:*
+        version: link:../../experimental/exec-host
       '@hackdevcode/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
@@ -11460,6 +11801,9 @@ importers:
       '@hackdevcode/dsh-credentials':
         specifier: workspace:*
         version: link:../credentials
+      '@hackdevcode/dsh-error':
+        specifier: workspace:*
+        version: link:../../util/error
       '@hackdevcode/dsh-home-paths':
         specifier: workspace:*
         version: link:../../util/home-paths
@@ -11603,6 +11947,12 @@ importers:
 
   packages/deliverables/workspace-changes:
     dependencies:
+      '@hackdevcode/dsh-util-text-detection':
+        specifier: workspace:*
+        version: link:../../util/text-detection
+      '@hackdevcode/dsh-workspace':
+        specifier: workspace:^
+        version: link:../../workspace/workspace
       '@hackdevcode/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
@@ -11703,6 +12053,9 @@ importers:
       '@hackdevcode/dsh-typert-protocol':
         specifier: workspace:*
         version: link:../../typert/protocol
+      '@hackdevcode/dsh-util-workspace-path':
+        specifier: workspace:*
+        version: link:../../util/workspace-path
       '@hackdevcode/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
@@ -11722,9 +12075,6 @@ importers:
       '@hackdevcode/dsh-api-workspace-files':
         specifier: workspace:*
         version: link:../../api/workspace-files
-      '@hackdevcode/dsh-fs':
-        specifier: workspace:*
-        version: link:../../fs/fs
       '@hackdevcode/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
@@ -11844,9 +12194,27 @@ importers:
 
   packages/experimental/auto-review:
     dependencies:
+      '@hackdevcode/dsh-fs-patch':
+        specifier: workspace:*
+        version: link:../../fs/fs-patch
+      '@hackdevcode/dsh-llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@hackdevcode/dsh-sandbox':
+        specifier: workspace:*
+        version: link:../../sandbox/sandbox
+      '@hackdevcode/dsh-token-meter':
+        specifier: workspace:*
+        version: link:../../llm/token-meter
       '@hackdevcode/dsh-util-values':
         specifier: workspace:*
         version: link:../../util/values
+      '@hackdevcode/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
     devDependencies:
       '@hackdevcode/cordis':
         specifier: workspace:~
@@ -11854,57 +12222,84 @@ importers:
       '@hackdevcode/dsh-agent':
         specifier: workspace:*
         version: link:../../core/agent
-      '@hackdevcode/dsh-agent-instructions':
-        specifier: workspace:*
-        version: link:../../context/agent-instructions
       '@hackdevcode/dsh-agent-loop':
         specifier: workspace:*
         version: link:../../core/agent-loop
       '@hackdevcode/dsh-agent-loop-testkit':
         specifier: workspace:*
         version: link:../../test-support/agent-loop-testkit
+      '@hackdevcode/dsh-api-settings-controller':
+        specifier: workspace:*
+        version: link:../../api/settings-controller
+      '@hackdevcode/dsh-auxiliary-model':
+        specifier: workspace:*
+        version: link:../../llm/auxiliary-model
       '@hackdevcode/dsh-bash-sandbox':
         specifier: workspace:*
         version: link:../../shell/bash-sandbox
-      '@hackdevcode/dsh-brand':
+      '@hackdevcode/dsh-client-locale':
         specifier: workspace:*
-        version: link:../../util/brand
-      '@hackdevcode/dsh-compaction':
+        version: link:../../client/locale
+      '@hackdevcode/dsh-client-store':
         specifier: workspace:*
-        version: link:../../compaction/compaction
+        version: link:../../client/store
+      '@hackdevcode/dsh-client-test-runtime':
+        specifier: workspace:*
+        version: link:../../test-support/client-runtime
+      '@hackdevcode/dsh-client-ui-model-selection':
+        specifier: workspace:*
+        version: link:../../client/ui-model-selection
+      '@hackdevcode/dsh-client-ui-permission-presets':
+        specifier: workspace:*
+        version: link:../../client/ui-permission-presets
+      '@hackdevcode/dsh-client-ui-plugin-manager':
+        specifier: workspace:*
+        version: link:../../client/ui-plugin-manager
+      '@hackdevcode/dsh-client-ui-primitives':
+        specifier: workspace:*
+        version: link:../../client/ui-primitives
+      '@hackdevcode/dsh-client-ui-renderer':
+        specifier: workspace:*
+        version: link:../../client/ui-renderer
+      '@hackdevcode/dsh-client-ui-session':
+        specifier: workspace:*
+        version: link:../../client/ui-session
+      '@hackdevcode/dsh-client-ui-settings':
+        specifier: workspace:*
+        version: link:../../client/ui-settings
+      '@hackdevcode/dsh-client-ui-slots':
+        specifier: workspace:*
+        version: link:../../client/ui-slots
+      '@hackdevcode/dsh-client-ui-tool':
+        specifier: workspace:*
+        version: link:../../client/ui-tool
+      '@hackdevcode/dsh-compaction-image-offload':
+        specifier: workspace:*
+        version: link:../../compaction/compaction-image-offload
       '@hackdevcode/dsh-deepseek-auth':
         specifier: workspace:*
         version: link:../../account/deepseek-auth
-      '@hackdevcode/dsh-fs-local':
+      '@hackdevcode/dsh-error':
         specifier: workspace:*
-        version: link:../../fs/fs-local
+        version: link:../../util/error
+      '@hackdevcode/dsh-fs':
+        specifier: workspace:*
+        version: link:../../fs/fs
       '@hackdevcode/dsh-fs-observation-policy':
         specifier: workspace:*
         version: link:../../fs/fs-observation-policy
       '@hackdevcode/dsh-fs-sandbox':
         specifier: workspace:*
         version: link:../../fs/fs-sandbox
-      '@hackdevcode/dsh-llm':
-        specifier: workspace:*
-        version: link:../../llm/llm
-      '@hackdevcode/dsh-llm-deepseek':
-        specifier: workspace:*
-        version: link:../../llm/llm-deepseek
       '@hackdevcode/dsh-llm-deepseek-api-key':
         specifier: workspace:*
         version: link:../../llm/llm-deepseek-api-key
       '@hackdevcode/dsh-permission-presets':
         specifier: workspace:*
         version: link:../../interaction/permission-presets
-      '@hackdevcode/dsh-ptc-runtime-node':
-        specifier: workspace:*
-        version: link:../../ptc-runtime/ptc-runtime-node
       '@hackdevcode/dsh-risk-guard':
         specifier: workspace:*
         version: link:../../guard/risk-guard
-      '@hackdevcode/dsh-sandbox':
-        specifier: workspace:*
-        version: link:../../sandbox/sandbox
       '@hackdevcode/dsh-sandbox-policy':
         specifier: workspace:*
         version: link:../../sandbox/sandbox-policy
@@ -11920,9 +12315,6 @@ importers:
       '@hackdevcode/dsh-session-store':
         specifier: workspace:*
         version: link:../../core/session-store
-      '@hackdevcode/dsh-shell':
-        specifier: workspace:*
-        version: link:../../shell/shell
       '@hackdevcode/dsh-shell-env':
         specifier: workspace:*
         version: link:../../shell/shell-env
@@ -11932,24 +12324,12 @@ importers:
       '@hackdevcode/dsh-subprocess-local':
         specifier: workspace:*
         version: link:../../subprocess/subprocess-local
-      '@hackdevcode/dsh-system-prompt':
-        specifier: workspace:*
-        version: link:../../core/system-prompt
       '@hackdevcode/dsh-tool-bash':
         specifier: workspace:*
         version: link:../../shell/tool-bash
       '@hackdevcode/dsh-tool-fs':
         specifier: workspace:*
         version: link:../../fs/tool-fs
-      '@hackdevcode/dsh-tool-registry-native':
-        specifier: workspace:*
-        version: link:../../core/tool-registry-native
-      '@hackdevcode/dsh-tool-registry-ptc':
-        specifier: workspace:*
-        version: link:../../core/tool-registry-ptc
-      '@hackdevcode/dsh-tool-subagent':
-        specifier: workspace:*
-        version: link:../../subagent/tool-subagent
       '@hackdevcode/dsh-tool-testkit':
         specifier: workspace:*
         version: link:../../test-support/tool-testkit
@@ -11962,6 +12342,15 @@ importers:
       '@hackdevcode/dsh-working-directory':
         specifier: workspace:*
         version: link:../../session/working-directory
+      '@testing-library/react':
+        specifier: ^16.3.3
+        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.3.1
+        version: 19.3.1(react@19.3.1)
 
   packages/experimental/badge-skill-bundle:
     dependencies:
@@ -12563,6 +12952,9 @@ importers:
       '@hackdevcode/dsh-typert-protocol':
         specifier: workspace:*
         version: link:../../typert/protocol
+      '@hackdevcode/dsh-util-text-detection':
+        specifier: workspace:*
+        version: link:../../util/text-detection
       '@hackdevcode/dsh-util-values':
         specifier: workspace:*
         version: link:../../util/values
@@ -12832,6 +13224,9 @@ importers:
       '@hackdevcode/dsh-util-values':
         specifier: workspace:*
         version: link:../../util/values
+      '@hackdevcode/dsh-util-workspace-path':
+        specifier: workspace:*
+        version: link:../../util/workspace-path
       '@hackdevcode/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
@@ -12881,27 +13276,18 @@ importers:
       '@hackdevcode/dsh-frame-forwarding':
         specifier: workspace:*
         version: link:../../shared-texture/frame-forwarding
-      '@hackdevcode/dsh-fs':
-        specifier: workspace:*
-        version: link:../../fs/fs
       '@hackdevcode/dsh-host-webserver':
         specifier: workspace:*
         version: link:../../host/webserver
       '@hackdevcode/dsh-office-kit':
         specifier: workspace:*
         version: link:../../document/office-kit
-      '@hackdevcode/dsh-sandbox-policy':
-        specifier: workspace:*
-        version: link:../../sandbox/sandbox-policy
       '@hackdevcode/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
       '@hackdevcode/dsh-util-crypto':
         specifier: workspace:*
         version: link:../../util/crypto
-      '@hackdevcode/dsh-util-workspace-path':
-        specifier: workspace:*
-        version: link:../../util/workspace-path
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -13014,6 +13400,9 @@ importers:
       '@hackdevcode/dsh-api-workspace-controller':
         specifier: workspace:*
         version: link:../../api/workspace-controller
+      '@hackdevcode/dsh-client-commands':
+        specifier: workspace:*
+        version: link:../../client/commands
       '@hackdevcode/dsh-client-locale':
         specifier: workspace:*
         version: link:../../client/locale
@@ -13032,9 +13421,6 @@ importers:
       '@hackdevcode/dsh-client-ui-chat':
         specifier: workspace:*
         version: link:../../client/ui-chat
-      '@hackdevcode/dsh-client-ui-commands':
-        specifier: workspace:*
-        version: link:../../client/ui-commands
       '@hackdevcode/dsh-client-ui-context-menu':
         specifier: workspace:*
         version: link:../../client/ui-context-menu
@@ -13080,6 +13466,9 @@ importers:
       '@hackdevcode/dsh-session-data-persisted':
         specifier: workspace:*
         version: link:../../session/session-data-persisted
+      '@hackdevcode/dsh-session-persistence':
+        specifier: workspace:*
+        version: link:../../session/session-persistence
       '@hackdevcode/dsh-session-persistence-jsonl':
         specifier: workspace:*
         version: link:../../session/session-persistence-jsonl
@@ -13296,6 +13685,94 @@ importers:
       '@testing-library/react':
         specifier: ^16.3.3
         version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.3.1
+        version: 19.3.1(react@19.3.1)
+
+  packages/experimental/client-ui-worktree:
+    dependencies:
+      '@hackdevcode/dsh-typert-protocol':
+        specifier: workspace:*
+        version: link:../../typert/protocol
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-agent':
+        specifier: workspace:*
+        version: link:../../core/agent
+      '@hackdevcode/dsh-agent-loop-testkit':
+        specifier: workspace:*
+        version: link:../../test-support/agent-loop-testkit
+      '@hackdevcode/dsh-api-remotes':
+        specifier: workspace:*
+        version: link:../../api/remotes
+      '@hackdevcode/dsh-api-session-controller':
+        specifier: workspace:*
+        version: link:../../api/session-controller
+      '@hackdevcode/dsh-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
+      '@hackdevcode/dsh-client-locale':
+        specifier: workspace:*
+        version: link:../../client/locale
+      '@hackdevcode/dsh-client-store':
+        specifier: workspace:*
+        version: link:../../client/store
+      '@hackdevcode/dsh-client-test-runtime':
+        specifier: workspace:*
+        version: link:../../test-support/client-runtime
+      '@hackdevcode/dsh-client-ui-conversation':
+        specifier: workspace:*
+        version: link:../../client/ui-conversation
+      '@hackdevcode/dsh-client-ui-plugin-manager':
+        specifier: workspace:*
+        version: link:../../client/ui-plugin-manager
+      '@hackdevcode/dsh-client-ui-primitives':
+        specifier: workspace:*
+        version: link:../../client/ui-primitives
+      '@hackdevcode/dsh-client-ui-renderer':
+        specifier: workspace:*
+        version: link:../../client/ui-renderer
+      '@hackdevcode/dsh-client-ui-settings':
+        specifier: workspace:*
+        version: link:../../client/ui-settings
+      '@hackdevcode/dsh-client-ui-slots':
+        specifier: workspace:*
+        version: link:../../client/ui-slots
+      '@hackdevcode/dsh-client-ui-workspace':
+        specifier: workspace:*
+        version: link:../../client/ui-workspace
+      '@hackdevcode/dsh-experimental-worktree':
+        specifier: workspace:*
+        version: link:../worktree
+      '@hackdevcode/dsh-llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@hackdevcode/dsh-sandbox-policy':
+        specifier: workspace:*
+        version: link:../../sandbox/sandbox-policy
+      '@hackdevcode/dsh-session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@hackdevcode/dsh-util-values':
+        specifier: workspace:*
+        version: link:../../util/values
+      '@hackdevcode/dsh-working-directory':
+        specifier: workspace:*
+        version: link:../../session/working-directory
+      '@testing-library/react':
+        specifier: ^16.3.3
+        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      clsx:
+        specifier: ^2.1.1
+        version: 2.1.1
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -13745,9 +14222,15 @@ importers:
       '@hackdevcode/cordis':
         specifier: workspace:~
         version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-error':
+        specifier: workspace:*
+        version: link:../../util/error
 
   packages/experimental/forge-bundle:
     dependencies:
+      '@hackdevcode/dsh-client-ui-worktree':
+        specifier: workspace:*
+        version: link:../client-ui-worktree
       '@hackdevcode/dsh-experimental-client-ui-forge':
         specifier: workspace:*
         version: link:../client-ui-forge
@@ -13788,6 +14271,9 @@ importers:
       execa:
         specifier: ^10.0.1
         version: 10.0.1
+      which-command:
+        specifier: ^0.1.0
+        version: 0.1.0
       zod:
         specifier: 4.6.6
         version: 4.6.6
@@ -13834,6 +14320,9 @@ importers:
       p-limit:
         specifier: 7.3.3
         version: 7.3.3
+      which-command:
+        specifier: ^0.1.0
+        version: 0.1.0
       zod:
         specifier: 4.6.6
         version: 4.6.6
@@ -14220,6 +14709,9 @@ importers:
       '@hackdevcode/dsh-working-directory':
         specifier: workspace:*
         version: link:../../session/working-directory
+      '@hackdevcode/dsh-workspace':
+        specifier: workspace:*
+        version: link:../../workspace/workspace
       js-yaml:
         specifier: ^4.1.1
         version: 4.3.2
@@ -14762,6 +15254,9 @@ importers:
       '@hackdevcode/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
+      '@hackdevcode/dsh-plugin-manager':
+        specifier: workspace:*
+        version: link:../../boot/plugin-manager
       '@hackdevcode/dsh-read-aloud':
         specifier: workspace:*
         version: link:../read-aloud
@@ -14795,9 +15290,18 @@ importers:
       '@hackdevcode/dsh-tool-fs':
         specifier: workspace:*
         version: link:../../fs/tool-fs
+      '@hackdevcode/dsh-tool-fs-search':
+        specifier: workspace:*
+        version: link:../../fs/tool-fs-search
       '@hackdevcode/dsh-tool-registry-native':
         specifier: workspace:*
         version: link:../../core/tool-registry-native
+      '@hackdevcode/dsh-tool-registry-ptc':
+        specifier: workspace:*
+        version: link:../../core/tool-registry-ptc
+      '@hackdevcode/dsh-tool-web':
+        specifier: workspace:*
+        version: link:../../web/tool-web
       '@hackdevcode/dsh-tools':
         specifier: workspace:*
         version: link:../../core/tools
@@ -15183,9 +15687,6 @@ importers:
 
   packages/experimental/session-search:
     dependencies:
-      '@hackdevcode/dsh-session-query-sqlite':
-        specifier: workspace:*
-        version: link:../../session-query/session-query-sqlite
       '@hackdevcode/dsh-tool-session-query':
         specifier: workspace:*
         version: link:../tool-session-query
@@ -15215,6 +15716,9 @@ importers:
       '@hackdevcode/dsh-agent-loop-testkit':
         specifier: workspace:*
         version: link:../../test-support/agent-loop-testkit
+      '@hackdevcode/dsh-auxiliary-model':
+        specifier: workspace:*
+        version: link:../../llm/auxiliary-model
       '@hackdevcode/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
@@ -15302,9 +15806,6 @@ importers:
       '@hackdevcode/dsh-credentials':
         specifier: workspace:*
         version: link:../../credentials/credentials
-      '@hackdevcode/dsh-deepseek-account':
-        specifier: workspace:*
-        version: link:../../account/deepseek-account
       '@hackdevcode/dsh-deepseek-auth':
         specifier: workspace:*
         version: link:../../account/deepseek-auth
@@ -15349,11 +15850,11 @@ importers:
         specifier: ^1.4.0
         version: 1.4.0(zod@4.6.6)
       '@earendil-works/pi-ai':
-        specifier: ^1.10.0
-        version: 1.10.0(patch_hash=ea28b0076c337ea67a1d01770a0b0721856143f595eb6ce3db9ea5699bb899da)(@modelcontextprotocol/sdk@1.32.0(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.7.0(supports-color@9.4.0))(supports-color@9.4.0)(undici@8.12.4)(ws@8.23.0)(zod@4.6.6)
+        specifier: ^1.12.0
+        version: 1.12.0(patch_hash=ea28b0076c337ea67a1d01770a0b0721856143f595eb6ce3db9ea5699bb899da)(@modelcontextprotocol/sdk@1.32.0(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.7.0(supports-color@9.4.0))(supports-color@9.4.0)(undici@8.12.4)(ws@8.23.0)(zod@4.6.6)
       '@earendil-works/pi-coding-agent':
-        specifier: ^1.10.0
-        version: 1.10.0(@modelcontextprotocol/sdk@1.32.0(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.7.0(supports-color@9.4.0))(supports-color@9.4.0)(ws@8.23.0)(zod@4.6.6)
+        specifier: ^1.12.0
+        version: 1.12.0(@modelcontextprotocol/sdk@1.32.0(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.7.0(supports-color@9.4.0))(supports-color@9.4.0)(ws@8.23.0)(zod@4.6.6)
       '@hackdevcode/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
@@ -15563,9 +16064,6 @@ importers:
       '@hackdevcode/dsh-credentials':
         specifier: workspace:*
         version: link:../../credentials/credentials
-      '@hackdevcode/dsh-deepseek-account':
-        specifier: workspace:*
-        version: link:../../account/deepseek-account
       '@hackdevcode/dsh-deepseek-auth':
         specifier: workspace:*
         version: link:../../account/deepseek-auth
@@ -15606,6 +16104,12 @@ importers:
       '@hackdevcode/dsh-api-session-controller':
         specifier: workspace:*
         version: link:../../api/session-controller
+      '@hackdevcode/dsh-auxiliary-model':
+        specifier: workspace:*
+        version: link:../../llm/auxiliary-model
+      '@hackdevcode/dsh-client-commands':
+        specifier: workspace:*
+        version: link:../../client/commands
       '@hackdevcode/dsh-client-connection':
         specifier: workspace:*
         version: link:../../client/connection
@@ -15615,9 +16119,6 @@ importers:
       '@hackdevcode/dsh-client-store':
         specifier: workspace:*
         version: link:../../client/store
-      '@hackdevcode/dsh-client-ui-commands':
-        specifier: workspace:*
-        version: link:../../client/ui-commands
       '@hackdevcode/dsh-client-ui-conversation':
         specifier: workspace:*
         version: link:../../client/ui-conversation
@@ -15657,6 +16158,9 @@ importers:
       '@hackdevcode/dsh-fs-local':
         specifier: workspace:*
         version: link:../../fs/fs-local
+      '@hackdevcode/dsh-host-webserver':
+        specifier: workspace:*
+        version: link:../../host/webserver
       '@hackdevcode/dsh-scope':
         specifier: workspace:*
         version: link:../../core/scope
@@ -15745,6 +16249,9 @@ importers:
       '@hackdevcode/dsh-session-persistence-jsonl':
         specifier: workspace:*
         version: link:../../session/session-persistence-jsonl
+      '@hackdevcode/dsh-session-persistence-sqlite':
+        specifier: workspace:*
+        version: link:../../session/session-persistence-sqlite
       '@hackdevcode/dsh-session-projection':
         specifier: workspace:*
         version: link:../../session/session-projection
@@ -15754,6 +16261,12 @@ importers:
       '@hackdevcode/dsh-session-query-sqlite':
         specifier: workspace:*
         version: link:../../session-query/session-query-sqlite
+      '@hackdevcode/dsh-session-search':
+        specifier: workspace:*
+        version: link:../../session-search/session-search
+      '@hackdevcode/dsh-session-search-sqlite':
+        specifier: workspace:*
+        version: link:../../session-search/session-search-sqlite
       '@hackdevcode/dsh-session-store':
         specifier: workspace:*
         version: link:../../core/session-store
@@ -15976,9 +16489,6 @@ importers:
 
   packages/experimental/translator:
     dependencies:
-      '@hackdevcode/dsh-brand':
-        specifier: workspace:*
-        version: link:../../util/brand
       '@hackdevcode/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
@@ -15995,9 +16505,12 @@ importers:
       '@hackdevcode/dsh-app-boot':
         specifier: workspace:*
         version: link:../../boot/app-boot
-      '@hackdevcode/dsh-credentials':
+      '@hackdevcode/dsh-auxiliary-model':
         specifier: workspace:*
-        version: link:../../credentials/credentials
+        version: link:../../llm/auxiliary-model
+      '@hackdevcode/dsh-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
       '@hackdevcode/dsh-deepseek-account':
         specifier: workspace:*
         version: link:../../account/deepseek-account
@@ -16013,9 +16526,6 @@ importers:
       '@hackdevcode/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
-      '@hackdevcode/dsh-llm-deepseek':
-        specifier: workspace:*
-        version: link:../../llm/llm-deepseek
       '@hackdevcode/dsh-llm-deepseek-account':
         specifier: workspace:*
         version: link:../../llm/llm-deepseek-account
@@ -16025,6 +16535,9 @@ importers:
       '@hackdevcode/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
+      '@hackdevcode/dsh-session-data':
+        specifier: workspace:*
+        version: link:../../core/session-data
       '@hackdevcode/dsh-session-data-persisted':
         specifier: workspace:*
         version: link:../../session/session-data-persisted
@@ -16083,6 +16596,9 @@ importers:
       '@hackdevcode/cordis-plugin-include':
         specifier: workspace:~
         version: link:../../../vendor/include
+      '@hackdevcode/cordis-plugin-loader':
+        specifier: workspace:~
+        version: link:../../../vendor/loader
       js-yaml:
         specifier: ^4.3.2
         version: 4.3.2
@@ -16330,6 +16846,9 @@ importers:
       '@hackdevcode/dsh-timeout':
         specifier: workspace:*
         version: link:../../util/timeout
+      '@hackdevcode/dsh-util-values':
+        specifier: workspace:*
+        version: link:../../util/values
       '@hackdevcode/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
@@ -16358,6 +16877,9 @@ importers:
       '@hackdevcode/dsh-fs-local':
         specifier: workspace:*
         version: link:../../fs/fs-local
+      '@hackdevcode/dsh-llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
       '@hackdevcode/dsh-sandbox':
         specifier: workspace:*
         version: link:../../sandbox/sandbox
@@ -16530,9 +17052,6 @@ importers:
       '@hackdevcode/dsh-client-ui-creation-recommendations':
         specifier: workspace:*
         version: link:../../client/ui-creation-recommendations
-      '@hackdevcode/dsh-official-bundles':
-        specifier: workspace:*
-        version: link:../../util/official-bundles
       resolve.exports:
         specifier: ^2.0.3
         version: 2.0.3
@@ -16558,6 +17077,9 @@ importers:
       '@hackdevcode/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
+      '@hackdevcode/dsh-official-bundles':
+        specifier: workspace:*
+        version: link:../../util/official-bundles
       '@hackdevcode/dsh-plugin-manager':
         specifier: workspace:*
         version: link:../../boot/plugin-manager
@@ -18265,6 +18787,9 @@ importers:
       '@hackdevcode/dsh-shell':
         specifier: workspace:*
         version: link:../../shell/shell
+      '@hackdevcode/dsh-tools':
+        specifier: workspace:*
+        version: link:../../core/tools
       '@hackdevcode/dsh-typert-protocol':
         specifier: workspace:*
         version: link:../../typert/protocol
@@ -18526,6 +19051,28 @@ importers:
         specifier: workspace:*
         version: link:../../core/tools
 
+  packages/llm/auxiliary-model:
+    dependencies:
+      '@hackdevcode/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/cordis-plugin-loader':
+        specifier: workspace:~
+        version: link:../../../vendor/loader
+      '@hackdevcode/dsh-llm':
+        specifier: workspace:*
+        version: link:../llm
+      '@hackdevcode/dsh-package-manifest':
+        specifier: workspace:*
+        version: link:../../util/package-manifest
+      '@hackdevcode/dsh-settings':
+        specifier: workspace:*
+        version: link:../../settings/settings
+
   packages/llm/deepseek-llm-api-extensions:
     devDependencies:
       '@hackdevcode/cordis':
@@ -18773,8 +19320,8 @@ importers:
   packages/llm/llm-pi-ai:
     dependencies:
       '@earendil-works/pi-ai':
-        specifier: ^1.10.0
-        version: 1.10.0(patch_hash=ea28b0076c337ea67a1d01770a0b0721856143f595eb6ce3db9ea5699bb899da)(@modelcontextprotocol/sdk@1.32.0(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.7.0(supports-color@9.4.0))(supports-color@9.4.0)(undici@6.29.1)(ws@8.23.0)(zod@4.6.6)
+        specifier: ^1.12.0
+        version: 1.12.0(patch_hash=ea28b0076c337ea67a1d01770a0b0721856143f595eb6ce3db9ea5699bb899da)(@modelcontextprotocol/sdk@1.32.0(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.7.0(supports-color@9.4.0))(supports-color@9.4.0)(undici@6.29.1)(ws@8.23.0)(zod@4.6.6)
       '@hackdevcode/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
@@ -20432,9 +20979,6 @@ importers:
       acorn:
         specifier: ^8.18.0
         version: 8.18.0
-      acorn-walk:
-        specifier: ^8.3.5
-        version: 8.3.5
       birpc:
         specifier: 4.2.0
         version: 4.2.0
@@ -20565,6 +21109,9 @@ importers:
       '@hackdevcode/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
+      '@hackdevcode/dsh-skill':
+        specifier: workspace:*
+        version: link:../../skill/skill
 
   packages/sandbox/sandbox-policy:
     dependencies:
@@ -20860,6 +21407,9 @@ importers:
       '@hackdevcode/dsh-tools':
         specifier: workspace:*
         version: link:../../core/tools
+      '@hackdevcode/dsh-workspace':
+        specifier: workspace:*
+        version: link:../../workspace/workspace
 
   packages/sdk/client:
     dependencies:
@@ -21073,6 +21623,9 @@ importers:
       '@hackdevcode/dsh-attachment':
         specifier: workspace:*
         version: link:../../attachment/attachment
+      '@hackdevcode/dsh-client-commands':
+        specifier: workspace:*
+        version: link:../../client/commands
       '@hackdevcode/dsh-client-connection':
         specifier: workspace:*
         version: link:../../client/connection
@@ -21082,9 +21635,6 @@ importers:
       '@hackdevcode/dsh-client-store':
         specifier: workspace:*
         version: link:../../client/store
-      '@hackdevcode/dsh-client-ui-commands':
-        specifier: workspace:*
-        version: link:../../client/ui-commands
       '@hackdevcode/dsh-client-ui-context-menu':
         specifier: workspace:*
         version: link:../../client/ui-context-menu
@@ -21280,6 +21830,61 @@ importers:
         specifier: workspace:*
         version: link:../../workspace/workspace
 
+  packages/session-search/session-search:
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
+      '@hackdevcode/dsh-error':
+        specifier: workspace:*
+        version: link:../../util/error
+      '@hackdevcode/dsh-session':
+        specifier: workspace:*
+        version: link:../../core/session
+
+  packages/session-search/session-search-sqlite:
+    dependencies:
+      '@hackdevcode/dsh-home-paths':
+        specifier: workspace:*
+        version: link:../../util/home-paths
+      '@hackdevcode/dsh-util-values':
+        specifier: workspace:*
+        version: link:../../util/values
+      '@hackdevcode/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+      unicode-case-folding:
+        specifier: 2.1.0
+        version: 2.1.0
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/cordis-plugin-loader':
+        specifier: workspace:~
+        version: link:../../../vendor/loader
+      '@hackdevcode/dsh-error':
+        specifier: workspace:*
+        version: link:../../util/error
+      '@hackdevcode/dsh-session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@hackdevcode/dsh-session-persistence':
+        specifier: workspace:*
+        version: link:../../session/session-persistence
+      '@hackdevcode/dsh-session-persistence-jsonl':
+        specifier: workspace:*
+        version: link:../../session/session-persistence-jsonl
+      '@hackdevcode/dsh-session-persistence-sqlite':
+        specifier: workspace:*
+        version: link:../../session/session-persistence-sqlite
+      '@hackdevcode/dsh-session-search':
+        specifier: workspace:*
+        version: link:../session-search
+
   packages/session/message-quotes:
     devDependencies:
       '@hackdevcode/cordis':
@@ -21405,6 +22010,61 @@ importers:
       zod:
         specifier: 4.6.6
         version: 4.6.6
+
+  packages/session/session-environment:
+    dependencies:
+      '@hackdevcode/dsh-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-agent':
+        specifier: workspace:*
+        version: link:../../core/agent
+      '@hackdevcode/dsh-agent-loop-testkit':
+        specifier: workspace:*
+        version: link:../../test-support/agent-loop-testkit
+      '@hackdevcode/dsh-fs':
+        specifier: workspace:*
+        version: link:../../fs/fs
+      '@hackdevcode/dsh-fs-local':
+        specifier: workspace:*
+        version: link:../../fs/fs-local
+      '@hackdevcode/dsh-sandbox':
+        specifier: workspace:*
+        version: link:../../sandbox/sandbox
+      '@hackdevcode/dsh-sandbox-policy':
+        specifier: workspace:*
+        version: link:../../sandbox/sandbox-policy
+      '@hackdevcode/dsh-session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@hackdevcode/dsh-session-persistence':
+        specifier: workspace:*
+        version: link:../session-persistence
+      '@hackdevcode/dsh-session-projection':
+        specifier: workspace:*
+        version: link:../session-projection
+      '@hackdevcode/dsh-session-store':
+        specifier: workspace:*
+        version: link:../../core/session-store
+      '@hackdevcode/dsh-storage':
+        specifier: workspace:*
+        version: link:../../storage/storage
+      '@hackdevcode/dsh-storage-domain':
+        specifier: workspace:*
+        version: link:../../storage/storage-domain
+      '@hackdevcode/dsh-system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@hackdevcode/dsh-workspace':
+        specifier: workspace:*
+        version: link:../../workspace/workspace
 
   packages/session/session-format:
     dependencies:
@@ -21647,6 +22307,9 @@ importers:
       '@hackdevcode/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
+      '@hackdevcode/dsh-file-lock':
+        specifier: workspace:*
+        version: link:../../util/file-lock
       '@hackdevcode/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
@@ -21659,9 +22322,6 @@ importers:
       '@hackdevcode/dsh-session-format-v3-to-v4':
         specifier: workspace:*
         version: link:../session-format-v3-to-v4
-      '@hackdevcode/node-addon-system':
-        specifier: workspace:~
-        version: link:../../../native/system/packages/entry
       '@hackdevcode/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
@@ -21696,6 +22356,9 @@ importers:
       '@hackdevcode/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
+      '@hackdevcode/dsh-file-lock':
+        specifier: workspace:*
+        version: link:../../util/file-lock
       '@hackdevcode/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
@@ -21711,9 +22374,6 @@ importers:
       '@hackdevcode/dsh-util-values':
         specifier: workspace:*
         version: link:../../util/values
-      '@hackdevcode/node-addon-system':
-        specifier: workspace:~
-        version: link:../../../native/system/packages/entry
       '@hackdevcode/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
@@ -21834,6 +22494,9 @@ importers:
       '@hackdevcode/dsh-storage-json':
         specifier: workspace:*
         version: link:../../storage/storage-json
+      '@hackdevcode/dsh-workspace':
+        specifier: workspace:*
+        version: link:../../workspace/workspace
 
   packages/session/session-stats:
     dependencies:
@@ -22079,6 +22742,9 @@ importers:
       '@hackdevcode/dsh-agent-loop-testkit':
         specifier: workspace:*
         version: link:../../test-support/agent-loop-testkit
+      '@hackdevcode/dsh-auxiliary-model':
+        specifier: workspace:*
+        version: link:../../llm/auxiliary-model
       '@hackdevcode/dsh-deepseek-auth':
         specifier: workspace:*
         version: link:../../account/deepseek-auth
@@ -22128,6 +22794,9 @@ importers:
       '@hackdevcode/dsh-agent-loop-testkit':
         specifier: workspace:*
         version: link:../../test-support/agent-loop-testkit
+      '@hackdevcode/dsh-auxiliary-model':
+        specifier: workspace:*
+        version: link:../../llm/auxiliary-model
       '@hackdevcode/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
@@ -22361,6 +23030,9 @@ importers:
       '@hackdevcode/dsh-shell':
         specifier: workspace:*
         version: link:../shell
+      '@hackdevcode/dsh-shell-local':
+        specifier: workspace:*
+        version: link:../shell-local
       '@hackdevcode/dsh-subprocess':
         specifier: workspace:*
         version: link:../../subprocess/subprocess
@@ -22419,6 +23091,9 @@ importers:
       '@hackdevcode/dsh-shell':
         specifier: workspace:*
         version: link:../shell
+      '@hackdevcode/dsh-shell-local':
+        specifier: workspace:*
+        version: link:../shell-local
       '@hackdevcode/dsh-subprocess':
         specifier: workspace:*
         version: link:../../subprocess/subprocess
@@ -22504,6 +23179,28 @@ importers:
       '@hackdevcode/dsh-tools':
         specifier: workspace:*
         version: link:../../core/tools
+
+  packages/shell/shell-local:
+    dependencies:
+      '@hackdevcode/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-error':
+        specifier: workspace:*
+        version: link:../../util/error
+      '@hackdevcode/dsh-shell':
+        specifier: workspace:*
+        version: link:../shell
+      '@hackdevcode/dsh-subprocess':
+        specifier: workspace:*
+        version: link:../../subprocess/subprocess
+      '@hackdevcode/dsh-timeout':
+        specifier: workspace:*
+        version: link:../../util/timeout
 
   packages/shell/shell-sudo:
     dependencies:
@@ -23615,6 +24312,9 @@ importers:
       '@hackdevcode/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
+      '@hackdevcode/dsh-session-data':
+        specifier: workspace:*
+        version: link:../../core/session-data
       '@hackdevcode/dsh-session-data-persisted':
         specifier: workspace:*
         version: link:../../session/session-data-persisted
@@ -23639,9 +24339,6 @@ importers:
       '@hackdevcode/dsh-tool-fs':
         specifier: workspace:*
         version: link:../../fs/tool-fs
-      '@hackdevcode/dsh-tool-testkit':
-        specifier: workspace:*
-        version: link:../../test-support/tool-testkit
       '@hackdevcode/dsh-tools':
         specifier: workspace:*
         version: link:../../core/tools
@@ -24163,6 +24860,9 @@ importers:
       '@hackdevcode/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
+      '@hackdevcode/dsh-scope':
+        specifier: workspace:*
+        version: link:../../core/scope
       '@hackdevcode/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
@@ -24516,6 +25216,9 @@ importers:
       '@hackdevcode/dsh-sandbox-policy':
         specifier: workspace:*
         version: link:../../sandbox/sandbox-policy
+      '@hackdevcode/dsh-scope':
+        specifier: workspace:*
+        version: link:../../core/scope
       '@hackdevcode/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
@@ -24995,6 +25698,40 @@ importers:
         specifier: workspace:*
         version: link:../../interaction/user-questions
 
+  packages/typert/api-extractor:
+    dependencies:
+      '@hackdevcode/cordis-plugin-include':
+        specifier: workspace:~
+        version: link:../../../vendor/include
+      '@hackdevcode/cordis-plugin-loader':
+        specifier: workspace:~
+        version: link:../../../vendor/loader
+      '@hackdevcode/dsh-app-boot':
+        specifier: workspace:*
+        version: link:../../boot/app-boot
+      '@hackdevcode/dsh-typert-generator':
+        specifier: workspace:*
+        version: link:../generator
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-client-ui-renderer':
+        specifier: workspace:*
+        version: link:../../client/ui-renderer
+      '@hackdevcode/dsh-client-ui-slots':
+        specifier: workspace:*
+        version: link:../../client/ui-slots
+      '@hackdevcode/dsh-official-bundles':
+        specifier: workspace:*
+        version: link:../../util/official-bundles
+      '@hackdevcode/dsh-typert-protocol':
+        specifier: workspace:*
+        version: link:../protocol
+
   packages/typert/generator:
     dependencies:
       '@jridgewell/gen-mapping':
@@ -25151,6 +25888,19 @@ importers:
         specifier: workspace:*
         version: link:../brand
 
+  packages/util/file-lock:
+    dependencies:
+      '@hackdevcode/node-addon-system':
+        specifier: workspace:~
+        version: link:../../../native/system/packages/entry
+      koffi:
+        specifier: 3.1.1
+        version: 3.1.1
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+
   packages/util/file-operations:
     dependencies:
       '@hackdevcode/dsh-fs-patch':
@@ -25255,6 +26005,12 @@ importers:
         specifier: workspace:*
         version: link:../../subprocess/subprocess
 
+  packages/util/text-detection:
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+
   packages/util/text-search:
     dependencies:
       '@hackdevcode/dsh-package-manifest':
@@ -25263,6 +26019,12 @@ importers:
       fuzzysort:
         specifier: 4.0.2
         version: 4.0.2
+    devDependencies:
+      '@hackdevcode/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+
+  packages/util/text-secrets:
     devDependencies:
       '@hackdevcode/cordis':
         specifier: workspace:~
@@ -25329,6 +26091,9 @@ importers:
       '@hackdevcode/dsh-agent-preset-registry':
         specifier: workspace:*
         version: link:../../preset/agent-preset-registry
+      '@hackdevcode/dsh-attachment':
+        specifier: workspace:*
+        version: link:../../attachment/attachment
       '@hackdevcode/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
@@ -25338,6 +26103,9 @@ importers:
       '@hackdevcode/dsh-deepseek-auth':
         specifier: workspace:*
         version: link:../../account/deepseek-auth
+      '@hackdevcode/dsh-fs':
+        specifier: workspace:*
+        version: link:../../fs/fs
       '@hackdevcode/dsh-launch-environment':
         specifier: workspace:*
         version: link:../../util/launch-environment
@@ -25753,6 +26521,9 @@ importers:
       '@hackdevcode/cordis':
         specifier: workspace:~
         version: link:../../../vendor/cordis
+      '@hackdevcode/dsh-error':
+        specifier: workspace:*
+        version: link:../../util/error
       '@hackdevcode/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
@@ -25816,9 +26587,6 @@ importers:
       '@hackdevcode/dsh-agent-team':
         specifier: workspace:*
         version: link:../../packages/team/agent-team
-      '@hackdevcode/dsh-agent-tool-presentation':
-        specifier: workspace:*
-        version: link:../../packages/core/agent-tool-presentation
       '@hackdevcode/dsh-anonymous-user-id':
         specifier: workspace:*
         version: link:../../packages/identity/anonymous-user-id
@@ -25840,6 +26608,9 @@ importers:
       '@hackdevcode/dsh-authorization':
         specifier: workspace:*
         version: link:../../packages/credentials/authorization
+      '@hackdevcode/dsh-auxiliary-model':
+        specifier: workspace:*
+        version: link:../../packages/llm/auxiliary-model
       '@hackdevcode/dsh-base':
         specifier: workspace:*
         version: link:../../packages/bundle/base
@@ -26077,6 +26848,12 @@ importers:
       '@hackdevcode/dsh-session-reference':
         specifier: workspace:*
         version: link:../../packages/context/session-reference
+      '@hackdevcode/dsh-session-search':
+        specifier: workspace:*
+        version: link:../../packages/session-search/session-search
+      '@hackdevcode/dsh-session-search-sqlite':
+        specifier: workspace:*
+        version: link:../../packages/session-search/session-search-sqlite
       '@hackdevcode/dsh-session-store':
         specifier: workspace:*
         version: link:../../packages/core/session-store
@@ -26098,6 +26875,9 @@ importers:
       '@hackdevcode/dsh-shell-env':
         specifier: workspace:*
         version: link:../../packages/shell/shell-env
+      '@hackdevcode/dsh-shell-local':
+        specifier: workspace:*
+        version: link:../../packages/shell/shell-local
       '@hackdevcode/dsh-skill':
         specifier: workspace:*
         version: link:../../packages/skill/skill
@@ -26170,6 +26950,9 @@ importers:
       '@hackdevcode/dsh-tool-cordis':
         specifier: workspace:*
         version: link:../../packages/extensions/tool-cordis
+      '@hackdevcode/dsh-tool-cua':
+        specifier: workspace:*
+        version: link:../../packages/computer-use/tool-cua
       '@hackdevcode/dsh-tool-document':
         specifier: workspace:*
         version: link:../../packages/document/tool-document
@@ -26868,9 +27651,6 @@ packages:
   '@codemirror/commands@6.11.2':
     resolution: {integrity: sha512-NbH6Q9lmcXvf9s5/mMJIwL2Hjl2NEdsN/dDlezGnaFOQgNZ59dT7ndKUf21/PIjJacD/Ti2Ifi4TsBkO6WHvsg==}
 
-  '@codemirror/lang-angular@0.1.4':
-    resolution: {integrity: sha512-oap+gsltb/fzdlTQWD6BFF4bSLKcDnlxDsLdePiJpCVNKWXSTAbiiQeYI3UmES+BLAdkmIC1WjyztC1pi/bX4g==}
-
   '@codemirror/lang-cpp@6.0.3':
     resolution: {integrity: sha512-URM26M3vunFFn9/sm6rzqrBzDgfWuDixp85uTY49wKudToc2jTHUrKIGGKs+QWND+YLofNNZpxcNGRynFJfvgA==}
 
@@ -26889,17 +27669,11 @@ packages:
   '@codemirror/lang-javascript@6.2.5':
     resolution: {integrity: sha512-zD4e5mS+50htS7F+TYjBPsiIFGanfVqg4HyUz6WNFikgOPf2BgKlx+TQedI1w6n/IqRBVBbBWmGFdLB/7uxO4A==}
 
-  '@codemirror/lang-jinja@6.0.1':
-    resolution: {integrity: sha512-P5kyHLObzjtbGj16h+hyvZTxJhSjBEeSx4wMjbnAf3b0uwTy2+F0zGjMZL4PQOm/mh2eGZ5xUDVZXgwP783Nsw==}
-
   '@codemirror/lang-json@6.0.2':
     resolution: {integrity: sha512-x2OtO+AvwEHrEwR0FyyPtfDUiloG3rnVTSZV1W8UteaLL8/MajQd8DpvUb2YVzC+/T18aSDv0H9mu+xw0EStoQ==}
 
   '@codemirror/lang-less@6.0.2':
     resolution: {integrity: sha512-EYdQTG22V+KUUk8Qq582g7FMnCZeEHsyuOJisHRft/mQ+ZSZ2w51NupvDUHiqtsOy7It5cHLPGfHQLpMh9bqpQ==}
-
-  '@codemirror/lang-liquid@6.3.4':
-    resolution: {integrity: sha512-oERd/wioD2l/leIvLok7FOGApEvvx4Rht4PQ80HHgwPG1A6Qv0zUJo1lvx3TeL1hG5Q0EcAIFYE2dR96EGmZkA==}
 
   '@codemirror/lang-markdown@6.5.2':
     resolution: {integrity: sha512-AwBOdkWYuA//WcM0xO5PfHPUcmz/O2i5o0Nsg1U69SII/loCJlFI1Romd9xp2HYb1kYJRGZotyqRghuHH5n8Kw==}
@@ -26922,17 +27696,11 @@ packages:
   '@codemirror/lang-vue@0.1.3':
     resolution: {integrity: sha512-QSKdtYTDRhEHCfo5zOShzxCmqKJvgGrZwDQSdbvCRJ5pRLWBS7pD/8e/tH44aVQT6FKm0t6RVNoSUWHOI5vNug==}
 
-  '@codemirror/lang-wast@6.0.2':
-    resolution: {integrity: sha512-Imi2KTpVGm7TKuUkqyJ5NRmeFWF7aMpNiwHnLQe0x9kmrxElndyH0K6H/gXtWwY6UshMRAhpENsgfpSwsgmC6Q==}
-
   '@codemirror/lang-xml@6.1.0':
     resolution: {integrity: sha512-3z0blhicHLfwi2UgkZYRPioSgVTo9PV5GP5ducFH6FaHy0IAJRg+ixj5gTR1gnT/glAIC8xv4w2VL1LoZfs+Jg==}
 
   '@codemirror/lang-yaml@6.1.3':
     resolution: {integrity: sha512-AZ8DJBuXGVHybpBQhmZtgew5//4hv3tdkXnr3vDmOUMJRuB6vn/uuwtmTOTlqEaQFg3hQSVeA90NmvIQyUV6FQ==}
-
-  '@codemirror/language-data@6.5.2':
-    resolution: {integrity: sha512-CPkWBKrNS8stYbEU5kwBwTf3JB1kghlbh4FSAwzGW2TEscdeHHH4FGysREW86Mqnj3Qn09s0/6Ea/TutmoTobg==}
 
   '@codemirror/language@6.13.1':
     resolution: {integrity: sha512-zfvU2r3TyylQLMj/te+5CnQ0rSqZi8B1oTCBbQkagcLW4Xc6imab6qN+pEJhsuNOLaJqiRyBXp9UhWA1DhVvDw==}
@@ -27034,38 +27802,38 @@ packages:
     engines: {node: '>=22.19.0'}
     hasBin: true
 
-  '@earendil-works/pi-agent-core@1.10.0':
-    resolution: {integrity: sha512-dxsOeeJIWmTJyWPFvQkfCZcQCLlmqcmRRNnxjzJ6RbgedqqPqs1XfxyXgKd1zllgk7oXAk54Iw6tFb+1F6GC5g==}
+  '@earendil-works/pi-agent-core@1.12.0':
+    resolution: {integrity: sha512-lOE6giImdk6Wi4WIPCSqBVJMtSuUhl7ws+eJRfskunHcZQ0bbWCXqRYEdMj0e01iJNZ+4O/pSUa3MLXSdug9ow==}
     engines: {node: '>=22.19.0'}
 
-  '@earendil-works/pi-ai@1.10.0':
-    resolution: {integrity: sha512-hLqgzg3X5kNHgNAHo38LX/er0U3nDpsoO/bWRpGu79LcHzXv95oN1kuGx3xJBBIOu4TdEWhbZ0os2Bz7DEon8g==}
-    engines: {node: '>=22.19.0'}
-    hasBin: true
-
-  '@earendil-works/pi-codemode@1.10.0':
-    resolution: {integrity: sha512-IRnv8LrzH/6W7Eb84MZpOMZiMazBX6BrOvOeOGOoFVF09Aan7nAvv4RuFJ68PB33Jpt+GeZsdWKLqdA0ymXXBA==}
-    engines: {node: '>=22.19.0'}
-
-  '@earendil-works/pi-coding-agent@1.10.0':
-    resolution: {integrity: sha512-9300XHCA+1ZeRH8QeDhA2JVKhDhRAtyUZ5/goIzDMy0dfmNH+K4/wtLZczrSy10KyULW3c2a6E8XLmHqr6rArg==}
+  '@earendil-works/pi-ai@1.12.0':
+    resolution: {integrity: sha512-JaQvaX24cTrreTFmMI9MvU2ISXCHlUe+S5NYRLhdjXkwpUEwUF8JWhNig3bqcZmQqWVj5Mvx+hMqkeWL28zSMw==}
     engines: {node: '>=22.19.0'}
     hasBin: true
 
-  '@earendil-works/pi-mcp@1.10.0':
-    resolution: {integrity: sha512-GI0f3pUrA1i2wk3kVlMslHeRwc+euBygW2EiZTWrUxRdRxgVZUSy4Z8sq87YwDpzYnUd0y22Atmm9ZGvzQJyVA==}
+  '@earendil-works/pi-codemode@1.12.0':
+    resolution: {integrity: sha512-A3P5B7VwJIIa3MC+dLklNwKu6JIp4UYK5a+Ue8/a3bCIfmDXZgRYp0KeBGB7AVuC5zyRTsoW2xO3pFfIPH3/Ag==}
     engines: {node: '>=22.19.0'}
 
-  '@earendil-works/pi-schema@1.10.0':
-    resolution: {integrity: sha512-G3moKAoiX9rrv6OXdT4JFyOuzJB7rqbqWE2iYFS+gu0brg+vttdL3iitEoTqztcmPBVMHwtmCSt0fDE1f7WCBQ==}
+  '@earendil-works/pi-coding-agent@1.12.0':
+    resolution: {integrity: sha512-DI7YaoRnLoudJD1Foj+eN1aqTuXowMkM8Biix+IAstlSNPOMSdcESqQO8/YGLenf/JZOBzt5Cgc4FZs+ZANtXQ==}
+    engines: {node: '>=22.19.0'}
+    hasBin: true
+
+  '@earendil-works/pi-mcp@1.12.0':
+    resolution: {integrity: sha512-9efq6eZL3w/mLIyXODxvvWI4aKY/S7eEi5YibPTMdY2mWcpldDf4HXl0Xqp5HShI9ECWEPSwdr6TS376lR6Wtw==}
     engines: {node: '>=22.19.0'}
 
-  '@earendil-works/pi-telemetry@1.10.0':
-    resolution: {integrity: sha512-70R8gy/oSRns1e58w1JJQiQjOtWcUdd7+uw5JJmtwRXkPZRsQGsJsmrZVs2qzlzadUKv8eNS9H7E4odUTXIqHw==}
+  '@earendil-works/pi-schema@1.12.0':
+    resolution: {integrity: sha512-S2EtyTUr3yatxbGNEOebOCQz7hY9UaRK7xps6Zmn00J2RYrkjejaqGWOxQRTMYOBWvn4HU0DGuT2JlPrS9IN6g==}
     engines: {node: '>=22.19.0'}
 
-  '@earendil-works/pi-tui@1.10.0':
-    resolution: {integrity: sha512-EGXnXCExtIJ8Zl0VjSyeFz64rJ7Zu4Myheknr53R2AsfcPOrnoKbC1NlrNFK5H92B8S9SInXbOQVCMOWcsPIdg==}
+  '@earendil-works/pi-telemetry@1.12.0':
+    resolution: {integrity: sha512-URzs3Soo/BSWxmqT4A+TsrLGwnI7IzD6PQaNinovlsdeHbtrWq904gLtaEQkhqG1z0QSpBTa0lPUfuFhFjPEFw==}
+    engines: {node: '>=22.19.0'}
+
+  '@earendil-works/pi-tui@1.12.0':
+    resolution: {integrity: sha512-9fq9QGixJvZU2nxIepPf47mbSbgMywbS3Gal9mu/7Z5nSZSz8UV2zoJJvj+DPYUHCqh2H/Yas2j+pW1RMeQEww==}
     engines: {node: '>=22.19.0'}
 
   '@electron-internal/extract-zip@1.0.5':
@@ -27996,96 +28764,96 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@lexical/clipboard@0.49.0':
-    resolution: {integrity: sha512-AVKj21xH1qU7JAFA/v0hCoafa+Yti1I7cHG+JQIgc/EqCtP8ePeJyIfTPNN/tXskoCdq++HewQoiSXRwwlocVg==}
+  '@lexical/clipboard@0.54.0':
+    resolution: {integrity: sha512-VupGunOxipYTzjBDS4xPveFtQn1ooOuVpDuIoP8V6S44BZ68aHZssX92PuBFwZQUR4IPsGo3Fl3k4xnfpL3Pjw==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/dragon@0.49.0':
-    resolution: {integrity: sha512-62/4DP5qyX/l4Yf5qRyyQrs9BV725eRU3OmLUW6g7T5xrcHXxAo7tia/NvqjqvXdpvQzyHjWgsy7dMitGITUsw==}
+  '@lexical/dragon@0.54.0':
+    resolution: {integrity: sha512-zjmA0BnqznyGh2ZXsiF8DDoICOAbPxIMNAJybagv5lJNEC0/6AQ8raQd21ne9nR4A7yYW0WuRwpFp6evEJfJQg==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/extension@0.49.0':
-    resolution: {integrity: sha512-Wv0VsuqxorbxHCK4ms1PwAu6cXIGNLtflq66auF+zwxOtBprkSFV8VzzzdKLOYD2admP0VK6EqVCeGXFK1GggA==}
+  '@lexical/extension@0.54.0':
+    resolution: {integrity: sha512-nlRfsVIHPPrabriuXB+mTE873UezYYc8ApPgXna4PKXh5KfB3VpAv5C/7CeCVdWGs6Cz+Xw7LaBCXeF8TLC9RA==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/headless@0.49.0':
-    resolution: {integrity: sha512-3fQiKMAZ+K5/YlnGli9MId4LM8TPuOdLXIy1eUszfA/8hTZyPMcAxLjG99940UClgcoW9XxP03T37PJpFvpqIA==}
+  '@lexical/headless@0.54.0':
+    resolution: {integrity: sha512-1vtVCHsfsboaD6zcGEn1L9ao5Tve4jCC+PDlAeDkkfAciKZ7xJgI4GpJ85C+QQI4Mit48lX60eRVbh+v83BDSg==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/history@0.49.0':
-    resolution: {integrity: sha512-uQdtEd34gIJklXNSdHS2Wko1zxx1xUMVXbiodcLO6a3GeFTE5bKnx6af1zGX78KpYhUQYnHWorKuUvtdZlJPaA==}
+  '@lexical/history@0.54.0':
+    resolution: {integrity: sha512-g8s8bL/5UOP9icrfzGkHJy3Dqwg4Nr8LS2mGAog1He1rkY0XOztv9YCkigky0bEl9YJ2rHocn+JPeRBem6rtiw==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/html@0.49.0':
-    resolution: {integrity: sha512-NQqAydKzRjQl7Jx+bTTyC2iuz5uhuDaQX0SSPrdfgaFDCPjqQEejcBkCt1QXnu1CkbVHutZKVGVzljx40Y6y+Q==}
+  '@lexical/html@0.54.0':
+    resolution: {integrity: sha512-cRtVu/QIlGJBJV26UaBjSXoW5wr1W3hoBgOYlMUfHgi0cihLzcMpo2FvJ6dmtkYcW3ASrf9QzSTIIeavk0pGKw==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/internal@0.49.0':
-    resolution: {integrity: sha512-s+XjPC7Qb39A/Xx9ahcz1s69CPix4ultaqyW+MDG0AXYW2quDr7m0USqReKIAiuoLIWtGN5HW8BwV2Y6t4qr6Q==}
+  '@lexical/internal@0.54.0':
+    resolution: {integrity: sha512-Ff8khGK84sTcuFaRLB4A08sXFg26abucxHYK8ZBX4Biu3KqsqZrQ3K5LvAtRu1gTyeBTmXMcw9CwZ9bMoRRSNQ==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/list@0.49.0':
-    resolution: {integrity: sha512-zs6wYkxakDRcJO0KmwrPPHgeLLIxzjD+P2CRu+scJCHRuA5e2iSw2iFjH5n/LlWBrlnPMSjeQse4QqsRy9nnqA==}
+  '@lexical/list@0.54.0':
+    resolution: {integrity: sha512-DFcqf0w89mqzTCbHh/i/Hy06d76GslJaV8Y2+viOQvaL/HdGIM6HYDFqGwtN1dG/jQ+LUpheNOjh7fVfAM3mMg==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/plain-text@0.49.0':
-    resolution: {integrity: sha512-l7IuUj9n9CtFfz4Fz6zU6mmO+VkcnvyyebABx+lHevvTa7B6YI5PPVgABFfzdyPanyW/FGs7qpKBf59inAqbkg==}
+  '@lexical/plain-text@0.54.0':
+    resolution: {integrity: sha512-GgyeIPz0+cK2ayYlLkrf6gJUipVQnUIasbskcKK9/UeaWMeTkmYYUjCxed6DefsPDAlGQr+oxnhGrj32lWMrrA==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/selection@0.49.0':
-    resolution: {integrity: sha512-08Vd1+VoC6YnztWOFWVsqF/Hxw5EP8qeL1c7t3+rVCV8revLzXxdQw+vbPX3tgM4fmjOBDUXk6Ws1+rTtsqjcQ==}
+  '@lexical/selection@0.54.0':
+    resolution: {integrity: sha512-u7wWMI3qtc+mlgRItzJQ5w+wIb4782HUkq9XCLxzBj3ptIg/re6hzSAtHjAitjSV1a2g1NE8WBgQjTtk7VfpEw==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/text@0.49.0':
-    resolution: {integrity: sha512-mowedvbvx0HDaW+ymVdYmWVhueqgauhhqIWaCtbJj33tPk8pOu1BB0pZuJQbOB+1bDnFiZhkJV8W/CvR2M9lEA==}
+  '@lexical/text@0.54.0':
+    resolution: {integrity: sha512-pkKo3YkosEFHvD5gJVrzlU2mM34nCXyrihZlAQKfgpQ7i7ikWHpTAHmXppolRtMLwNV8a+0wrewPC8sUPmHmuQ==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/utils@0.49.0':
-    resolution: {integrity: sha512-Jaa6DERBqxiFOFa49VPRV1WOb7mzRbMZ5U+v+RFagjzTmBhfxDmEkbQQ9nYTU3n3DPfdT8Hkyffextmw04etXg==}
+  '@lexical/utils@0.54.0':
+    resolution: {integrity: sha512-VxW2iyWFaeEv2f9gRXR5QkDmvFwGhS55so06FHPHnVTaIDsN8YRkYVrTkl+HMN4jZcThXl7MPrkCbGl5xt2niA==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
@@ -29278,54 +30046,54 @@ packages:
   '@trycua/cua-driver@0.28.0':
     resolution: {integrity: sha512-n3ArFsQ9RzNQIiYpHJEjTGLIPPpnqXDJRp0sevRcrRThAG3H2Fh/gWooEb9k4ba3rNSAohUoPiG/EbdKLF1WRw==}
 
-  '@tsrs/darwin-arm64@7.1.0-beta.tsrs5':
-    resolution: {integrity: sha512-wRLJq3IDZjdLrh+lsipipCfYPpFjNW/0zjeM9azNLjA33OWjOIxT2THiKExf7bjkbr6SGCrrjDR+ZZyXYz4Rjg==}
+  '@tsrs/darwin-arm64@7.1.0':
+    resolution: {integrity: sha512-n+Wyajwi6dKXjlyUS7Qh3LVUbJTgUEi1y6C+/s0hMt+zzq/E5F0gtqC8WhUHbxhJeYFR7XFD3TzZVO/hC6n3Qg==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [darwin]
 
-  '@tsrs/darwin-x64@7.1.0-beta.tsrs5':
-    resolution: {integrity: sha512-jTZgFXcnDbkDZwq121fhcZv8YaoJCzSWshJJYRnfc2QqagI31Fn9Vjbiz/GgfoAvw32vK8OZrNCDzN2Cu9UkDQ==}
+  '@tsrs/darwin-x64@7.1.0':
+    resolution: {integrity: sha512-wN2Rc18yxrbfIg6GEultdmr7pGNlQYFUElk/5vpqJ0lhfjgb0oUhKHlucjLkDlhP85KoNuU6ZhSBTAyi5qQB4g==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [darwin]
 
-  '@tsrs/linux-arm64-gnu@7.1.0-beta.tsrs5':
-    resolution: {integrity: sha512-o0ofV8Yw5IbaXR7wjIHaqBv9YddJ6Weot+IpYWfUNqG3YpAe4N5G0dU9vsCLX7eNNYx1mMyIZK0eyMV1r6qg2g==}
+  '@tsrs/linux-arm64-gnu@7.1.0':
+    resolution: {integrity: sha512-/Ej76GLto1RIHJsQIKnkCqis0aIVi6BK0Y5WE+ZOAXCTlHiOOZFoQJP4BelIF5hM3wcO430xw/SkemjiuILPJw==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@tsrs/linux-arm64-musl@7.1.0-beta.tsrs5':
-    resolution: {integrity: sha512-Nki4kxNnp8qO+/8MtZeO0cAt8ifGHPbC9R0BepVlLuDdvR2cqfzym+l75zXtvnwW1nekmKwbNpHqsuHXoITYGQ==}
+  '@tsrs/linux-arm64-musl@7.1.0':
+    resolution: {integrity: sha512-ZK48+7ARSUJUQyEXZIPZb0lEYJa8sBkKOMzQybIxZg64yjFTvGomKb66n8dOJ+lywCm74J7SpJ3YxeZ5JTdqxA==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [linux]
     libc: [musl]
 
-  '@tsrs/linux-x64-gnu@7.1.0-beta.tsrs5':
-    resolution: {integrity: sha512-hyg70btCCaMT3RvFYU0KEibFyQjFUUfrqk4zTl7rf/7G3HPO3X6sEs8J/AHYUvJB0cA+dXgU/adkiZf1XJI/XA==}
+  '@tsrs/linux-x64-gnu@7.1.0':
+    resolution: {integrity: sha512-V7kG7ZCcySzxBL5pGMbUhJjCkKvWqWLsnLijMHaaXMxTRl233RS2uezDWQEQPfn+fBtPSXDMCDmifLVh9G0Tvg==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@tsrs/linux-x64-musl@7.1.0-beta.tsrs5':
-    resolution: {integrity: sha512-5RI2Ziy8eSkvUi/oeQbrCSzJC/AP7DCtn9IEOWS74BhuQK7WUr1op5ozQMsn4kA6DfuCAuYSQZygTk2Zv3Ib+g==}
+  '@tsrs/linux-x64-musl@7.1.0':
+    resolution: {integrity: sha512-dWMDccdQ+/IRiwZ11dveCcTPSxAD+p97y8cYwa8gzolhITRUonSZeiHSZV5mTaCZ80yimL3BWWPjnAyMctFTrA==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [linux]
     libc: [musl]
 
-  '@tsrs/win32-arm64@7.1.0-beta.tsrs5':
-    resolution: {integrity: sha512-RqvW3yaksYl8h8m+aHGfWT9He6AwgvhJ38+8rcuE+Mz12DxVLeRVvWco5k1DZ3nMT056Erohyuwuv4F3A5Tnww==}
+  '@tsrs/win32-arm64@7.1.0':
+    resolution: {integrity: sha512-FNWE/8OiAMT/319tn12G2hPGETL9oVcJcK7E6KZg2JcQIntRaqrlhWgcSB3TRlYNN2WVqcTZPzKT3LCF/qfYPg==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [win32]
 
-  '@tsrs/win32-x64@7.1.0-beta.tsrs5':
-    resolution: {integrity: sha512-ZTEC3ITNsWH54a/0CtlRhNNfstVFHeg40sUjuQMYIlLiLxRFOXOPjFL/eyjZAS/1fNM+DGtz+6RY6AAMdqyoXw==}
+  '@tsrs/win32-x64@7.1.0':
+    resolution: {integrity: sha512-t8CVwCVu05ytGwcYdUv488VlPK/bOIiyO/6M/HCXVrW6vB/g8Yu2V82tpiqDzrOwb3C3BcCkEHTcIUFJfvgnKQ==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [win32]
@@ -29621,128 +30389,128 @@ packages:
     resolution: {integrity: sha512-9QTQpZ5Iin4CdIodfbDQFSeiSJKidgYJYug1P9CC2xWgUTvlmixViqDZNciMjwLBZyJnG4tGmPl97rVAFb1AJg==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
 
-  '@typescript/typescript-aix-ppc64@7.1.0-beta':
-    resolution: {integrity: sha512-DXDG+jIWxBHGdoO70tcHON33rCnSzsEZj9P13oyf/r/KEGIo6awsdSNVNjAw0uMwEpqRu75IrgCcW58YcVkZHg==}
+  '@typescript/typescript-aix-ppc64@7.1.2':
+    resolution: {integrity: sha512-YsNgZa+GznqU44qLeZgixR7cwSCJO9WHuI0bf7CtPV8Z1knfzy5kIU/I+P5b4BLtNNLyz6OAbDHLzCFN+jJLpg==}
     engines: {node: '>=16.20.0'}
     cpu: [ppc64]
     os: [aix]
 
-  '@typescript/typescript-android-arm64@7.1.0-beta':
-    resolution: {integrity: sha512-UZx6PxoQavuvaVTrSf3aw0Oy/J/uJpRylipA0kzc038jMvZXh0UtE8vnQp20FqtdgD5bhXZ0aJrRJyoTSUO58Q==}
+  '@typescript/typescript-android-arm64@7.1.2':
+    resolution: {integrity: sha512-n2PyVOnlJtU4vqVxi2U3DknIcKjuGwGgXBiOjo3UOmF2isK3a14iZGTeNBjUZSGcmaU2t8OBuEXOtq3oPv5Iqw==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [android]
 
-  '@typescript/typescript-darwin-arm64@7.1.0-beta':
-    resolution: {integrity: sha512-q7mxblcyX0E7hXsY4k+Q6KWKK5mGmfVq+BDesdTgRVgjodk27aIxER77Zyj9+TgSTlCje8F7+JM6f6hl2BuNdw==}
+  '@typescript/typescript-darwin-arm64@7.1.2':
+    resolution: {integrity: sha512-ROVgh8dtipoZEPF/9iT0KXjmSYYqEvJkE0lZ04hCOXuJM7aaZk/cqorkjTTxTg5flNNmgTkinIMKLso7xsqQAA==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [darwin]
 
-  '@typescript/typescript-darwin-x64@7.1.0-beta':
-    resolution: {integrity: sha512-D5EYqG5Wm/guw9+0j8+Mn1Jbr/gfS/VtFTuoH8PJtFbcqeDaQGMulc7SW8q51QG6Y3wGOGX3nbsTOw6fIKWWAA==}
+  '@typescript/typescript-darwin-x64@7.1.2':
+    resolution: {integrity: sha512-M6lYqP/RRk/R7qhC1/1w529Ta9j+xPmPC07VVqJffPRDcSeV6gapFu3z6kpjv8pt5D3ukjjonG7OZ+6laa4A9Q==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [darwin]
 
-  '@typescript/typescript-freebsd-arm64@7.1.0-beta':
-    resolution: {integrity: sha512-9A0XX0tcnH9qPdolSKKzSjTb93dlB0UEcAJbHYEsrFX2fkFNSum9+dvkQQJ9vLc+7vxHetDPujq9Qe6wx+Xhow==}
+  '@typescript/typescript-freebsd-arm64@7.1.2':
+    resolution: {integrity: sha512-HwXqnoIqGZw5Tqkg6rErOfs2LSsvQDJ1+QwoPVVVlS5UI9mUIc0/h+yAO6guvSn4gg9RqfcvxP2kcIIV4CxGGw==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [freebsd]
 
-  '@typescript/typescript-freebsd-x64@7.1.0-beta':
-    resolution: {integrity: sha512-EDf/dBHfY0TxX3NmUTek0hbffeyZlh3+ls6WQW3ICB8vYxwYLFnzg7wkgEUvl9eRlpiJ/nmc2S8arPMzINJ7rg==}
+  '@typescript/typescript-freebsd-x64@7.1.2':
+    resolution: {integrity: sha512-rrb0b6dPAgqvLCu6/dz7+urwmnikpWlbo7f75GjZTL1yZzM0KTiDH3o+2uKorWW0U2+EoUHnzDxMKKWOFXB/0A==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [freebsd]
 
-  '@typescript/typescript-linux-arm64@7.1.0-beta':
-    resolution: {integrity: sha512-hNqQBgQ5b5oGqN76QqbAU6CwYhJZ6iOcWc2kPTUs2OentgpxZktETziH6KIyRFJPaiBncognwn2ZLu3DNhHiWw==}
+  '@typescript/typescript-linux-arm64@7.1.2':
+    resolution: {integrity: sha512-zq0kYEeJC23DfgGqh8muxOJEAhNxbWpsHpjz1iSex7sO7mX5tGZsLPmIGQO7IkJPQYNLxSQRX4FHpvH094uT1w==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [linux]
 
-  '@typescript/typescript-linux-arm@7.1.0-beta':
-    resolution: {integrity: sha512-AvN9HmzOQh46G4312ooSgMHhbB7DtnLwg8D9mo324X49B7weMwtJrBG1MxT9IyI8kzDd7YRtW+1hWGun7WG7Qw==}
+  '@typescript/typescript-linux-arm@7.1.2':
+    resolution: {integrity: sha512-FyanH4+/SarhqHEKDgTEObfKxoIWAlyMCwU37gAoZY9S3Fz6IOttqXQzL4QWac2hGZglbLw8RWyNiDcU9gGO0Q==}
     engines: {node: '>=16.20.0'}
     cpu: [arm]
     os: [linux]
 
-  '@typescript/typescript-linux-loong64@7.1.0-beta':
-    resolution: {integrity: sha512-xbUustlBrFflt2pNEyG5ye+d4WGPc/rfr2xK29MXeobPSw297JqwuKRrvbKM5o3fE/eUM/c+urVm6jQ3IaMVTw==}
+  '@typescript/typescript-linux-loong64@7.1.2':
+    resolution: {integrity: sha512-0KSGwfqibTsLMvWZ7Y7jqZNeGYLpi8ckcbW9Ucm9/nuyIrbo305TcQcpDw0Cr+Mq5+LNnCLyYBjAsqtOb9q13w==}
     engines: {node: '>=16.20.0'}
     cpu: [loong64]
     os: [linux]
 
-  '@typescript/typescript-linux-mips64el@7.1.0-beta':
-    resolution: {integrity: sha512-fS4/G7/0bXZ3NSq3nBMAXyg65I3tO4S7j08VNQ2g1aNC/qq79gE7Qne1BNjVsjMFfHBVBFjQYoTQCjmVU2iFlg==}
+  '@typescript/typescript-linux-mips64el@7.1.2':
+    resolution: {integrity: sha512-XOOBsphHfdsTli6N7YE7NjkEVimdEABnlM1uebgI7nkmPJfJNjWcx9+y90UnKL/vY6w84XriVtClZySTb4VUTQ==}
     engines: {node: '>=16.20.0'}
     cpu: [mips64el]
     os: [linux]
 
-  '@typescript/typescript-linux-ppc64@7.1.0-beta':
-    resolution: {integrity: sha512-0upCCxYPX8X6gOwkvfv+Ee7/ufyy7k97mTrGE0e5BxLlnUEa+w+rtgnv2dsKcxFdwdeZYVlZKCqgN/xCBV08+A==}
+  '@typescript/typescript-linux-ppc64@7.1.2':
+    resolution: {integrity: sha512-39qp4v0NxL4XMmTpFks6IMSgsDmJnXKXCF7X/QQav3saRdETDIqd2CVN+z3zr/h9xywlwSt3/d+Wf7lmcn3Yow==}
     engines: {node: '>=16.20.0'}
     cpu: [ppc64]
     os: [linux]
 
-  '@typescript/typescript-linux-riscv64@7.1.0-beta':
-    resolution: {integrity: sha512-0jKU9YRgOPRgiy5V/UWv37kB53PaTpIbwGCbbOMUPPAkrjVRNOIAJaz7Wa7s3H7mdDebX1LopUEPEJR+7Xa7zg==}
+  '@typescript/typescript-linux-riscv64@7.1.2':
+    resolution: {integrity: sha512-DLoZiLLG20x0PijSJ6dNzxrrzyTNRSzxg5tJQitP1kUp7noNuaZgVR2LGBnv0/wZQzvTNJZZ1JY5Accsu5GLXQ==}
     engines: {node: '>=16.20.0'}
     cpu: [riscv64]
     os: [linux]
 
-  '@typescript/typescript-linux-s390x@7.1.0-beta':
-    resolution: {integrity: sha512-j+d04s2kxaPQh6DLPb01sknAQfzsrdSZy15jBRHyLEZoaaQ19dVjbFRlkNVvYwUG7ZdP8+y5b/7RmPxdtHUKdQ==}
+  '@typescript/typescript-linux-s390x@7.1.2':
+    resolution: {integrity: sha512-QM2qw0r6ipAknjGP+MAudLz8A6AWOy+Omy0MI7sFGRfP4XqcHOStZLS4IQa24wyfB6IilEo0jBnEcBpmIcRwyQ==}
     engines: {node: '>=16.20.0'}
     cpu: [s390x]
     os: [linux]
 
-  '@typescript/typescript-linux-x64@7.1.0-beta':
-    resolution: {integrity: sha512-kcD51ihf+pnI5KT4uQQYG04OpwznaZYBlIQhDhl8fflFd27NktxXsUeguxZyvUMyWfum7IF2bBS6Jv7ox0AgFQ==}
+  '@typescript/typescript-linux-x64@7.1.2':
+    resolution: {integrity: sha512-LSv/JtN5OWFCbptROBUlqgGaYF1f7oF8jDCvrZiGIUQJZZEfCWI6QPVzV3L/o8at0PavPSzrjVhfUPdpJvg0cg==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [linux]
 
-  '@typescript/typescript-netbsd-arm64@7.1.0-beta':
-    resolution: {integrity: sha512-8W85YyoGK+rgGoSU9jJQUpELbrKcZcbdJk2jPNQ6UKDKI7ryPlPFTrV2jCE5RQuv4Tt96hMDTc33s4YfRrLFBA==}
+  '@typescript/typescript-netbsd-arm64@7.1.2':
+    resolution: {integrity: sha512-SIdelBM3Ez7gnKRKX7E+G3amRZxOfFOXNBG1+ctQ2o1WwXu1xv9vFUJZMNtEphmAA+X/kn1qMICra3Ere6xnBw==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [netbsd]
 
-  '@typescript/typescript-netbsd-x64@7.1.0-beta':
-    resolution: {integrity: sha512-iGsTE0ve2PG0AcyZinwAR0LnGEZhu/y4dceS0hZsYCaKdYETvQtvtlNWlmYKempsBr6C7Il7dMXHVk+VFm9u0g==}
+  '@typescript/typescript-netbsd-x64@7.1.2':
+    resolution: {integrity: sha512-2ARc0RcV2C4ZMk5IGY2F7CwxQG109haDqKhW/ipjcqwcpirBA6Hsco80Fd1BEmEsEZZxRCNRsOTYDmry4hmvjg==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [netbsd]
 
-  '@typescript/typescript-openbsd-arm64@7.1.0-beta':
-    resolution: {integrity: sha512-Z2FERdHB9fAKI+KGqdWn04O7uNlnB+VYiEm6INE1aZuzzLNd3KBqQ6IpKUJF2ny4GigGU6nVu75XD9tAUODPng==}
+  '@typescript/typescript-openbsd-arm64@7.1.2':
+    resolution: {integrity: sha512-7jGJg4ONS55EDZ1XM9NjAh8KMzs12d8Z5D9fNmXZCENUV9w9DsbTi6+tuJkZz+duv/2qwG4DN/uAjl/Hjld/mw==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [openbsd]
 
-  '@typescript/typescript-openbsd-x64@7.1.0-beta':
-    resolution: {integrity: sha512-NVG3qeyCq/rJEOhaRjR3LsWgjrjo5vJW25omVLeHAVnpKIG4pE4cenwwKGR06DiJ1s0QTOymcJeKXMEpsiNBVg==}
+  '@typescript/typescript-openbsd-x64@7.1.2':
+    resolution: {integrity: sha512-9eVxgWWbFYKitj1QdWooGuGtkRi9/G0voRkavzDSofnCeKk66fGTRnpl77JoeQvrQURQu2NdbE6W+1giO6Mpnw==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [openbsd]
 
-  '@typescript/typescript-sunos-x64@7.1.0-beta':
-    resolution: {integrity: sha512-ovAdoWXEn2B5/fyWG69pLU3FWmQwPWOjQV5TFbcxtpnOv+R3g8ySGHl1NYRq7Lb/GYdFDvaGcZ+SiU7iKuiMsA==}
+  '@typescript/typescript-sunos-x64@7.1.2':
+    resolution: {integrity: sha512-o38jupUDH8Q+JE1i8CKZU4Qo54LTmpwXec0zajQ9L/hxSR/C/9NRYWa1oTM5KOBIAiPKThx5zCWNs0UNEfIeLg==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [sunos]
 
-  '@typescript/typescript-win32-arm64@7.1.0-beta':
-    resolution: {integrity: sha512-lJbo71IEOfL7ZZIZnArRaOLqjn9BAfoSzyUQn0aSjfSpDZL4ru0afUsdBfo6PQEjD6ssdmi0n/RwaPADX6bsvQ==}
+  '@typescript/typescript-win32-arm64@7.1.2':
+    resolution: {integrity: sha512-rX04yghyJ/j+MHeTZ4tF+UEGxJd5ou3vN8/MhEP1HyiGwxDx+di6AWv7jfQppBW5L31d9eIraIgkI64SDwYiFA==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [win32]
 
-  '@typescript/typescript-win32-x64@7.1.0-beta':
-    resolution: {integrity: sha512-UKcHvbybY2tDTvFW2b1vwiAvDlIRooo69lh8CXWVhOQejcvpM5+IgbiFW9EIwR5Wi5X/v+BdN7gdWbigBuJ3rw==}
+  '@typescript/typescript-win32-x64@7.1.2':
+    resolution: {integrity: sha512-SNVdGaIOq1Ju3DwgbFp6ZgO3mLjR2Glav8VZkTVcfl3yrVVnU5XXKHLHzSNuuQzh/eB72A/+ekqeJ3vr8ofvgQ==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [win32]
@@ -29963,10 +30731,6 @@ packages:
     resolution: {integrity: sha512-rq9s+JNhf0IChjtDXxllJ7g41oZk5SlXtp0LHwyA5cejwn7vKmKp4pPri6YEePv2PU65sAsegbXtIinmDFDXgQ==}
     peerDependencies:
       acorn: ^6.0.0 || ^7.0.0 || ^8.0.0
-
-  acorn-walk@8.3.5:
-    resolution: {integrity: sha512-HEHNfbars9v4pgpW6SO1KSPkfoS0xVOM/9UzkJltjlsHZmJasxg8aXkuZa7SMf8vKGIBhpUsPluQSqhJFCqebw==}
-    engines: {node: '>=0.4.0'}
 
   acorn@8.17.0:
     resolution: {integrity: sha512-xRQbDb9BnwDafYNn6Vwl839DYVjqXYb1XVGtWAZ1kcDc6iwAL4hg3B1dZlRiuENFeO2H53gFG3in621AdERVAg==}
@@ -31941,8 +32705,8 @@ packages:
     resolution: {integrity: sha512-+bT2uH4E5LGE7h/n3evcS/sQlJXCpIp6ym8OWJ5eV6+67Dsql/LaaT7qJBAt2rzfoa/5QBGBhxDix1dMt2kQKQ==}
     engines: {node: '>= 0.8.0'}
 
-  lexical@0.49.0:
-    resolution: {integrity: sha512-9V1ZIzGpJEd8rIN+nN7veL4fW4fFWbS66Un4JNqSZB4D5t9euzN9+3+jEXy83FjNjNy0MiiUI3+DQaGCLYko0w==}
+  lexical@0.54.0:
+    resolution: {integrity: sha512-yXOpv6g/XXxM1OPZHm0mdY3HQTmbDnrCZqvpGIaoACkVTt+jOK1dCMUxIHZFnHLDX1x2oUxzOHdT/wv4mzz5LQ==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
@@ -33494,8 +34258,8 @@ packages:
     resolution: {integrity: sha512-MFO/QzvtAOmJbkhOaCTvbGcFN9L9b+JunIsDwaKljSOdcLMea3NJ1k9Usz/rjdfSXTq4dfzfeS7W4p4YOAAHeA==}
     engines: {node: '>=18'}
 
-  tar@8.1.12:
-    resolution: {integrity: sha512-4XjYPYgLAbjmPxcXv/3CNUO3aNJ17yVhYGbGLlI7ZUnT9BU8Jy24Vs1+6IhLzx3DGPdTom1SNkuvvXblX4CH2w==}
+  tar@8.2.4:
+    resolution: {integrity: sha512-AuMVS/ogNu+hQOm99w0Xp5ploZmO7EbPxXEV7hwy3E5IWj5eRdoO8CaXRdHHhascsTVN7DcGrVTb/YWpOajjiw==}
     engines: {node: '>=22'}
 
   teex@1.0.1:
@@ -33664,8 +34428,8 @@ packages:
   tslib@2.8.1:
     resolution: {integrity: sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w==}
 
-  tsrs@7.1.0-beta.tsrs5:
-    resolution: {integrity: sha512-z+hNizBykB1mv/XxMnMYMSGuwnYEk6S708LGEEaTmdLu6eaH4NOtVemySycbEiW/SCjMeYMk+SZfVdRJwEmYXA==}
+  tsrs@7.1.0:
+    resolution: {integrity: sha512-6jCusprYTL125HEU/mbIkbNgGSz7WUCS5Hc6hWdRMffyNhJLOp/C0g83wl6To6woL+zIc7PKpHbMWSkQU+1DFA==}
     engines: {node: '>=16.20.0'}
     hasBin: true
 
@@ -33713,8 +34477,8 @@ packages:
     engines: {node: '>=14.17'}
     hasBin: true
 
-  typescript@7.1.0-beta:
-    resolution: {integrity: sha512-cjWjZAJDsmZzsNC5GwHNlW0YPM65jZa5oR0KyQcYX3KSVIfTvtBq//vewISyatKk4OLi5grZjHhIVE9fdrw1UQ==}
+  typescript@7.1.2:
+    resolution: {integrity: sha512-cdQgy9zeZD9/O33DgeCRmRCC2Krndfwy28I/iE3smiIe94nXIxVHOHTWDa/uVFOXVjsUlc6IWAgtn7cGAVIEog==}
     engines: {node: '>=16.20.0'}
     hasBin: true
 
@@ -33751,6 +34515,9 @@ packages:
   undici@8.12.4:
     resolution: {integrity: sha512-8Mx+uNKKER2bA4AdtedkqRbwUCIJFr2nJckXRe5yrDqzePqwLP7VNcctN8/XdmDSbF7mS+jJKIszlL+vbam1VA==}
     engines: {node: '>=22.19.0'}
+
+  unicode-case-folding@2.1.0:
+    resolution: {integrity: sha512-2eASTy6/kWvKIQbh4QSbfDN7yoT9QhV083XaOg1Yn7jFCX81R1OnuAr13G2nNYC/BOzeIDCfjj0uC39P/R5Sxw==}
 
   unicode-properties@1.4.1:
     resolution: {integrity: sha512-CLjCCLQ6UuMxWnbIylkisbRj31qxHPAurvena/0iwSVbQ2G1VY5/HjV0IRabOEbDHlzZlRdCrD4NhB0JtU40Pg==}
@@ -34574,8 +35341,8 @@ snapshots:
   '@botiverse/oar@0.67.0(patch_hash=65de2ca1966421e30893d8d4fed6a3d88e4247e131e7575fe791246e594538d6)(@modelcontextprotocol/sdk@1.32.0(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.7.0(supports-color@9.4.0))(supports-color@9.4.0)(ws@8.23.0)(zod@4.6.6)':
     dependencies:
       '@agentclientprotocol/sdk': 1.4.0(zod@4.6.6)
-      '@earendil-works/pi-ai': 1.10.0(patch_hash=ea28b0076c337ea67a1d01770a0b0721856143f595eb6ce3db9ea5699bb899da)(@modelcontextprotocol/sdk@1.32.0(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.7.0(supports-color@9.4.0))(supports-color@9.4.0)(undici@8.12.4)(ws@8.23.0)(zod@4.6.6)
-      '@earendil-works/pi-coding-agent': 1.10.0(@modelcontextprotocol/sdk@1.32.0(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.7.0(supports-color@9.4.0))(supports-color@9.4.0)(ws@8.23.0)(zod@4.6.6)
+      '@earendil-works/pi-ai': 1.12.0(patch_hash=ea28b0076c337ea67a1d01770a0b0721856143f595eb6ce3db9ea5699bb899da)(@modelcontextprotocol/sdk@1.32.0(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.7.0(supports-color@9.4.0))(supports-color@9.4.0)(undici@8.12.4)(ws@8.23.0)(zod@4.6.6)
+      '@earendil-works/pi-coding-agent': 1.12.0(@modelcontextprotocol/sdk@1.32.0(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.7.0(supports-color@9.4.0))(supports-color@9.4.0)(ws@8.23.0)(zod@4.6.6)
       cross-spawn: 7.1.1
       undici: 8.12.4
       which: 2.0.2
@@ -34634,15 +35401,6 @@ snapshots:
       '@codemirror/view': 6.44.0
       '@lezer/common': 1.5.7
 
-  '@codemirror/lang-angular@0.1.4':
-    dependencies:
-      '@codemirror/lang-html': 6.4.12
-      '@codemirror/lang-javascript': 6.2.5
-      '@codemirror/language': 6.13.1
-      '@lezer/common': 1.5.7
-      '@lezer/highlight': 1.2.5
-      '@lezer/lr': 1.4.13
-
   '@codemirror/lang-cpp@6.0.3':
     dependencies:
       '@codemirror/language': 6.13.1
@@ -34691,17 +35449,6 @@ snapshots:
       '@lezer/common': 1.5.7
       '@lezer/javascript': 1.5.7
 
-  '@codemirror/lang-jinja@6.0.1':
-    dependencies:
-      '@codemirror/autocomplete': 6.20.4
-      '@codemirror/lang-html': 6.4.12
-      '@codemirror/language': 6.13.1
-      '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.0
-      '@lezer/common': 1.5.7
-      '@lezer/highlight': 1.2.5
-      '@lezer/lr': 1.4.13
-
   '@codemirror/lang-json@6.0.2':
     dependencies:
       '@codemirror/language': 6.13.1
@@ -34711,17 +35458,6 @@ snapshots:
     dependencies:
       '@codemirror/lang-css': 6.3.1
       '@codemirror/language': 6.13.1
-      '@lezer/common': 1.5.7
-      '@lezer/highlight': 1.2.5
-      '@lezer/lr': 1.4.13
-
-  '@codemirror/lang-liquid@6.3.4':
-    dependencies:
-      '@codemirror/autocomplete': 6.20.4
-      '@codemirror/lang-html': 6.4.12
-      '@codemirror/language': 6.13.1
-      '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.0
       '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.13
@@ -34783,13 +35519,6 @@ snapshots:
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.13
 
-  '@codemirror/lang-wast@6.0.2':
-    dependencies:
-      '@codemirror/language': 6.13.1
-      '@lezer/common': 1.5.7
-      '@lezer/highlight': 1.2.5
-      '@lezer/lr': 1.4.13
-
   '@codemirror/lang-xml@6.1.0':
     dependencies:
       '@codemirror/autocomplete': 6.20.4
@@ -34808,32 +35537,6 @@ snapshots:
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.13
       '@lezer/yaml': 1.0.4
-
-  '@codemirror/language-data@6.5.2':
-    dependencies:
-      '@codemirror/lang-angular': 0.1.4
-      '@codemirror/lang-cpp': 6.0.3
-      '@codemirror/lang-css': 6.3.1
-      '@codemirror/lang-go': 6.0.1
-      '@codemirror/lang-html': 6.4.12
-      '@codemirror/lang-java': 6.0.2
-      '@codemirror/lang-javascript': 6.2.5
-      '@codemirror/lang-jinja': 6.0.1
-      '@codemirror/lang-json': 6.0.2
-      '@codemirror/lang-less': 6.0.2
-      '@codemirror/lang-liquid': 6.3.4
-      '@codemirror/lang-markdown': 6.5.2
-      '@codemirror/lang-php': 6.0.2
-      '@codemirror/lang-python': 6.2.1
-      '@codemirror/lang-rust': 6.0.2
-      '@codemirror/lang-sass': 6.0.2
-      '@codemirror/lang-sql': 6.10.0
-      '@codemirror/lang-vue': 0.1.3
-      '@codemirror/lang-wast': 6.0.2
-      '@codemirror/lang-xml': 6.1.0
-      '@codemirror/lang-yaml': 6.1.3
-      '@codemirror/language': 6.13.1
-      '@codemirror/legacy-modes': 6.5.5
 
   '@codemirror/language@6.13.1':
     dependencies:
@@ -34930,10 +35633,10 @@ snapshots:
       '@deepseek-ai/libreoffice-kit-win32-x64': 0.2.4
       koffi: 3.1.1
 
-  '@earendil-works/pi-agent-core@1.10.0(@modelcontextprotocol/sdk@1.32.0(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.7.0(supports-color@9.4.0))(supports-color@9.4.0)(undici@8.12.4)(ws@8.23.0)(zod@4.6.6)':
+  '@earendil-works/pi-agent-core@1.12.0(@modelcontextprotocol/sdk@1.32.0(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.7.0(supports-color@9.4.0))(supports-color@9.4.0)(undici@8.12.4)(ws@8.23.0)(zod@4.6.6)':
     dependencies:
-      '@earendil-works/pi-ai': 1.10.0(patch_hash=ea28b0076c337ea67a1d01770a0b0721856143f595eb6ce3db9ea5699bb899da)(@modelcontextprotocol/sdk@1.32.0(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.7.0(supports-color@9.4.0))(supports-color@9.4.0)(undici@8.12.4)(ws@8.23.0)(zod@4.6.6)
-      '@earendil-works/pi-schema': 1.10.0
+      '@earendil-works/pi-ai': 1.12.0(patch_hash=ea28b0076c337ea67a1d01770a0b0721856143f595eb6ce3db9ea5699bb899da)(@modelcontextprotocol/sdk@1.32.0(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.7.0(supports-color@9.4.0))(supports-color@9.4.0)(undici@8.12.4)(ws@8.23.0)(zod@4.6.6)
+      '@earendil-works/pi-schema': 1.12.0
     transitivePeerDependencies:
       - '@modelcontextprotocol/sdk'
       - '@smithy/hash-node'
@@ -34947,13 +35650,13 @@ snapshots:
       - ws
       - zod
 
-  '@earendil-works/pi-ai@1.10.0(patch_hash=ea28b0076c337ea67a1d01770a0b0721856143f595eb6ce3db9ea5699bb899da)(@modelcontextprotocol/sdk@1.32.0(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.7.0(supports-color@9.4.0))(supports-color@9.4.0)(undici@6.29.1)(ws@8.23.0)(zod@4.6.6)':
+  '@earendil-works/pi-ai@1.12.0(patch_hash=ea28b0076c337ea67a1d01770a0b0721856143f595eb6ce3db9ea5699bb899da)(@modelcontextprotocol/sdk@1.32.0(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.7.0(supports-color@9.4.0))(supports-color@9.4.0)(undici@6.29.1)(ws@8.23.0)(zod@4.6.6)':
     dependencies:
       '@anthropic-ai/sdk': 0.129.0(zod@4.6.6)
       '@aws-sdk/client-bedrock-runtime': 3.1127.0
       '@aws-sdk/credential-provider-node': 3.972.82
-      '@earendil-works/pi-schema': 1.10.0
-      '@earendil-works/pi-telemetry': 1.10.0
+      '@earendil-works/pi-schema': 1.12.0
+      '@earendil-works/pi-telemetry': 1.12.0
       '@google/genai': 3.6.1(@modelcontextprotocol/sdk@1.32.0(supports-color@9.4.0)(zod@4.6.6))(supports-color@9.4.0)
       '@smithy/node-http-handler': 4.12.1
       http-proxy-agent: 9.1.0(supports-color@9.4.0)
@@ -34973,13 +35676,13 @@ snapshots:
       - ws
       - zod
 
-  '@earendil-works/pi-ai@1.10.0(patch_hash=ea28b0076c337ea67a1d01770a0b0721856143f595eb6ce3db9ea5699bb899da)(@modelcontextprotocol/sdk@1.32.0(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.7.0(supports-color@9.4.0))(supports-color@9.4.0)(undici@8.12.4)(ws@8.23.0)(zod@4.6.6)':
+  '@earendil-works/pi-ai@1.12.0(patch_hash=ea28b0076c337ea67a1d01770a0b0721856143f595eb6ce3db9ea5699bb899da)(@modelcontextprotocol/sdk@1.32.0(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.7.0(supports-color@9.4.0))(supports-color@9.4.0)(undici@8.12.4)(ws@8.23.0)(zod@4.6.6)':
     dependencies:
       '@anthropic-ai/sdk': 0.129.0(zod@4.6.6)
       '@aws-sdk/client-bedrock-runtime': 3.1127.0
       '@aws-sdk/credential-provider-node': 3.972.82
-      '@earendil-works/pi-schema': 1.10.0
-      '@earendil-works/pi-telemetry': 1.10.0
+      '@earendil-works/pi-schema': 1.12.0
+      '@earendil-works/pi-telemetry': 1.12.0
       '@google/genai': 3.6.1(@modelcontextprotocol/sdk@1.32.0(supports-color@9.4.0)(zod@4.6.6))(supports-color@9.4.0)
       '@smithy/node-http-handler': 4.12.1
       http-proxy-agent: 9.1.0(supports-color@9.4.0)
@@ -34999,18 +35702,18 @@ snapshots:
       - ws
       - zod
 
-  '@earendil-works/pi-codemode@1.10.0':
+  '@earendil-works/pi-codemode@1.12.0':
     dependencies:
       quickjs-wasi: 3.6.2
 
-  '@earendil-works/pi-coding-agent@1.10.0(@modelcontextprotocol/sdk@1.32.0(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.7.0(supports-color@9.4.0))(supports-color@9.4.0)(ws@8.23.0)(zod@4.6.6)':
+  '@earendil-works/pi-coding-agent@1.12.0(@modelcontextprotocol/sdk@1.32.0(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.7.0(supports-color@9.4.0))(supports-color@9.4.0)(ws@8.23.0)(zod@4.6.6)':
     dependencies:
-      '@earendil-works/pi-agent-core': 1.10.0(@modelcontextprotocol/sdk@1.32.0(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.7.0(supports-color@9.4.0))(supports-color@9.4.0)(undici@8.12.4)(ws@8.23.0)(zod@4.6.6)
-      '@earendil-works/pi-ai': 1.10.0(patch_hash=ea28b0076c337ea67a1d01770a0b0721856143f595eb6ce3db9ea5699bb899da)(@modelcontextprotocol/sdk@1.32.0(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.7.0(supports-color@9.4.0))(supports-color@9.4.0)(undici@8.12.4)(ws@8.23.0)(zod@4.6.6)
-      '@earendil-works/pi-codemode': 1.10.0
-      '@earendil-works/pi-mcp': 1.10.0
-      '@earendil-works/pi-schema': 1.10.0
-      '@earendil-works/pi-tui': 1.10.0
+      '@earendil-works/pi-agent-core': 1.12.0(@modelcontextprotocol/sdk@1.32.0(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.7.0(supports-color@9.4.0))(supports-color@9.4.0)(undici@8.12.4)(ws@8.23.0)(zod@4.6.6)
+      '@earendil-works/pi-ai': 1.12.0(patch_hash=ea28b0076c337ea67a1d01770a0b0721856143f595eb6ce3db9ea5699bb899da)(@modelcontextprotocol/sdk@1.32.0(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.7.0(supports-color@9.4.0))(supports-color@9.4.0)(undici@8.12.4)(ws@8.23.0)(zod@4.6.6)
+      '@earendil-works/pi-codemode': 1.12.0
+      '@earendil-works/pi-mcp': 1.12.0
+      '@earendil-works/pi-schema': 1.12.0
+      '@earendil-works/pi-tui': 1.12.0
       '@silvia-odwyer/photon-node': 0.3.4
       brace-expansion: 5.0.12
       chalk: 6.0.0
@@ -35040,16 +35743,16 @@ snapshots:
       - ws
       - zod
 
-  '@earendil-works/pi-mcp@1.10.0':
+  '@earendil-works/pi-mcp@1.12.0':
     dependencies:
-      '@earendil-works/pi-schema': 1.10.0
+      '@earendil-works/pi-schema': 1.12.0
       cross-spawn: 7.1.1
 
-  '@earendil-works/pi-schema@1.10.0': {}
+  '@earendil-works/pi-schema@1.12.0': {}
 
-  '@earendil-works/pi-telemetry@1.10.0': {}
+  '@earendil-works/pi-telemetry@1.12.0': {}
 
-  '@earendil-works/pi-tui@1.10.0':
+  '@earendil-works/pi-tui@1.12.0':
     dependencies:
       get-east-asian-width: 1.6.0
       marked: 18.0.11
@@ -35757,108 +36460,108 @@ snapshots:
   '@koromix/koffi-win32-x64@3.1.1':
     optional: true
 
-  '@lexical/clipboard@0.49.0(typescript@6.0.3)':
+  '@lexical/clipboard@0.54.0(typescript@6.0.3)':
     dependencies:
-      '@lexical/extension': 0.49.0(typescript@6.0.3)
-      '@lexical/html': 0.49.0(typescript@6.0.3)
-      '@lexical/internal': 0.49.0(typescript@6.0.3)
-      '@lexical/list': 0.49.0(typescript@6.0.3)
-      '@lexical/selection': 0.49.0(typescript@6.0.3)
-      '@lexical/utils': 0.49.0(typescript@6.0.3)
+      '@lexical/extension': 0.54.0(typescript@6.0.3)
+      '@lexical/html': 0.54.0(typescript@6.0.3)
+      '@lexical/internal': 0.54.0(typescript@6.0.3)
+      '@lexical/list': 0.54.0(typescript@6.0.3)
+      '@lexical/selection': 0.54.0(typescript@6.0.3)
+      '@lexical/utils': 0.54.0(typescript@6.0.3)
       '@types/trusted-types': 2.0.7
-      lexical: 0.49.0(patch_hash=54c4413db208cf234cb68c6a837f2523d3b319aa17911f1da385af08362e1356)(typescript@6.0.3)
+      lexical: 0.54.0(patch_hash=ce6fb18b97b43f948b5e5981160041ed20505281d5d2898e61691c0e30d8bd9a)(typescript@6.0.3)
     optionalDependencies:
       typescript: 6.0.3
 
-  '@lexical/dragon@0.49.0(typescript@6.0.3)':
+  '@lexical/dragon@0.54.0(typescript@6.0.3)':
     dependencies:
-      '@lexical/extension': 0.49.0(typescript@6.0.3)
-      lexical: 0.49.0(patch_hash=54c4413db208cf234cb68c6a837f2523d3b319aa17911f1da385af08362e1356)(typescript@6.0.3)
+      '@lexical/extension': 0.54.0(typescript@6.0.3)
+      lexical: 0.54.0(patch_hash=ce6fb18b97b43f948b5e5981160041ed20505281d5d2898e61691c0e30d8bd9a)(typescript@6.0.3)
     optionalDependencies:
       typescript: 6.0.3
 
-  '@lexical/extension@0.49.0(typescript@6.0.3)':
+  '@lexical/extension@0.54.0(typescript@6.0.3)':
     dependencies:
-      '@lexical/internal': 0.49.0(typescript@6.0.3)
-      '@lexical/utils': 0.49.0(typescript@6.0.3)
+      '@lexical/internal': 0.54.0(typescript@6.0.3)
+      '@lexical/utils': 0.54.0(typescript@6.0.3)
       '@preact/signals-core': 1.14.4
-      lexical: 0.49.0(patch_hash=54c4413db208cf234cb68c6a837f2523d3b319aa17911f1da385af08362e1356)(typescript@6.0.3)
+      lexical: 0.54.0(patch_hash=ce6fb18b97b43f948b5e5981160041ed20505281d5d2898e61691c0e30d8bd9a)(typescript@6.0.3)
     optionalDependencies:
       typescript: 6.0.3
 
-  '@lexical/headless@0.49.0(typescript@6.0.3)':
+  '@lexical/headless@0.54.0(typescript@6.0.3)':
     dependencies:
-      '@lexical/internal': 0.49.0(typescript@6.0.3)
+      '@lexical/internal': 0.54.0(typescript@6.0.3)
       happy-dom: 21.0.4
-      lexical: 0.49.0(patch_hash=54c4413db208cf234cb68c6a837f2523d3b319aa17911f1da385af08362e1356)(typescript@6.0.3)
+      lexical: 0.54.0(patch_hash=ce6fb18b97b43f948b5e5981160041ed20505281d5d2898e61691c0e30d8bd9a)(typescript@6.0.3)
     optionalDependencies:
       typescript: 6.0.3
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@lexical/history@0.49.0(typescript@6.0.3)':
+  '@lexical/history@0.54.0(typescript@6.0.3)':
     dependencies:
-      '@lexical/extension': 0.49.0(typescript@6.0.3)
-      '@lexical/utils': 0.49.0(typescript@6.0.3)
-      lexical: 0.49.0(patch_hash=54c4413db208cf234cb68c6a837f2523d3b319aa17911f1da385af08362e1356)(typescript@6.0.3)
+      '@lexical/extension': 0.54.0(typescript@6.0.3)
+      '@lexical/utils': 0.54.0(typescript@6.0.3)
+      lexical: 0.54.0(patch_hash=ce6fb18b97b43f948b5e5981160041ed20505281d5d2898e61691c0e30d8bd9a)(typescript@6.0.3)
     optionalDependencies:
       typescript: 6.0.3
 
-  '@lexical/html@0.49.0(typescript@6.0.3)':
+  '@lexical/html@0.54.0(typescript@6.0.3)':
     dependencies:
-      '@lexical/extension': 0.49.0(typescript@6.0.3)
-      '@lexical/internal': 0.49.0(typescript@6.0.3)
-      '@lexical/selection': 0.49.0(typescript@6.0.3)
-      '@lexical/utils': 0.49.0(typescript@6.0.3)
-      lexical: 0.49.0(patch_hash=54c4413db208cf234cb68c6a837f2523d3b319aa17911f1da385af08362e1356)(typescript@6.0.3)
+      '@lexical/extension': 0.54.0(typescript@6.0.3)
+      '@lexical/internal': 0.54.0(typescript@6.0.3)
+      '@lexical/selection': 0.54.0(typescript@6.0.3)
+      '@lexical/utils': 0.54.0(typescript@6.0.3)
+      lexical: 0.54.0(patch_hash=ce6fb18b97b43f948b5e5981160041ed20505281d5d2898e61691c0e30d8bd9a)(typescript@6.0.3)
     optionalDependencies:
       typescript: 6.0.3
 
-  '@lexical/internal@0.49.0(typescript@6.0.3)':
+  '@lexical/internal@0.54.0(typescript@6.0.3)':
     optionalDependencies:
       typescript: 6.0.3
 
-  '@lexical/list@0.49.0(typescript@6.0.3)':
+  '@lexical/list@0.54.0(typescript@6.0.3)':
     dependencies:
-      '@lexical/extension': 0.49.0(typescript@6.0.3)
-      '@lexical/html': 0.49.0(typescript@6.0.3)
-      '@lexical/internal': 0.49.0(typescript@6.0.3)
-      '@lexical/utils': 0.49.0(typescript@6.0.3)
-      lexical: 0.49.0(patch_hash=54c4413db208cf234cb68c6a837f2523d3b319aa17911f1da385af08362e1356)(typescript@6.0.3)
+      '@lexical/extension': 0.54.0(typescript@6.0.3)
+      '@lexical/html': 0.54.0(typescript@6.0.3)
+      '@lexical/internal': 0.54.0(typescript@6.0.3)
+      '@lexical/utils': 0.54.0(typescript@6.0.3)
+      lexical: 0.54.0(patch_hash=ce6fb18b97b43f948b5e5981160041ed20505281d5d2898e61691c0e30d8bd9a)(typescript@6.0.3)
     optionalDependencies:
       typescript: 6.0.3
 
-  '@lexical/plain-text@0.49.0(typescript@6.0.3)':
+  '@lexical/plain-text@0.54.0(typescript@6.0.3)':
     dependencies:
-      '@lexical/clipboard': 0.49.0(typescript@6.0.3)
-      '@lexical/dragon': 0.49.0(typescript@6.0.3)
-      '@lexical/extension': 0.49.0(typescript@6.0.3)
-      '@lexical/selection': 0.49.0(typescript@6.0.3)
-      '@lexical/utils': 0.49.0(typescript@6.0.3)
-      lexical: 0.49.0(patch_hash=54c4413db208cf234cb68c6a837f2523d3b319aa17911f1da385af08362e1356)(typescript@6.0.3)
+      '@lexical/clipboard': 0.54.0(typescript@6.0.3)
+      '@lexical/dragon': 0.54.0(typescript@6.0.3)
+      '@lexical/extension': 0.54.0(typescript@6.0.3)
+      '@lexical/selection': 0.54.0(typescript@6.0.3)
+      '@lexical/utils': 0.54.0(typescript@6.0.3)
+      lexical: 0.54.0(patch_hash=ce6fb18b97b43f948b5e5981160041ed20505281d5d2898e61691c0e30d8bd9a)(typescript@6.0.3)
     optionalDependencies:
       typescript: 6.0.3
 
-  '@lexical/selection@0.49.0(typescript@6.0.3)':
+  '@lexical/selection@0.54.0(typescript@6.0.3)':
     dependencies:
-      '@lexical/internal': 0.49.0(typescript@6.0.3)
-      lexical: 0.49.0(patch_hash=54c4413db208cf234cb68c6a837f2523d3b319aa17911f1da385af08362e1356)(typescript@6.0.3)
+      '@lexical/internal': 0.54.0(typescript@6.0.3)
+      lexical: 0.54.0(patch_hash=ce6fb18b97b43f948b5e5981160041ed20505281d5d2898e61691c0e30d8bd9a)(typescript@6.0.3)
     optionalDependencies:
       typescript: 6.0.3
 
-  '@lexical/text@0.49.0(typescript@6.0.3)':
+  '@lexical/text@0.54.0(typescript@6.0.3)':
     dependencies:
-      '@lexical/internal': 0.49.0(typescript@6.0.3)
-      lexical: 0.49.0(patch_hash=54c4413db208cf234cb68c6a837f2523d3b319aa17911f1da385af08362e1356)(typescript@6.0.3)
+      '@lexical/internal': 0.54.0(typescript@6.0.3)
+      lexical: 0.54.0(patch_hash=ce6fb18b97b43f948b5e5981160041ed20505281d5d2898e61691c0e30d8bd9a)(typescript@6.0.3)
     optionalDependencies:
       typescript: 6.0.3
 
-  '@lexical/utils@0.49.0(typescript@6.0.3)':
+  '@lexical/utils@0.54.0(typescript@6.0.3)':
     dependencies:
-      '@lexical/internal': 0.49.0(typescript@6.0.3)
-      '@lexical/selection': 0.49.0(typescript@6.0.3)
-      lexical: 0.49.0(patch_hash=54c4413db208cf234cb68c6a837f2523d3b319aa17911f1da385af08362e1356)(typescript@6.0.3)
+      '@lexical/internal': 0.54.0(typescript@6.0.3)
+      '@lexical/selection': 0.54.0(typescript@6.0.3)
+      lexical: 0.54.0(patch_hash=ce6fb18b97b43f948b5e5981160041ed20505281d5d2898e61691c0e30d8bd9a)(typescript@6.0.3)
     optionalDependencies:
       typescript: 6.0.3
 
@@ -36815,28 +37518,28 @@ snapshots:
       '@trycua/cua-driver-win32-arm64-msvc': 0.28.0
       '@trycua/cua-driver-win32-x64-msvc': 0.28.0
 
-  '@tsrs/darwin-arm64@7.1.0-beta.tsrs5':
+  '@tsrs/darwin-arm64@7.1.0':
     optional: true
 
-  '@tsrs/darwin-x64@7.1.0-beta.tsrs5':
+  '@tsrs/darwin-x64@7.1.0':
     optional: true
 
-  '@tsrs/linux-arm64-gnu@7.1.0-beta.tsrs5':
+  '@tsrs/linux-arm64-gnu@7.1.0':
     optional: true
 
-  '@tsrs/linux-arm64-musl@7.1.0-beta.tsrs5':
+  '@tsrs/linux-arm64-musl@7.1.0':
     optional: true
 
-  '@tsrs/linux-x64-gnu@7.1.0-beta.tsrs5':
+  '@tsrs/linux-x64-gnu@7.1.0':
     optional: true
 
-  '@tsrs/linux-x64-musl@7.1.0-beta.tsrs5':
+  '@tsrs/linux-x64-musl@7.1.0':
     optional: true
 
-  '@tsrs/win32-arm64@7.1.0-beta.tsrs5':
+  '@tsrs/win32-arm64@7.1.0':
     optional: true
 
-  '@tsrs/win32-x64@7.1.0-beta.tsrs5':
+  '@tsrs/win32-x64@7.1.0':
     optional: true
 
   '@tybys/wasm-util@0.10.2':
@@ -37167,67 +37870,67 @@ snapshots:
 
   '@typescript-eslint/types@8.61.0': {}
 
-  '@typescript/typescript-aix-ppc64@7.1.0-beta':
+  '@typescript/typescript-aix-ppc64@7.1.2':
     optional: true
 
-  '@typescript/typescript-android-arm64@7.1.0-beta':
+  '@typescript/typescript-android-arm64@7.1.2':
     optional: true
 
-  '@typescript/typescript-darwin-arm64@7.1.0-beta':
+  '@typescript/typescript-darwin-arm64@7.1.2':
     optional: true
 
-  '@typescript/typescript-darwin-x64@7.1.0-beta':
+  '@typescript/typescript-darwin-x64@7.1.2':
     optional: true
 
-  '@typescript/typescript-freebsd-arm64@7.1.0-beta':
+  '@typescript/typescript-freebsd-arm64@7.1.2':
     optional: true
 
-  '@typescript/typescript-freebsd-x64@7.1.0-beta':
+  '@typescript/typescript-freebsd-x64@7.1.2':
     optional: true
 
-  '@typescript/typescript-linux-arm64@7.1.0-beta':
+  '@typescript/typescript-linux-arm64@7.1.2':
     optional: true
 
-  '@typescript/typescript-linux-arm@7.1.0-beta':
+  '@typescript/typescript-linux-arm@7.1.2':
     optional: true
 
-  '@typescript/typescript-linux-loong64@7.1.0-beta':
+  '@typescript/typescript-linux-loong64@7.1.2':
     optional: true
 
-  '@typescript/typescript-linux-mips64el@7.1.0-beta':
+  '@typescript/typescript-linux-mips64el@7.1.2':
     optional: true
 
-  '@typescript/typescript-linux-ppc64@7.1.0-beta':
+  '@typescript/typescript-linux-ppc64@7.1.2':
     optional: true
 
-  '@typescript/typescript-linux-riscv64@7.1.0-beta':
+  '@typescript/typescript-linux-riscv64@7.1.2':
     optional: true
 
-  '@typescript/typescript-linux-s390x@7.1.0-beta':
+  '@typescript/typescript-linux-s390x@7.1.2':
     optional: true
 
-  '@typescript/typescript-linux-x64@7.1.0-beta':
+  '@typescript/typescript-linux-x64@7.1.2':
     optional: true
 
-  '@typescript/typescript-netbsd-arm64@7.1.0-beta':
+  '@typescript/typescript-netbsd-arm64@7.1.2':
     optional: true
 
-  '@typescript/typescript-netbsd-x64@7.1.0-beta':
+  '@typescript/typescript-netbsd-x64@7.1.2':
     optional: true
 
-  '@typescript/typescript-openbsd-arm64@7.1.0-beta':
+  '@typescript/typescript-openbsd-arm64@7.1.2':
     optional: true
 
-  '@typescript/typescript-openbsd-x64@7.1.0-beta':
+  '@typescript/typescript-openbsd-x64@7.1.2':
     optional: true
 
-  '@typescript/typescript-sunos-x64@7.1.0-beta':
+  '@typescript/typescript-sunos-x64@7.1.2':
     optional: true
 
-  '@typescript/typescript-win32-arm64@7.1.0-beta':
+  '@typescript/typescript-win32-arm64@7.1.2':
     optional: true
 
-  '@typescript/typescript-win32-x64@7.1.0-beta':
+  '@typescript/typescript-win32-x64@7.1.2':
     optional: true
 
   '@ubjs/core@0.31.0-3': {}
@@ -37423,7 +38126,7 @@ snapshots:
       - bare-buffer
       - react-native-b4a
 
-  '@yao-pkg/pkg@6.21.0(patch_hash=5f86cdffd46809beef2ec11e8cd2b34b263568f49546c9fb27b8094db9cc3914)(supports-color@9.4.0)':
+  '@yao-pkg/pkg@6.21.0(patch_hash=d8d5053b3fd06a449d086c2c9cae4ccf06c468654d8de81b7cbd736aefb7464f)(supports-color@9.4.0)':
     dependencies:
       '@babel/generator': 7.29.7
       '@babel/parser': 7.29.7
@@ -37471,10 +38174,6 @@ snapshots:
   acorn-jsx@5.3.2(acorn@8.17.0):
     dependencies:
       acorn: 8.17.0
-
-  acorn-walk@8.3.5:
-    dependencies:
-      acorn: 8.18.0
 
   acorn@8.17.0: {}
 
@@ -37905,7 +38604,7 @@ snapshots:
 
   chrome-devtools-frontend@1.0.1638082: {}
 
-  chrome-devtools-mcp@1.9.0(patch_hash=6a464a1011d9698842dfa189ed88cdcb42f7099a5d907e335bb70a0ef1297e40): {}
+  chrome-devtools-mcp@1.9.0(patch_hash=05a621d4744c5f29ade14c4c35a1dc0490ee08b24b41546f8f0d241a6003b7ad): {}
 
   chromium-pickle-js@0.2.0: {}
 
@@ -39778,9 +40477,9 @@ snapshots:
       prelude-ls: 1.2.1
       type-check: 0.4.0
 
-  lexical@0.49.0(patch_hash=54c4413db208cf234cb68c6a837f2523d3b319aa17911f1da385af08362e1356)(typescript@6.0.3):
+  lexical@0.54.0(patch_hash=ce6fb18b97b43f948b5e5981160041ed20505281d5d2898e61691c0e30d8bd9a)(typescript@6.0.3):
     dependencies:
-      '@lexical/internal': 0.49.0(typescript@6.0.3)
+      '@lexical/internal': 0.54.0(typescript@6.0.3)
     optionalDependencies:
       typescript: 6.0.3
 
@@ -41562,7 +42261,7 @@ snapshots:
       minizlib: 3.1.0
       yallist: 5.0.0
 
-  tar@8.1.12: {}
+  tar@8.2.4: {}
 
   teex@1.0.1:
     dependencies:
@@ -41723,16 +42422,16 @@ snapshots:
 
   tslib@2.8.1: {}
 
-  tsrs@7.1.0-beta.tsrs5:
+  tsrs@7.1.0:
     optionalDependencies:
-      '@tsrs/darwin-arm64': 7.1.0-beta.tsrs5
-      '@tsrs/darwin-x64': 7.1.0-beta.tsrs5
-      '@tsrs/linux-arm64-gnu': 7.1.0-beta.tsrs5
-      '@tsrs/linux-arm64-musl': 7.1.0-beta.tsrs5
-      '@tsrs/linux-x64-gnu': 7.1.0-beta.tsrs5
-      '@tsrs/linux-x64-musl': 7.1.0-beta.tsrs5
-      '@tsrs/win32-arm64': 7.1.0-beta.tsrs5
-      '@tsrs/win32-x64': 7.1.0-beta.tsrs5
+      '@tsrs/darwin-arm64': 7.1.0
+      '@tsrs/darwin-x64': 7.1.0
+      '@tsrs/linux-arm64-gnu': 7.1.0
+      '@tsrs/linux-arm64-musl': 7.1.0
+      '@tsrs/linux-x64-gnu': 7.1.0
+      '@tsrs/linux-x64-musl': 7.1.0
+      '@tsrs/win32-arm64': 7.1.0
+      '@tsrs/win32-x64': 7.1.0
 
   tsx@4.23.13:
     dependencies:
@@ -41774,29 +42473,29 @@ snapshots:
 
   typescript@6.0.3: {}
 
-  typescript@7.1.0-beta:
+  typescript@7.1.2:
     optionalDependencies:
-      '@typescript/typescript-aix-ppc64': 7.1.0-beta
-      '@typescript/typescript-android-arm64': 7.1.0-beta
-      '@typescript/typescript-darwin-arm64': 7.1.0-beta
-      '@typescript/typescript-darwin-x64': 7.1.0-beta
-      '@typescript/typescript-freebsd-arm64': 7.1.0-beta
-      '@typescript/typescript-freebsd-x64': 7.1.0-beta
-      '@typescript/typescript-linux-arm': 7.1.0-beta
-      '@typescript/typescript-linux-arm64': 7.1.0-beta
-      '@typescript/typescript-linux-loong64': 7.1.0-beta
-      '@typescript/typescript-linux-mips64el': 7.1.0-beta
-      '@typescript/typescript-linux-ppc64': 7.1.0-beta
-      '@typescript/typescript-linux-riscv64': 7.1.0-beta
-      '@typescript/typescript-linux-s390x': 7.1.0-beta
-      '@typescript/typescript-linux-x64': 7.1.0-beta
-      '@typescript/typescript-netbsd-arm64': 7.1.0-beta
-      '@typescript/typescript-netbsd-x64': 7.1.0-beta
-      '@typescript/typescript-openbsd-arm64': 7.1.0-beta
-      '@typescript/typescript-openbsd-x64': 7.1.0-beta
-      '@typescript/typescript-sunos-x64': 7.1.0-beta
-      '@typescript/typescript-win32-arm64': 7.1.0-beta
-      '@typescript/typescript-win32-x64': 7.1.0-beta
+      '@typescript/typescript-aix-ppc64': 7.1.2
+      '@typescript/typescript-android-arm64': 7.1.2
+      '@typescript/typescript-darwin-arm64': 7.1.2
+      '@typescript/typescript-darwin-x64': 7.1.2
+      '@typescript/typescript-freebsd-arm64': 7.1.2
+      '@typescript/typescript-freebsd-x64': 7.1.2
+      '@typescript/typescript-linux-arm': 7.1.2
+      '@typescript/typescript-linux-arm64': 7.1.2
+      '@typescript/typescript-linux-loong64': 7.1.2
+      '@typescript/typescript-linux-mips64el': 7.1.2
+      '@typescript/typescript-linux-ppc64': 7.1.2
+      '@typescript/typescript-linux-riscv64': 7.1.2
+      '@typescript/typescript-linux-s390x': 7.1.2
+      '@typescript/typescript-linux-x64': 7.1.2
+      '@typescript/typescript-netbsd-arm64': 7.1.2
+      '@typescript/typescript-netbsd-x64': 7.1.2
+      '@typescript/typescript-openbsd-arm64': 7.1.2
+      '@typescript/typescript-openbsd-x64': 7.1.2
+      '@typescript/typescript-sunos-x64': 7.1.2
+      '@typescript/typescript-win32-arm64': 7.1.2
+      '@typescript/typescript-win32-x64': 7.1.2
 
   uint8array-extras@1.6.0: {}
 
@@ -41820,6 +42519,8 @@ snapshots:
   undici@7.30.2: {}
 
   undici@8.12.4: {}
+
+  unicode-case-folding@2.1.0: {}
 
   unicode-properties@1.4.1:
     dependencies:

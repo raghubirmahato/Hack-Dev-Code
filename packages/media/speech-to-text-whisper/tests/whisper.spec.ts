@@ -329,10 +329,10 @@ describe('speech-to-text-whisper', () => {
     cleanup.push(async () => {
       await ctx.fiber.dispose()
     })
-    await ctx.plugin(LocalSubprocess)
-    await ctx.plugin(SpeechToText, { defaultProvider: 'auto', autoOrder: ['whisper-local'] })
+    await ctx.use(LocalSubprocess)
+    await ctx.use(SpeechToText, { defaultProvider: 'auto', autoOrder: ['whisper-local'] })
 
-    const whisperFiber = ctx.plugin({
+    const whisperFiber = ctx.use({
       name: 'whisper-test-mount',
       inject: Whisper.inject,
       apply(scope) {
@@ -349,7 +349,7 @@ describe('speech-to-text-whisper', () => {
         )
       },
     })
-    await whisperFiber.await()
+    await whisperFiber
 
     const providerId = 'whisper-local' as SpeechProviderId
     const initialSnap = ctx.speechToText.snapshot()
@@ -441,7 +441,7 @@ describe('speech-to-text-whisper', () => {
     expect(ctx.speechToText.listProviders()).toHaveLength(0)
 
     // Re-mounting over intact cache enters standby immediately without re-downloading.
-    const remount = ctx.plugin({
+    const remount = ctx.use({
       name: 'whisper-test-remount',
       inject: Whisper.inject,
       apply(scope) {
@@ -452,7 +452,7 @@ describe('speech-to-text-whisper', () => {
         )
       },
     })
-    await remount.await()
+    await remount
     const standbyWorker = new Whisper.WhisperWorker(
       ctx,
       Config({ dataRoot, model: 'turbo', modelOrigin: 'http://127.0.0.1:1', idleTimeoutMs: 0 }),

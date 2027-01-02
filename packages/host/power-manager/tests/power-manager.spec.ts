@@ -64,7 +64,7 @@ describe('the plugin', () => {
     vi.useFakeTimers()
     const ctx = new Context()
     ctx.provide('agents', {} as never)
-    await ctx.plugin(Power, { keepAwake: false, wakeCheckSeconds: 30 })
+    await ctx.use(Power, { keepAwake: false, wakeCheckSeconds: 30 })
     const resumed = vi.fn()
     ctx.on('power/resumed', resumed)
     await vi.advanceTimersByTimeAsync(30_000)

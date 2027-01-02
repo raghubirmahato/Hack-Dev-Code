@@ -8,7 +8,7 @@ import { RuntimeContextProjection } from '../src/runtime-context.ts'
 import { brandString } from '@hackdevcode/dsh-brand'
 import { createLiveSession, MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     'test-compaction': { kind: 'test-compaction' } & ContextFormed
   }
@@ -26,8 +26,8 @@ function sections(text: string) {
 async function harness() {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
   return { ctx, session: await createLiveSession(ctx, { id: brandString<SessionId>('runtime-context-replay') }) }
 }
 

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-experimental-voice-input-bundle",
   "description": "Experimental voice input with local offline SenseVoice recognition (no cloud account required)",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "icon": "./icon.svg",
   "publishConfig": {
     "access": "public"
@@ -51,6 +51,7 @@
   "devDependencies": {
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/cordis-plugin-include": "workspace:~",
+    "@hackdevcode/cordis-plugin-loader": "workspace:~",
     "js-yaml": "^4.3.2"
   },
   "dsh": {

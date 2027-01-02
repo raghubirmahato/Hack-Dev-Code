@@ -7,7 +7,7 @@ import {
 import { RemoteError } from '@hackdevcode/dsh-typert-protocol'
 import { streamHandle } from '@hackdevcode/dsh-remote-mock'
 import { brandString } from '@hackdevcode/dsh-brand'
-import type { LlmAttemptId } from '@hackdevcode/dsh-llm'
+import type { LlmAttemptId } from '@hackdevcode/dsh-llm/types'
 import { SESSION_FORMAT_VERSION } from '@hackdevcode/dsh-session/types'
 import type { RemoteResult, RemoteStreamHandle } from '@hackdevcode/dsh-typert-protocol'
 import {

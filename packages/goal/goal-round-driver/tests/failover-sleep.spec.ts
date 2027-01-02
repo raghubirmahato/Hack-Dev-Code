@@ -37,9 +37,9 @@ describe('goal-round-driver provider failover and quota reset sleep', () => {
     contexts.push(ctx)
     await mountAgentLoopTestDependencies(ctx)
     ctx.llm.setFailover([{ provider: 'ollama', model: 'gemma4:e2b' }])
-    await ctx.plugin(GoalService)
-    await ctx.plugin(Driver, { bootResume: false })
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.use(GoalService)
+    await ctx.use(Driver, { bootResume: false })
+    await ctx.use(AgentLoop, { agents: [] })
 
     const calls: string[] = []
     ctx.llm.registerAdapter(['cloud'], makeAdapter(async function* (options) {
@@ -51,7 +51,7 @@ describe('goal-round-driver provider failover and quota reset sleep', () => {
       yield* okText('completed on ollama')
     }))
 
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('failover-429'), { provider: 'cloud', model: 'cloud-1' })
+    const agent = (await ctx.agents.create({ sessionId: brandString<SessionId>('failover-429'), agentOptions: { provider: 'cloud', model: 'cloud-1' } })).agent
     ctx.goals.create(agent, { objective: 'Keep working through 429', maxGoalRounds: 1 })
 
     await vi.waitFor(() => { expect(ctx.goals.get(agent)?.phase).toBe('blocked') }, { timeout: 10_000 })
@@ -64,9 +64,9 @@ describe('goal-round-driver provider failover and quota reset sleep', () => {
     contexts.push(ctx)
     await mountAgentLoopTestDependencies(ctx)
     ctx.llm.setFailover([{ provider: 'backup', model: 'backup-1' }])
-    await ctx.plugin(GoalService)
-    await ctx.plugin(Driver, { bootResume: false })
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.use(GoalService)
+    await ctx.use(Driver, { bootResume: false })
+    await ctx.use(AgentLoop, { agents: [] })
 
     let primaryCalls = 0
     let backupCalls = 0
@@ -82,7 +82,7 @@ describe('goal-round-driver provider failover and quota reset sleep', () => {
       throw new LlmError('backup quota exhausted', 'QUOTA', { providerRetryAfterMs: 5_000 })
     }))
 
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('quota-sleep'), { provider: 'primary', model: 'p-1' })
+    const agent = (await ctx.agents.create({ sessionId: brandString<SessionId>('quota-sleep'), agentOptions: { provider: 'primary', model: 'p-1' } })).agent
     ctx.goals.create(agent, { objective: 'Wait for quota reset', maxGoalRounds: 2 })
 
     // After the first round hits quota on both routes, the goal must remain active & armed (not disarmed).
@@ -101,15 +101,15 @@ describe('goal-round-driver provider failover and quota reset sleep', () => {
     const ctx = new Context()
     contexts.push(ctx)
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(GoalService)
-    await ctx.plugin(Driver, { bootResume: false })
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.use(GoalService)
+    await ctx.use(Driver, { bootResume: false })
+    await ctx.use(AgentLoop, { agents: [] })
 
     ctx.llm.registerAdapter(['primary'], makeAdapter(async function* () {
       throw new LlmError('permanent quota exhaustion', 'QUOTA')
     }))
 
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('quota-no-reset'), { provider: 'primary', model: 'p-1' })
+    const agent = (await ctx.agents.create({ sessionId: brandString<SessionId>('quota-no-reset'), agentOptions: { provider: 'primary', model: 'p-1' } })).agent
     ctx.goals.create(agent, { objective: 'Fail closed without reset hint', maxGoalRounds: 2 })
 
     await vi.waitFor(() => { expect(ctx.goals.get(agent)?.activation).toBe('disarmed') }, { timeout: 5_000 })
@@ -120,9 +120,9 @@ describe('goal-round-driver provider failover and quota reset sleep', () => {
     const ctx = new Context()
     contexts.push(ctx)
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(GoalService)
-    await ctx.plugin(Driver, { bootResume: false })
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.use(GoalService)
+    await ctx.use(Driver, { bootResume: false })
+    await ctx.use(AgentLoop, { agents: [] })
 
     let calls = 0
     ctx.llm.registerAdapter(['primary'], makeAdapter(async function* () {
@@ -131,7 +131,7 @@ describe('goal-round-driver provider failover and quota reset sleep', () => {
       yield* okText('should never run')
     }))
 
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('quota-cancel-sleep'), { provider: 'primary', model: 'p-1' })
+    const agent = (await ctx.agents.create({ sessionId: brandString<SessionId>('quota-cancel-sleep'), agentOptions: { provider: 'primary', model: 'p-1' } })).agent
     ctx.goals.create(agent, { objective: 'Cancel during sleep', maxGoalRounds: 2 })
 
     await vi.waitFor(() => { expect(calls).toBe(1) }, { timeout: 5_000 })
@@ -147,17 +147,17 @@ describe('goal-round-driver provider failover and quota reset sleep', () => {
     const ctx2 = new Context()
     contexts.push(ctx2)
     await mountAgentLoopTestDependencies(ctx2)
-    await ctx2.plugin(GoalService)
-    const driverFiber = ctx2.plugin(Driver, { bootResume: false })
+    await ctx2.use(GoalService)
+    const driverFiber = ctx2.use(Driver, { bootResume: false })
     await driverFiber
-    await ctx2.plugin(AgentLoop, { agents: [] })
+    await ctx2.use(AgentLoop, { agents: [] })
     let calls2 = 0
     ctx2.llm.registerAdapter(['primary'], makeAdapter(async function* () {
       calls2 += 1
       if (calls2 === 1) throw new LlmError('quota sleeping', 'QUOTA', { providerRetryAfterMs: 120 })
       yield* okText('should never run after dispose')
     }))
-    const agent2 = await ctx2.agentLoop.create(brandString<SessionId>('quota-dispose-sleep'), { provider: 'primary', model: 'p-1' })
+    const agent2 = (await ctx2.agents.create({ sessionId: brandString<SessionId>('quota-dispose-sleep'), agentOptions: { provider: 'primary', model: 'p-1' } })).agent
     ctx2.goals.create(agent2, { objective: 'Dispose during sleep', maxGoalRounds: 2 })
     await vi.waitFor(() => { expect(calls2).toBe(1) }, { timeout: 5_000 })
     await driverFiber.dispose()

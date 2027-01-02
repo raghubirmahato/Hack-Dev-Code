@@ -98,8 +98,8 @@ async function run(config: Redaction.Config, provider = 'mock', scenario: Scenar
   const ctx = new Context()
   contexts.push(ctx)
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(Redaction, config)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.use(Redaction, config)
+  await ctx.use(AgentLoop, { agents: [] })
   const seen: unknown[] = []
   if (scenario.blockWithSecret === true) {
     ctx.on('tools/post-execute', async () => ({
@@ -176,7 +176,7 @@ async function run(config: Redaction.Config, provider = 'mock', scenario: Scenar
     textResponse('done'),
   ])
   ctx.llm.registerAdapter([provider], adapter)
-  const agent = await ctx.agentLoop.create(brandString<SessionId>('redact'), { provider, model: 'mock' })
+  const agent = (await ctx.agents.create({ sessionId: brandString<SessionId>('redact'), agentOptions: { provider, model: 'mock' } })).agent
   const idle = new Promise<void>((resolve) => {
     const off = ctx.on('agent/status', ({ agent: which, status }) => { if (which === agent && status === 'idle') { off(); resolve() } })
   })
@@ -205,7 +205,7 @@ describe('the plugin', () => {
     const ctx = new Context()
     contexts.push(ctx)
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(Redaction, {})
+    await ctx.use(Redaction, {})
     const record = { channel: 'ledger', time: 0, severity: 'info', attributes: {}, body: { text: KEY } } as never
     const redacted = ctx.waterfall('session-telemetry/record', record, () => record)
     expect(JSON.stringify(redacted)).not.toContain(KEY)
@@ -284,7 +284,7 @@ describe('the plugin', () => {
     contexts.push(ctx)
     try {
       await mountAgentLoopTestDependencies(ctx)
-      await ctx.plugin(Redaction, { envNames: ['HACKDEV_SECRET_REDACTION_TEST_TOKEN'] })
+      await ctx.use(Redaction, { envNames: ['HACKDEV_SECRET_REDACTION_TEST_TOKEN'] })
       let renders = 0
       ctx.tools.register(defineTool({
         name: 'direct_echo', description: 'c', parameters: { token: { type: 'string' } },

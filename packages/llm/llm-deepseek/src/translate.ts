@@ -5,6 +5,7 @@ import { LlmError, redactSecrets, type ToolCallId } from '@hackdevcode/dsh-llm'
 import type { ContentBlock, FinishReason, StreamChunk, TokenUsage } from '@hackdevcode/dsh-llm'
 import { object, replayState } from './replay.ts'
 import type { ReplayBlock } from './replay.ts'
+import type { ResponseIdentity } from './transport.ts'
 
 interface Block {
   index: number
@@ -106,12 +107,13 @@ function stopReason(raw: unknown): FinishReason {
 /** Translate decoded SSE data into the Harness stream protocol.
  * @param events - framed, decoded provider events in arrival order.
  * @param model - requested model id stored in durable replay state.
+ * @param identity - identifiers of the HTTP response carrying these events, reported on the finish chunk.
  * @param secrets - credential values to scrub from provider-echoed refusal text.
  * @returns blocks, then final usage and a finish chunk on completion. A refusal yields final usage before throwing `CONTENT_REFUSED`;
  *   completed tool arguments that are not one JSON object throw `INVALID_TOOL_ARGUMENTS`.
  */
 export async function* translate(
-  events: AsyncIterable<Record<string, unknown>>, model: string, secrets: readonly string[] = [],
+  events: AsyncIterable<Record<string, unknown>>, model: string, identity: ResponseIdentity = {}, secrets: readonly string[] = [],
 ): AsyncGenerator<StreamChunk> {
   const blocks = new Map<number, Block>()
   const usage: TokenUsage = { inputTokens: 0, outputTokens: 0 }
@@ -171,7 +173,7 @@ export async function* translate(
       // act on, instead of the whole step failing over one malformed call.
       usage.totalTokens = usage.inputTokens + usage.outputTokens + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0)
       yield { type: 'usage', usage }
-      yield { type: 'finish', reason, replayState: replayState(model, [...blocks.values()].map(block => block.replay)) }
+      yield { type: 'finish', reason, replayState: replayState(model, [...blocks.values()].map(block => block.replay)), ...identity }
       return
     }
   }

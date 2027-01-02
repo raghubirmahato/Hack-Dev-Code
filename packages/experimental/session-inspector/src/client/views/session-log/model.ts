@@ -3,7 +3,7 @@
 import type { SessionEventSource, SessionEventWindow, SessionEventLikeEntry } from '@hackdevcode/dsh-api-session-controller/client'
 import { createSnapshotStore, type ObservableSnapshot, type SnapshotStore } from '@hackdevcode/dsh-client-store'
 import { expandAssistantStream, type AssistantStreamRecord, type TimedStreamChunk } from '@hackdevcode/dsh-llm/assistant-stream'
-import type { StreamChunk } from '@hackdevcode/dsh-llm'
+import type { StreamChunk } from '@hackdevcode/dsh-llm/types'
 import type { SessionSeq } from '@hackdevcode/dsh-session/types'
 import type { InspectorRecord, InspectorRow } from '../table-model.ts'
 import { AssistantLogStream } from './stream.ts'

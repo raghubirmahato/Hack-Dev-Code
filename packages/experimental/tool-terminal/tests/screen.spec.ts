@@ -260,7 +260,7 @@ class RecordingSession implements TerminalBackendSession {
 }
 
 async function createAgent(ctx: Context, rawId: string): Promise<Agent> {
-  const scope = ctx.plugin(() => {})
+  const scope = ctx.use(() => {})
   const id = brandString<SessionId>(rawId)
   const session = await createUnpublishedSession(ctx, { id })
   const agent: Agent = {
@@ -273,6 +273,7 @@ async function createAgent(ctx: Context, rawId: string): Promise<Agent> {
     ctx: scope.ctx,
     send: () => {},
     followup: () => {},
+    wake: () => {},
     steer: () => {},
     inject: () => {},
     cancel() {},
@@ -303,13 +304,13 @@ async function setupHarness(options: { jobs?: boolean; config?: ToolPty.Config }
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   provideWorkingDirectoryFixture(ctx)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(TerminalSessionService)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(TerminalSessionService)
   const recorded: RecordingSession[] = []
   ctx.terminals.registerBackend(fullScreenBackend())
   ctx.terminals.registerBackend({
@@ -321,10 +322,10 @@ async function setupHarness(options: { jobs?: boolean; config?: ToolPty.Config }
     },
   })
   if (options.jobs === true) {
-    await ctx.plugin(LocalJobRegistry)
-    await ctx.plugin(ToolJobs)
+    await ctx.use(LocalJobRegistry)
+    await ctx.use(ToolJobs)
   }
-  await ctx.plugin(ToolPty, options.config)
+  await ctx.use(ToolPty, options.config)
   const agent = await createAgent(ctx, 'screen-agent')
   return { ctx, agent, recorded }
 }

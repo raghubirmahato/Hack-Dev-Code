@@ -214,13 +214,13 @@ describe('WAV encoding, decoding, and FFmpeg 16 kHz mono conversion', () => {
 
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(LocalFileSystem)
-    await ctx.plugin(WorkingDirectory)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(LocalFileSystem)
+    await ctx.use(WorkingDirectory)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
 
     let recognizerCalls = 0
     ToolAudio.apply(ctx, {
@@ -488,13 +488,13 @@ describe('read_audio tool integration and Web preset mounting', () => {
 
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(LocalFileSystem)
-    await ctx.plugin(WorkingDirectory)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(LocalFileSystem)
+    await ctx.use(WorkingDirectory)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
 
     const transcriptReplies = ['hello from segment one', 'second segment spoken']
     let replyIdx = 0
@@ -539,7 +539,7 @@ describe('read_audio tool integration and Web preset mounting', () => {
 
   it('is mounted in the Web profile presets', async () => {
     const repoRoot = resolve(import.meta.dirname, '../../../..')
-    for (const preset of ['standard.patch.yml', 'ptc.patch.yml', 'cordis.patch.yml']) {
+    for (const preset of ['standard.patch.yml', 'ptc.patch.yml']) {
       const content = await readFile(join(repoRoot, 'packages/bundle/web-app/presets', preset), 'utf8')
       expect(content, `${preset} should mount @hackdevcode/dsh-tool-audio`).toContain('@hackdevcode/dsh-tool-audio')
     }

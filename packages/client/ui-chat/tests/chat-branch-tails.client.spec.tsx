@@ -204,7 +204,7 @@ describe('MessageItem arms', () => {
     )
     expect(screen.getByText('14:24')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy()
-    const stack = view.getByText('hello bubble').closest('div')?.parentElement
+    const stack = view.getByText('hello bubble').closest('[data-message-bubble]')?.parentElement
     expect(stack?.parentElement).toBe(view.container.firstElementChild)
     expect(stack?.contains(screen.getByText('14:24'))).toBe(false)
     expect(stack?.contains(screen.getByRole('button', { name: 'Copy' }))).toBe(false)
@@ -987,7 +987,7 @@ describe('MessageItem arms', () => {
     fireEvent.click(summary)
     expect(summary.getAttribute('aria-expanded')).toBe('true')
     expect(view.getByText(/^Retry delay:/).parentElement?.textContent).toBe('Retry delay: 3500ms')
-    expect(view.getByText(/^Failure reason:/).parentElement?.textContent).toBe('Failure reason: \u518d\u6b21\u65ad\u5f00')
+    expect(view.getByText(/^Failure reason:/).parentElement?.textContent).toBe('Failure reason: Could not connect to the model service')
 
     view.rerender(
       <MessageItem t={t} node={{
@@ -1025,7 +1025,7 @@ describe('MessageItem arms', () => {
         policyKey: 'mock-always',
         retry: 3,
         delayMs: 3_500.4,
-        failure: { code: 'TRANSPORT', message: '\u7ee7\u7eedRetry' },
+        failure: { code: 'TRANSPORT', message: 'ContinueRetry' },
       }}
       />,
     )
@@ -1046,7 +1046,7 @@ describe('MessageItem arms', () => {
         retry: 1,
         maxRetries: 2,
         delayMs: 3_500.4,
-        failure: { code: 'TRANSPORT', message: '\u7528\u6237Cancel' },
+        failure: { code: 'TRANSPORT', message: 'USERCancel' },
       }}
       />,
     )

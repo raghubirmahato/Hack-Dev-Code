@@ -46,7 +46,8 @@ describe('dsh-workflow (interface)', () => {
 
   it('registers as ctx.workflowEngine and unregisters when its fiber is disposed (HMR safety)', async () => {
     const ctx = new Context()
-    const fiber = await ctx.plugin(StubEngine)
+    const fiber = ctx.use(StubEngine)
+    await fiber
     expect(ctx.get('workflowEngine')).toBeInstanceOf(StubEngine)
     await fiber.dispose()
     expect(ctx.get('workflowEngine')).toBeUndefined()
@@ -54,7 +55,7 @@ describe('dsh-workflow (interface)', () => {
 
   it('emitWorkflowEvent dispatches to every listener with the payload tuple', async () => {
     const ctx = new Context()
-    await ctx.plugin(StubEngine)
+    await ctx.use(StubEngine)
     const seen: unknown[][] = []
     ctx.on('workflow/log', (info, message) => { seen.push([info, message]) })
     ctx.on('workflow/agent-start', (info, agent) => { seen.push([info, agent]) })
@@ -72,7 +73,7 @@ describe('dsh-workflow (interface)', () => {
 
   it('contains an asynchronously rejected listener without starving peers', async () => {
     const ctx = new Context()
-    await ctx.plugin(StubEngine)
+    await ctx.use(StubEngine)
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => ctx.logger)
     const seen: string[] = []
     // Runtime listeners may return thenables even though the declaration's observable result is void.
@@ -92,7 +93,7 @@ describe('dsh-workflow (interface)', () => {
 
   it('contains a throwing listener PER LISTENER: later listeners still run, nothing propagates', async () => {
     const ctx = new Context()
-    await ctx.plugin(StubEngine)
+    await ctx.use(StubEngine)
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => ctx.logger)
     const reached: string[] = []
     ctx.on('workflow/phase', () => { throw new Error('bad listener') })
@@ -108,7 +109,7 @@ describe('dsh-workflow (interface)', () => {
 
   it('containment is total: a listener throwing a value whose coercion throws neither propagates nor starves later listeners', async () => {
     const ctx = new Context()
-    await ctx.plugin(StubEngine)
+    await ctx.use(StubEngine)
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => ctx.logger)
     const reached: string[] = []
     ctx.on('workflow/phase', () => {

@@ -5,7 +5,7 @@ import z from '@hackdevcode/schemastery'
 import { Remote, RemoteError, TypertRemoteService } from '@hackdevcode/dsh-typert-protocol'
 import type {} from '@hackdevcode/dsh-settings'
 import type {} from '@hackdevcode/dsh-api-session-controller'
-import { TranslationError } from '@hackdevcode/dsh-experimental-translator'
+import Translator, { TranslationError } from '@hackdevcode/dsh-experimental-translator'
 import type { TranslationRequest, TranslationSpec } from '@hackdevcode/dsh-experimental-translator/types'
 import { LANGUAGE_PREFERENCE_PATTERN, PROVIDER_PREFERENCES } from './preferences.ts'
 import type { CotTranslationPreferences, CotTranslationSnapshot } from './types.ts'
@@ -33,6 +33,8 @@ export default class CotTranslationController extends TypertRemoteService {
     targetLanguage: z.string().pattern(LANGUAGE_PREFERENCE_PATTERN).default('auto').volatile(),
   })
 
+  static { Translator.explainRetiredProvider(this.Config) }
+
   constructor(ctx: Context, private readonly config: Config) {
     super(ctx, 'cotTranslation', { namespace: 'cotTranslation' })
     ctx.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)) })
@@ -41,7 +43,7 @@ export default class CotTranslationController extends TypertRemoteService {
   /**
    * Read accepted translation preferences and the current request limit without sending text.
    * @param signal - browser query cancellation or Remote contribution withdrawal.
-   * @returns authoritative preferences, eligible routes, and maximum UTF-16 text length per request.
+   * @returns authoritative preferences, mounted translation mechanisms, and maximum UTF-16 text length per request.
    */
   @Remote
   async limits(signal: AbortSignal): Promise<CotTranslationSnapshot> {
@@ -57,8 +59,9 @@ export default class CotTranslationController extends TypertRemoteService {
    * @param request - original text and Session identity supplied by the Client; provider and explicit
    * target language match accepted preferences, while auto uses the browser locale.
    * @param signal - browser cancellation or Remote contribution withdrawal.
-   * @returns translated text; an uncached inactive Session joins ordinary GUI activation before retry.
-   * Failures omit the source and provider response. Cancellation stops this caller's wait, not shared activation.
+   * @returns translated text. Only `TRANSLATION_SESSION_INACTIVE` for a supplied Session triggers
+   * ordinary GUI activation and one retry. Failures omit the source and provider response.
+   * Cancellation stops this caller's wait while shared activation may continue.
    */
   @Remote
   async translate(request: TranslationRequest, signal: AbortSignal): Promise<string> {

@@ -86,7 +86,7 @@ async function loadYaml(lines: readonly string[]): Promise<Context> {
   await writeFile(configPath, [...lines, ''].join('\n'))
   context = new Context()
   context.baseUrl = pathToFileURL(root as string).href + '/'
-  await context.plugin(Loader)
+  await context.use(Loader)
   context.loader.builtins.include = Include
   const modules = new Map<string, unknown>([
     ['@hackdevcode/dsh-llm', LlmRuntime],
@@ -142,7 +142,7 @@ describe.runIf(hasFfmpeg)('real Loader composition', () => {
 
     const routes = new ScriptedRoutes(clip)
     loaded.llm.registerAdapter(['mixed'], routes)
-    const agent = await loaded.agentLoop.create(brandString<SessionId>('video-loader'), { provider: 'mixed', model: 'chat' })
+    const agent = (await loaded.agents.create({ sessionId: brandString<SessionId>('video-loader'), agentOptions: { provider: 'mixed', model: 'chat' } })).agent
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'What happens in scenes.mp4?' }], source: { kind: 'user' } }))
     await agent.whenIdle()
 

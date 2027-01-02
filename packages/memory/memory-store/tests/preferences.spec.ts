@@ -29,13 +29,13 @@ let sessions = 0
 async function host(config: Config = {}): Promise<{ ctx: Context; adapter: ScriptedAdapter; say: (text: string) => Promise<void> }> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.use(LlmRuntime)
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
   const adapter = new ScriptedAdapter()
   ctx.llm.registerAdapter(['fixture'], adapter)
-  await ctx.plugin(MemoryStoreService, { dbPath: ':memory:', tidyIntervalHours: 0, reflectAfterSeconds: 0, ...config })
+  await ctx.use(MemoryStoreService, { dbPath: ':memory:', tidyIntervalHours: 0, reflectAfterSeconds: 0, ...config })
   const say = async (text: string): Promise<void> => {
     const session = await createLiveSession(ctx, { id: brandString<SessionId>(`said-${String(++sessions)}`) })
     session.append('turn/start', { turn: 1 })

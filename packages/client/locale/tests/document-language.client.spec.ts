@@ -23,7 +23,7 @@ const TEST_LANGUAGE = { id: 'xx', label: 'Test language', fallback: 'en' } as co
 /** Boot the plugin over a stub Host settings document. */
 async function bench(preference?: string) {
   const ctx = new Context()
-  await ctx.plugin(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   let stored = preference
   let revision = 0
   const namespace = () => ({
@@ -45,8 +45,8 @@ async function bench(preference?: string) {
   })
   // The settings transport and the forwarded-event port the plugin injects.
   new TestRemote(ctx, { settings: { describe: describeRpc, mutate } })
-  await ctx.plugin({ inject: [...settingsInject], apply: settingsApply }).await()
-  await ctx.plugin({ inject: [...inject], apply }).await()
+  await ctx.use({ inject: [...settingsInject], apply: settingsApply })
+  await ctx.use({ inject: [...inject], apply })
   return { ctx, locale: ctx.get('locale') as LocaleRuntime }
 }
 

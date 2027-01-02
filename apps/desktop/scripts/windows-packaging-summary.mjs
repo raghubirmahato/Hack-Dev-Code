@@ -13,6 +13,8 @@ function text(value) {
  * @returns {string} Markdown parameter tables; no signature or publication success claim.
  */
 export function windowsPackagingSummary(environment) {
+  const arch = environment.DSH_DESKTOP_TARGET_ARCH
+  const target = arch === 'x64' || arch === 'arm64' ? `win-${arch}` : undefined
   const row = (label, value, fallback = 'Not provided') => `| ${label} | ${value ? `<code>${text(value)}</code>` : fallback} |`
   return [
     '## Windows packaging parameters', '',
@@ -28,7 +30,7 @@ export function windowsPackagingSummary(environment) {
     row('Test release ID (input)', environment.PACKAGE_TEST_RELEASE_ID, 'Machine default (not read by this summary)'),
     row('Cache namespace', environment.PACKAGE_CACHE_NAMESPACE, 'Shared cache'), '',
     '### Run information', '', '| Item | Known value |', '| --- | --- |',
-    row('Platform', 'win-x64'),
+    row('Platform', target, 'No valid architecture given'),
     row('Workflow ref', environment.GITHUB_WORKFLOW_REF),
     row('Workflow SHA', environment.GITHUB_WORKFLOW_SHA),
     row('Checked-out source SHA', environment.PACKAGE_SOURCE_SHA, 'Not yet available'),

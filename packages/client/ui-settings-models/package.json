@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-ui-settings-models",
   "description": "Models settings and shared product-onboarding dialogs over existing settings and credential joins",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
@@ -47,10 +47,11 @@
   "devDependencies": {
     "@hackdevcode/dsh-api-remotes": "workspace:*",
     "@hackdevcode/dsh-api-settings-controller": "workspace:*",
-    "@hackdevcode/dsh-llm-usage-ledger": "workspace:*",
     "@hackdevcode/dsh-client-locale": "workspace:*",
     "@hackdevcode/dsh-client-store": "workspace:*",
     "@hackdevcode/dsh-client-test-runtime": "workspace:*",
+    "@hackdevcode/dsh-client-ui-model-selection": "workspace:*",
+    "@hackdevcode/dsh-client-ui-plugin-manager": "workspace:*",
     "@hackdevcode/dsh-client-ui-primitives": "workspace:*",
     "@hackdevcode/dsh-client-ui-settings": "workspace:*",
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
@@ -61,7 +62,8 @@
     "@hackdevcode/dsh-remote-mock": "workspace:*",
     "@hackdevcode/dsh-client-product-analytics": "workspace:*",
     "@hackdevcode/dsh-util-text-search": "workspace:*",
-    "@hackdevcode/dsh-client-config": "workspace:*"
+    "@hackdevcode/dsh-client-config": "workspace:*",
+    "@hackdevcode/dsh-llm-usage-ledger": "workspace:*"
   },
   "dependencies": {
     "@hackdevcode/schemastery": "workspace:~"

@@ -76,7 +76,7 @@ describe('toText', () => {
       h('select', { id: 'empty' }, h('option', { value: 'only' }, 'Only')),
       h('button', { type: 'submit', id: 'go' }, 'Send'))
     expect(toText(normalize(form))).toBe(
-      '[Title]\n[Notes]\n☑ I agree\n☐ Unchecked\n[Size: Small / Large]\n[选择: Only]\n[Send]')
+      '[Title]\n[Notes]\n☑ I agree\n☐ Unchecked\n[Size: Small / Large]\n[\u9009\u62e9: Only]\n[Send]')
   })
 
   it('projects markdown as its source and tolerates unknown or reserved tags', () => {

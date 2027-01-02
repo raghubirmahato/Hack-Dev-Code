@@ -965,7 +965,7 @@ describe('WorkflowRunPanel', () => {
 describe('plugin lifecycle', () => {
   it('registers and removes the Definition and keyed renderer with its fiber', async () => {
     const ctx = new Context()
-    await ctx.plugin(SlotRegistry).await()
+    await ctx.use(SlotRegistry)
     ctx.provide('connection', { api: { settings: {} }, isLoopback: false } as never)
     ctx.provide('remote', { $on: () => () => {} } as never)
     ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) }, get: () => stubConfigForm().scope } as never)
@@ -973,15 +973,15 @@ describe('plugin lifecycle', () => {
     ctx.provide('sessions', sessions)
     const openSession = vi.fn(async () => {})
     ctx.provide('uiWorkspace', { openSession } as never)
-    ctx.provide('uiSession.sessionStatus', createSnapshotStore(new Map()) as never)
+    ctx.provide('uiSession:sessionStatus', createSnapshotStore(new Map()) as never)
     const conversationEvents = new UiConversation(ctx, ctx.sessions).events
     ctx.slots.register({
       name: 'root',
       children: { 'conversation.chat.node': { kind: 'keyed', scope: 'session' } },
     } as never, () => null)
-    await ctx.plugin({ inject: localeInject, apply: applyLocale }).await()
-    const fiber = ctx.plugin({ inject: [...inject], apply })
-    await fiber.await()
+    await ctx.use({ inject: localeInject, apply: applyLocale })
+    const fiber = ctx.use({ inject: [...inject], apply })
+    await fiber
     expect(conversationEvents.entries().map(entry => entry.kind)).toEqual(['workflow-run'])
     expect(ctx.slots.entries('conversation.chat.node')).toHaveLength(1)
     const entry = ctx.slots.entries('conversation.chat.node')[0]!
@@ -992,8 +992,8 @@ describe('plugin lifecycle', () => {
     expect(conversationEvents.entries()).toEqual([])
     expect(ctx.slots.entries('conversation.chat.node')).toEqual([])
 
-    const replacement = ctx.plugin({ inject: [...inject], apply })
-    await replacement.await()
+    const replacement = ctx.use({ inject: [...inject], apply })
+    await replacement
     expect(conversationEvents.entries().map(entry => entry.kind)).toEqual(['workflow-run'])
     expect(ctx.slots.entries('conversation.chat.node')).toHaveLength(1)
     await replacement.dispose()

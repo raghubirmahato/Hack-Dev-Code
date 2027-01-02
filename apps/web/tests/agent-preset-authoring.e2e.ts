@@ -1,4 +1,4 @@
-/** The preset settings page selects a preset and shows what it declares; creating one starts a Creator-mode task. */
+/** The preset settings page selects a preset and shows what it declares; creating one starts a task in Agent Mode. */
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import type { Browser, Page } from 'playwright'
@@ -16,7 +16,7 @@ describe('web e2e: preset roster guidance', () => {
   let page: Page
   let tripwire: ReturnType<typeof watchConsole>
   beforeAll(async () => {
-    scaffold = await launchWebScaffold({ profile: { packages: [] } })
+    scaffold = await launchWebScaffold({ profile: { packages: [] }, agentPresets: { default: 'ptc' } })
     browser = await chromium.launch()
     page = await browser.newPage({ viewport: { width: 1680, height: 1000 }, locale: ZH_BROWSER_LOCALE })
     tripwire = watchConsole(page)
@@ -29,7 +29,8 @@ describe('web e2e: preset roster guidance', () => {
 
   it('shows the shipped roster with mode help and a read-only view, and no editing actions', async () => {
     onTestFailed(() => saveFailureShot(page, 'preset-roster-section'))
-    await expect.poll(() => page.locator('[data-agent-preset-id]').count()).toBe(5)
+    await page.getByRole('button', { name: 'Advanced settings', exact: true, expanded: false }).waitFor()
+    await expect.poll(() => page.locator('[data-agent-preset-id]').count()).toBe(1)
     const snapshot = await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd)
     await compareOrRefreshGolden(join(EXPECTED, 'section.expected.md'), snapshot, mode)
     expect(snapshot).toContain('\u8ba9 Agent \u5e2e\u6211\u521b\u5efa\u9884\u8bbe\u6a21\u5f0f')
@@ -38,6 +39,31 @@ describe('web e2e: preset roster guidance', () => {
     expect(snapshot).not.toContain('\u7f16\u8f91\u63d2\u4ef6')
     expect(snapshot).not.toContain('\u6253\u5f00\u76ee\u5f55')
     expect(snapshot).not.toContain('\u5220\u9664')
+  })
+
+  it('lists Chat before Legacy under Advanced settings on a narrow screen', async () => {
+    onTestFailed(() => saveFailureShot(page, 'preset-advanced'))
+    const viewport = page.viewportSize()!
+    const button = page.getByRole('button', { name: 'Advanced settings', exact: true })
+    const panel = page.getByRole('dialog', { name: 'Advanced settings', exact: true })
+    try {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await button.press('Enter')
+      await expect.poll(() => panel.getByRole('switch').evaluateAll(switches =>
+        switches.map(item => [item.getAttribute('aria-label'), item.getAttribute('aria-checked')]),
+      )).toEqual([['Enable Chat mode', 'false'], ['Enable legacy mode (formerly Standard mode)', 'false']])
+      await panel.getByText('When enabled, you can select Chat mode for new tasks.', { exact: true }).waitFor()
+      await panel.getByText('When enabled, you can select Legacy mode for new tasks.', { exact: true }).waitFor()
+      await expect.poll(() => panel.evaluate((element) => {
+        const rect = element.getBoundingClientRect()
+        return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight
+      })).toBe(true)
+      await page.keyboard.press('Escape')
+      await panel.waitFor({ state: 'detached' })
+      expect(await button.evaluate(element => document.activeElement === element)).toBe(true)
+    } finally {
+      await page.setViewportSize(viewport)
+    }
   })
 
   it('reads mode details and examples without changing the new-task default', async () => {
@@ -76,10 +102,8 @@ describe('web e2e: preset roster guidance', () => {
     expect(await settings.getByRole('button', { name: '\u65b0\u4efb\u52a1\u9ed8\u8ba4: \u6807\u51c6\u6a21\u5f0f', exact: true }).getAttribute('aria-pressed')).toBe('true')
   })
 
-  it('starts a Creator-mode task from the section entry', async () => {
+  it('starts a task in Agent Mode from the section entry', async () => {
     onTestFailed(() => saveFailureShot(page, 'preset-roster-creator'))
-    // The entry stages the self-referential preset and lands a new task on it,
-    // so the flow needs a connected workspace to enter.
     await page.getByRole('dialog', { name: '\u8bbe\u7f6e' }).getByRole('button', { name: '\u5173\u95ed', exact: true }).last().click()
     await connectFreshWorkspaceZh(page, scaffold.workspaceCwd)
     await openSettings(page, 'zh')
@@ -87,22 +111,14 @@ describe('web e2e: preset roster guidance', () => {
     await settings.getByRole('button', { name: 'Agent \u9884\u8bbe' }).click()
     await settings.getByRole('button', { name: '\u8ba9 Agent \u5e2e\u6211\u521b\u5efa\u9884\u8bbe\u6a21\u5f0f', exact: true }).click()
     await settings.waitFor({ state: 'detached', timeout: 10_000 })
+    const draft = page.locator('[data-composer-input]').filter({ hasText: 'Help me create a custom session mode.' })
+    await draft.waitFor()
+    const sessionId = await page.locator('[data-conversation-session]').filter({ has: draft }).getAttribute('data-conversation-session')
+    expect(sessionId).toBeTruthy()
     await expect.poll(async () => {
-      const response = await scaffold.hostFetch('/api/session/list', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          type: 'client-request', rpcId: 'creator-draft-stage', method: 'session/list',
-          payload: { args: { _request: {} } },
-        }),
-      })
-      const body = await response.json() as {
-        result: { value?: { items: { projections?: { values: { agentPreset?: string | null } } }[] } }
-      }
-      return body.result.value?.items
-        .map(item => item.projections?.values.agentPreset)
-        .filter(preset => typeof preset === 'string') ?? []
-    }, { timeout: 15_000 }).toContain('cordis')
+      const list = await scaffold.ctx.sessionController.list({}, new AbortController().signal)
+      return list.items.find(item => item.sessionId === sessionId)?.projections?.values.agentPreset
+    }, { timeout: 15_000 }).toBe('ptc')
   })
 
   it('runs without page errors or model calls', () => { expect(tripwire.pageErrors).toEqual([]) })

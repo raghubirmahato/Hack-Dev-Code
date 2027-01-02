@@ -28,14 +28,14 @@ describe.runIf(process.platform === 'linux' && process.env['HACKDEV_LIVE_DESKTOP
   // No retries: each attempt opens a window, and a failed attempt may leave one the next cannot see.
   it('drives its own editor window like a person', { timeout: 240_000, retry: 0 }, async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     const backend = linuxBackend()
-    await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+    await ctx.use({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
     /** Run one tool, print what it returned, and give back its text and whether it failed. */
     const call = async (name: string, args: Record<string, unknown>): Promise<{ text: string; failed: boolean }> => {
       const result = await executeToolFixture(ctx, { name, callId: ToolCallId('linux-live'), arguments: args, signal: new AbortController().signal })

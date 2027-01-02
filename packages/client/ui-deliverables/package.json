@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-ui-deliverables",
   "description": "Changed-files card with per-file comparison tabs, delivery cards, and clickable final-response file references for Web",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
@@ -77,11 +77,11 @@
     "@hackdevcode/dsh-api-session-controller": "workspace:*",
     "@hackdevcode/dsh-util-values": "workspace:*",
     "@hackdevcode/dsh-util-workspace-path": "workspace:*",
+    "@hackdevcode/dsh-working-directory": "workspace:*",
     "@hackdevcode/dsh-api-workspace-files": "workspace:*",
     "@hackdevcode/dsh-fs": "workspace:*",
     "@hackdevcode/dsh-fs-local": "workspace:*",
     "@hackdevcode/dsh-agent": "workspace:*",
-    "@hackdevcode/dsh-sandbox-policy": "workspace:*",
     "@hackdevcode/dsh-client-ui-settings": "workspace:*",
     "@hackdevcode/dsh-client-ui-context-menu": "workspace:*"
   },

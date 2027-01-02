@@ -61,13 +61,13 @@ describe('voice-input-bundle offline Cordis composition', () => {
     ctx.provide('subprocess' as never, { spawn: () => { throw new Error('unexpected spawn during lazy activation') } } as never)
 
     const defaultProvider = typeof sttEntry?.config?.defaultProvider === 'string' ? sttEntry.config.defaultProvider : ''
-    await ctx.plugin(SpeechToText, {
+    await ctx.use(SpeechToText, {
       defaultProvider,
       autoOrder: (sttEntry?.config?.autoOrder as string[] | undefined) ?? [],
     })
-    await ctx.plugin(Whisper, { dataRoot: join(dataRoot, 'whisper') })
-    await ctx.plugin(SenseVoice, { dataRoot: join(dataRoot, 'sensevoice') })
-    await ctx.plugin(SpeechController)
+    await ctx.use(Whisper, { dataRoot: join(dataRoot, 'whisper') })
+    await ctx.use(SenseVoice, { dataRoot: join(dataRoot, 'sensevoice') })
+    await ctx.use(SpeechController)
 
     const catalog = ctx.speechController.catalog()
     expect(catalog.selection).toEqual({

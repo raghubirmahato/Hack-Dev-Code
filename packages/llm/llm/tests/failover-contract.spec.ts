@@ -104,7 +104,7 @@ describe('failover on outages, ending at local Ollama', () => {
   it('fails over to the next route on a server error before any output', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(LlmRuntime, { failover: [{ provider: 'backup', model: 'backup-1' }] })
+    await ctx.use(LlmRuntime, { failover: [{ provider: 'backup', model: 'backup-1' }] })
     const primary = new RecordingAdapter(undefined, outage())
     const backup = new RecordingAdapter(undefined, () => okText('served by backup'))
     ctx.llm.registerAdapter(['primary'], primary)
@@ -117,7 +117,7 @@ describe('failover on outages, ending at local Ollama', () => {
   it('falls back to a local Ollama route with no chain configured, and only after the outage', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(LlmRuntime, {})
+    await ctx.use(LlmRuntime, {})
     const primary = new RecordingAdapter(undefined, outage())
     const local = new LocalAdapter(['gemma4', 'qwen3'], () => okText('served locally'))
     ctx.llm.registerAdapter(['primary'], primary)
@@ -131,7 +131,7 @@ describe('failover on outages, ending at local Ollama', () => {
   it('skips embedding models for the local fallback, or uses the pinned localFallbackModel', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(LlmRuntime, {})
+    await ctx.use(LlmRuntime, {})
     const primary = new RecordingAdapter(undefined, outage())
     const local = new LocalAdapter(['nomic-embed-text', 'gemma4', 'qwen3'], () => okText('served locally'))
     ctx.llm.registerAdapter(['primary'], primary)
@@ -141,7 +141,7 @@ describe('failover on outages, ending at local Ollama', () => {
 
     const pinnedCtx = new Context()
     contexts.push(pinnedCtx)
-    await pinnedCtx.plugin(LlmRuntime, { localFallbackModel: 'ollama/qwen3' })
+    await pinnedCtx.use(LlmRuntime, { localFallbackModel: 'ollama/qwen3' })
     const pinnedLocal = new LocalAdapter(['gemma4', 'qwen3'], () => okText('served locally'))
     pinnedCtx.llm.registerAdapter(['primary'], new RecordingAdapter(undefined, outage()))
     pinnedCtx.llm.registerAdapter(['ollama'], pinnedLocal)
@@ -152,7 +152,7 @@ describe('failover on outages, ending at local Ollama', () => {
   it('keeps a failure the provider gives on the merits, and honours localFallback: false', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(LlmRuntime, { localFallback: false })
+    await ctx.use(LlmRuntime, { localFallback: false })
     const primary = new RecordingAdapter(undefined, outage())
     const local = new LocalAdapter(['gemma4'], () => okText('served locally'))
     ctx.llm.registerAdapter(['primary'], primary)
@@ -169,7 +169,7 @@ describe('failover route selection contract', () => {
     async (mode) => {
       const ctx = new Context()
       contexts.push(ctx)
-      await ctx.plugin(LlmRuntime, { failover: [{ provider: 'backup', model: 'backup-1' }] })
+      await ctx.use(LlmRuntime, { failover: [{ provider: 'backup', model: 'backup-1' }] })
       const backup = new RecordingAdapter(undefined, () => okText('backup'))
       ctx.llm.registerAdapter(['backup'], backup)
 
@@ -192,7 +192,7 @@ describe('failover route selection contract', () => {
     async (mode) => {
       const ctx = new Context()
       contexts.push(ctx)
-      await ctx.plugin(LlmRuntime, { failover: [{ provider: 'backup', model: 'backup-1' }] })
+      await ctx.use(LlmRuntime, { failover: [{ provider: 'backup', model: 'backup-1' }] })
       const primary = new RecordingAdapter(reasoningWith('high'), failing('RATE_LIMIT'))
       const backup = new RecordingAdapter(reasoningWith('high'), () => okText('served by backup'))
       ctx.llm.registerAdapter(['primary'], primary)
@@ -220,7 +220,7 @@ describe('failover route selection contract', () => {
     async (mode) => {
       const ctx = new Context()
       contexts.push(ctx)
-      await ctx.plugin(LlmRuntime, { failover: [{ provider: 'backup', model: 'backup-1' }] })
+      await ctx.use(LlmRuntime, { failover: [{ provider: 'backup', model: 'backup-1' }] })
       const primary = new RecordingAdapter(undefined, failing('RATE_LIMIT'))
       const backup = new RecordingAdapter(undefined, () => okText('backup'))
       ctx.llm.registerAdapter(['primary'], primary)
@@ -248,7 +248,7 @@ describe('failover route selection contract', () => {
   it('surfaces the last route failure without retrying excluded routes and skips unregistered chain entries', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(LlmRuntime, {
+    await ctx.use(LlmRuntime, {
       failover: [
         { provider: 'backup', model: 'backup-1' },
         { provider: 'missing-backup', model: 'missing-1' },
@@ -283,7 +283,7 @@ describe('failover route selection contract', () => {
   it('fails over without leaving an unregistered chain route as a hidden success path', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(LlmRuntime, { failover: [{ provider: 'missing-backup', model: 'missing-1' }] })
+    await ctx.use(LlmRuntime, { failover: [{ provider: 'missing-backup', model: 'missing-1' }] })
     const primary = new RecordingAdapter(undefined, failing('RATE_LIMIT'))
     ctx.llm.registerAdapter(['primary'], primary)
     const chunks = await collect(ctx.llm.stream({ provider: 'primary', model: 'primary-1', messages: [message()] }))
@@ -300,7 +300,7 @@ describe('failover reasoning effort', () => {
     async (mode) => {
       const ctx = new Context()
       contexts.push(ctx)
-      await ctx.plugin(LlmRuntime, { failover: [{ provider: 'backup', model: 'backup-1' }] })
+      await ctx.use(LlmRuntime, { failover: [{ provider: 'backup', model: 'backup-1' }] })
       const primary = new RecordingAdapter(reasoningWith('high'), failing('RATE_LIMIT'))
       const backup = new RecordingAdapter(reasoningWith('low'), () => okText('backup'))
       ctx.llm.registerAdapter(['primary'], primary)
@@ -325,7 +325,7 @@ describe('failover reasoning effort', () => {
   it('omits the reasoning effort when the target advertises no reasoning metadata', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(LlmRuntime, { failover: [{ provider: 'backup', model: 'backup-1' }] })
+    await ctx.use(LlmRuntime, { failover: [{ provider: 'backup', model: 'backup-1' }] })
     const primary = new RecordingAdapter(reasoningWith('high'), failing('QUOTA'))
     const backup = new RecordingAdapter(undefined, () => okText('backup'))
     ctx.llm.registerAdapter(['primary'], primary)

@@ -39,7 +39,8 @@ describe.skipIf(process.platform !== 'win32')('LocalSandboxProvider Windows extr
     let dispose: (() => Promise<void>) | undefined
     try {
       const ctx = new Context()
-      const fiber = await ctx.plugin(LocalSandboxProvider, {})
+      const fiber = ctx.use(LocalSandboxProvider, {})
+      await fiber
       dispose = () => fiber.dispose()
       const sandbox = ctx.sandbox as LocalSandboxProvider
       // Resolve the source runner through tsx regardless of stale built lib/ output.

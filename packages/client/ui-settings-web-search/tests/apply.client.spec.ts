@@ -19,7 +19,7 @@ function view(ns: string, revision = 0) {
 /** @param served - namespaces the Host describes; omitted answers a failed read. */
 async function bench(served?: string[]) {
   const ctx = new Context()
-  await ctx.plugin(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   const locale = new LocaleRuntime(ctx)
   ctx.provide('locale', locale)
   const describeCredentials = vi.fn(() => Promise.resolve({
@@ -34,7 +34,7 @@ async function bench(served?: string[]) {
     settings: { describe: describeSettings },
     web: { listProviders },
   })
-  await ctx.plugin({ inject: [...settingsInject], apply: settingsApply }).await()
+  await ctx.use({ inject: [...settingsInject], apply: settingsApply })
   return { ctx, slots: ctx.get('slots') as SlotRegistry, describeCredentials, describeSettings, listProviders, remote }
 }
 
@@ -52,14 +52,14 @@ describe('ui-settings-web-search apply', () => {
   })
 
   it('declares the services it uses', () => {
-    expect(inject).toEqual(['slots', 'locale', 'remote', 'remote.credentials', 'remote.web', 'configForms'])
+    expect(inject).toEqual(['slots', 'locale', 'remote', 'remote:credentials', 'remote:web', 'configForms'])
   })
 
   it('registers the page while the Host serves the web namespace, titled in the active locale', async () => {
     const { ctx, slots } = await bench(['web'])
     declareRoot(slots)
 
-    await ctx.plugin({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply })
 
     await vi.waitFor(() => { expect(slots.entries('plugins.item')).toHaveLength(1) })
     const entry = slots.entries('plugins.item')[0]!
@@ -73,7 +73,7 @@ describe('ui-settings-web-search apply', () => {
   it('registers nothing while the web namespace is not served', async () => {
     const { ctx, slots, describeSettings } = await bench(['shell', 'web-deepseek-api'])
     declareRoot(slots)
-    await ctx.plugin({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply })
     await vi.waitFor(() => { expect(describeSettings).toHaveBeenCalled() })
 
     expect(slots.entries('plugins.item')).toHaveLength(0)
@@ -82,7 +82,7 @@ describe('ui-settings-web-search apply', () => {
   it('re-reads the credentials when the Host reports a watched reference changed, and ignores another', async () => {
     const { ctx, slots, describeCredentials, remote } = await bench()
     declareRoot(slots)
-    await ctx.plugin({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply })
     await vi.waitFor(() => { expect(describeCredentials).toHaveBeenCalled() })
     describeCredentials.mockClear()
 
@@ -101,8 +101,8 @@ describe('ui-settings-web-search apply', () => {
   it('re-reads the providers when the Host reports a registration change or the connection resets', async () => {
     const { ctx, slots, listProviders, remote } = await bench()
     declareRoot(slots)
-    const fiber = ctx.plugin({ inject: [...inject], apply })
-    await fiber.await()
+    const fiber = ctx.use({ inject: [...inject], apply })
+    await fiber
     await vi.waitFor(() => { expect(listProviders).toHaveBeenCalledTimes(1) })
 
     remote.emit('web/providers-changed', [])
@@ -120,8 +120,8 @@ describe('ui-settings-web-search apply', () => {
   it('collapses the page on teardown', async () => {
     const { ctx, slots } = await bench(['web'])
     declareRoot(slots)
-    const fiber = ctx.plugin({ inject: [...inject], apply })
-    await fiber.await()
+    const fiber = ctx.use({ inject: [...inject], apply })
+    await fiber
     await vi.waitFor(() => { expect(slots.entries('plugins.item')).toHaveLength(1) })
 
     await fiber.dispose()

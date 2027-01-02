@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { translate } from '../src/translate.ts'
 import { parseSse } from '../src/sse.ts'
-import { providerError } from '../src/transport.ts'
+import { providerError, responseIdentity } from '../src/transport.ts'
 import { assemble, chunks, end, events, MODEL, sse, start, textEvents } from './helpers.ts'
 
 describe('Messages stream', () => {
@@ -117,7 +117,7 @@ describe('Messages stream', () => {
       type: 'message_delta',
       delta: { stop_reason: 'refusal', stop_details: { type: 'refusal', explanation: `blocked for ${secret}` } },
     }
-    const refusal = await chunks(translate(events([start, blocked, { type: 'message_stop' }]), MODEL, [secret]))
+    const refusal = await chunks(translate(events([start, blocked, { type: 'message_stop' }]), MODEL, {}, [secret]))
       .catch((error: unknown) => error)
     expect(refusal).toMatchObject({ code: 'CONTENT_REFUSED' })
     if (!(refusal instanceof Error)) throw new Error('expected a refusal error')
@@ -157,7 +157,7 @@ describe('SSE framing and provider failures', () => {
     const body = new TextEncoder().encode(sse([{
       type: 'error', error: { type: 'authentication_error', message: `invalid API key ${secret}` },
     }]))
-    const failure = await chunks(translate(parseSse(new Response(body).body!, () => {}, [secret]), MODEL, [secret]))
+    const failure = await chunks(translate(parseSse(new Response(body).body!, () => {}, [secret]), MODEL, {}, [secret]))
       .catch((error: unknown) => error)
     expect(failure).toMatchObject({ code: 'AUTH' })
     if (!(failure instanceof Error)) throw new Error('expected an authentication error')
@@ -177,5 +177,17 @@ describe('SSE framing and provider failures', () => {
     expect(providerError(null, 429, new Headers({ 'retry-after': '2', 'request-id': 'r1' })).failure).toMatchObject({ requestId: 'r1', providerRetryAfterMs: 2000 })
     expect(providerError({}, 503, new Headers({ 'retry-after': new Date(Date.now() + 60_000).toUTCString(), 'x-request-id': 'r2' })).failure.providerRetryAfterMs).toBeGreaterThan(0)
     expect(providerError({}, 500, new Headers({ 'retry-after': 'invalid', 'x-deepseek-request-id': 'r3' })).failure).toMatchObject({ requestId: 'r3' })
+  })
+  it('reads the request and trace identifiers independently, preferring the official request header and skipping empty values', () => {
+    expect(responseIdentity(new Headers({ 'x-request-id': 'gateway', 'x-ds-request-id': 'request', 'x-ds-trace-id': 'trace' })))
+      .toEqual({ requestId: 'request', traceId: 'trace' })
+    expect(responseIdentity(new Headers({ 'x-ds-trace-id': 'trace' }))).toEqual({ traceId: 'trace' })
+    expect(responseIdentity(new Headers({ 'x-ds-request-id': '', 'x-request-id': 'gateway', 'x-ds-trace-id': '' }))).toEqual({ requestId: 'gateway' })
+    expect(responseIdentity(new Headers({ 'content-type': 'text/event-stream' }))).toEqual({})
+    expect(responseIdentity()).toEqual({})
+  })
+  it('reports a rejection that carries only a trace identifier without inventing a request identifier', () => {
+    expect(providerError({ error: { message: 'no key' } }, 401, new Headers({ 'x-ds-trace-id': 'trace' })).failure)
+      .toEqual({ message: 'no key', code: 'AUTH', status: 401, traceId: 'trace' })
   })
 })

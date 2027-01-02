@@ -11,7 +11,7 @@ import {
 } from '@hackdevcode/cordis-plugin-im-core'
 
 /** Truncation notice appended when body content is structurally trimmed to satisfy platform limits. */
-export const TRUNCATION_NOTICE = '…（内容超出平台上限，已截断）'
+export const TRUNCATION_NOTICE = '…\uff08\u5185\u5bb9\u8d85\u51fa\u5e73\u53f0\u4e0a\u9650\uff0c\u5df2\u622a\u65ad\uff09'
 
 /** Root envelope tags kept intact ahead of trimmed body content. */
 const ENVELOPE_TAGS: ReadonlySet<string> = new Set(['quote', 'title'])

@@ -1,27 +1,22 @@
-- dialog "Settings":
-  - text: Settings
+- dialog "设置":
+  - text: 设置
   - navigation:
-    - button "General"
-    - button "Tools"
-    - button "Models"
-    - button "Customize"
-    - button "Plugins"
-    - button "Agent presets"
-    - button "Remote connection"
-    - button "Learning"
-  - button "Open configuration file"
-  - button "Close"
-  - heading "Models" [level=2]
-  - paragraph: Enter your API keys to use models from the following providers.
+    - button "通用设置"
+    - button "模型"
+    - button "会话模式"
+    - button "远程连接"
+  - button "打开配置文件"
+  - button "关闭"
+  - heading "模型" [level=2]
+  - paragraph: 填入各提供商的 API 密钥即可使用其模型。
   - list
-  - tablist "How to add":
-    - tab "Third-party model provider" [selected]
-    - tab "Custom model API"
-    - tab "Ollama (local models)"
-  - paragraph: Pick OpenAI, Anthropic, Kimi, or another provider from the built-in catalog and enter its API key.
-  - tabpanel "Third-party model provider":
-    - text: Provider
-    - combobox "Provider":
+  - tablist "添加方式":
+    - tab "第三方模型提供商" [selected]
+    - tab "自定义模型 API"
+  - paragraph: 从内置目录中选择 OpenAI、Anthropic、Kimi 等提供商，填入其 API 密钥即可使用。
+  - tabpanel "第三方模型提供商":
+    - text: 提供商
+    - combobox "提供商":
       - option "amazon-bedrock"
       - option "ant-ling"
       - option "anthropic"
@@ -53,6 +48,7 @@
       - option "qwen-token-plan"
       - option "qwen-token-plan-cn"
       - option "qwen-token-plan-individual"
+      - option "qwen-token-plan-individual-cn"
       - option "radius"
       - option "together"
       - option "vercel-ai-gateway"
@@ -63,26 +59,18 @@
       - option "xiaomi-token-plan-sgp"
       - option "zai"
       - option "zai-coding-cn"
-    - region "Models":
-      - button "Models" [expanded]
-      - button "Fetch available models"
-      - paragraph: Using every model in the built-in catalog. After you pick or add models, only the listed ones are offered.
-      - button "Add model"
-    - region "Advanced settings":
-      - button "Advanced settings"
-    - button "Cancel"
-    - button "Apply"
-  - group "Token usage":
-    - heading "Token usage" [level=3]
-    - paragraph: Tokens every model reply used, as the providers reported them, across all conversations, agents and background work on this computer.
-    - paragraph: No model replies counted yet.
-    - button "Refresh"
-  - group "Images for text-only models":
-    - heading "Images for text-only models" [level=3]
-    - paragraph: Models that accept text only get a written description of each image, screenshot or video frame. Choose which model writes it.
-    - text: Describe images with
-    - combobox "Describe images with":
-      - 'option "Automatic: any configured model that accepts images" [selected]'
-      - 'option "OCR only: read the text on this computer"'
-      - 'option "Off: send a placeholder instead"'
-    - switch "Read the text with OCR when no model can describe an image" [checked]
+    - region "模型":
+      - button "模型" [expanded]
+      - button "获取可用模型"
+      - paragraph: 正在使用内置目录的全部模型；挑选或添加模型后，只提供列表中的模型
+      - button "添加模型"
+    - region "高级设置":
+      - button "高级设置"
+    - button "取消"
+    - button "保存"
+  - region "辅助模型":
+    - heading "辅助模型" [level=3]
+    - paragraph: 辅助模型用于生成会话标题、自动审查等任务。你可以在对应插件的设置里为某项任务单独选模型。
+    - text: 默认辅助模型
+    - button "默认辅助模型": 自动
+    - button "默认辅助模型 · 推理等级" [disabled]: 默认

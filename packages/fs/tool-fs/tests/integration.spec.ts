@@ -33,7 +33,7 @@ const testToolSignal = new AbortController().signal
 
 let dir: string
 let ctx: Context
-let fiber: Awaited<ReturnType<Context['plugin']>>
+let fiber: ReturnType<Context['use']>
 // The consumer fixture supplies the configured temporary workspace.
 const session = { header: { get cwd() { return dir } } }
 
@@ -69,20 +69,22 @@ describe('guarded deployment (with dsh-fs-observation-policy)', () => {
     dir = await mkdtemp(join(tmpdir(), 'dsh-tool-fs-'))
     ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(LocalFileSystem, { cwd: dir })
-    await ctx.plugin(FsPolicy)
-    fiber = await ctx.plugin(ToolFs)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(LocalFileSystem, { cwd: dir })
+    await ctx.use(FsPolicy)
+    fiber = ctx.use(ToolFs)
+    await fiber
   })
 
   describe('write → disk', () => {
     it('without read, creates and edits a new file while protecting unobserved existing files', async () => {
       await fiber.dispose()
-      fiber = await ctx.plugin(ToolFs, { read: false })
+      fiber = ctx.use(ToolFs, { read: false })
+      await fiber
       await writeFile(join(dir, 'existing.txt'), 'original')
       expect((await call('write', { file_path: 'new.txt', content: 'created' })).isError).toBe(false)
       expect((await call('edit', { file_path: 'new.txt', old_string: 'created', new_string: 'edited' })).isError).toBe(false)
@@ -200,7 +202,8 @@ describe('guarded deployment (with dsh-fs-observation-policy)', () => {
 
     it('names the next step for a file refused while it streams', async () => {
       await fiber.dispose()
-      fiber = await ctx.plugin(ToolFs, { readStreamMinSize: 4 })
+      fiber = ctx.use(ToolFs, { readStreamMinSize: 4 })
+      await fiber
       await writeFile(join(dir, 'old.csv'), Buffer.from([0x63, 0x61, 0x66, 0xE9, 0x0A]))
       await writeFile(join(dir, 'wide.txt'), Buffer.from('\uFEFFone\n', 'utf16le'))
       expect(text(await call('read', { file_path: 'old.csv' }))).toContain('invalid UTF-8 text \u2014 probably an older code page')
@@ -392,13 +395,14 @@ describe('bare provider (no dsh-fs-observation-policy)', () => {
     dir = await mkdtemp(join(tmpdir(), 'dsh-tool-fs-bare-'))
     ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(LocalFileSystem, { cwd: dir })
-    fiber = await ctx.plugin(ToolFs)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(LocalFileSystem, { cwd: dir })
+    fiber = ctx.use(ToolFs)
+    await fiber
   })
 
   it('read works (it never needed policy)', async () => {
@@ -485,14 +489,15 @@ describe('per-session cwd', () => {
     sessionDir = await mkdtemp(join(tmpdir(), 'dsh-tool-fs-session-'))
     ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(LocalFileSystem, { cwd: dir }) // config.cwd = dir, NOT sessionDir
-    await ctx.plugin(FsPolicy)
-    fiber = await ctx.plugin(ToolFs)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(LocalFileSystem, { cwd: dir }) // config.cwd = dir, NOT sessionDir
+    await ctx.use(FsPolicy)
+    fiber = ctx.use(ToolFs)
+    await fiber
   })
   afterEach(async () => { await rm(sessionDir, { recursive: true, force: true }) })
 
@@ -534,14 +539,15 @@ describe('signal, concurrency, and the fs/observed contract', () => {
     dir = await mkdtemp(join(tmpdir(), 'dsh-tool-fs-'))
     ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(LocalFileSystem, { cwd: dir })
-    await ctx.plugin(FsPolicy)
-    fiber = await ctx.plugin(ToolFs)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(LocalFileSystem, { cwd: dir })
+    await ctx.use(FsPolicy)
+    fiber = ctx.use(ToolFs)
+    await fiber
   })
 
   const session = { header: { get cwd() { return dir } } }
@@ -653,11 +659,12 @@ describe('current working directory', () => {
     await writeFile(join(next, 'note.txt'), 'current')
     ctx = new Context()
     try {
-      await ctx.plugin(LocalFileSystem, { cwd: dir })
+      await ctx.use(LocalFileSystem, { cwd: dir })
       await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-      await ctx.plugin(AgentLoop, {})
-      await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: dir })
-      fiber = await ctx.plugin(ToolFs)
+      await ctx.use(AgentLoop, {})
+      await ctx.use(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: dir })
+      fiber = ctx.use(ToolFs)
+      await fiber
       const handle = await ctx.agents.create({
         sessionId: brandString<SessionId>('current-directory-files'), meta: { cwd: dir },
         agentOptions: { provider: 'mock', model: 'mock' },
@@ -701,8 +708,8 @@ describe('current working directory', () => {
           return { output: [], value }
         }
       }
-      await ctx.plugin(ReadBindingRuntime)
-      await agent.ctx.plugin(PtcToolRegistry)
+      await ctx.use(ReadBindingRuntime)
+      await agent.ctx.use(PtcToolRegistry)
       const nested = await executeModelToolFixture(ctx, {
         signal: testToolSignal, callId: brandString<ToolCallId>('ptc-read-current'), name: 'run_code',
         arguments: { code: 'return await tools.read({file_path: "note.txt"})', description: 'Read the current note' }, agent,

@@ -151,9 +151,16 @@ export async function summarizeWithLlm(
       content: [{ type: 'text', text: COMPACTION_INSTRUCTION }],
     }),
   ]
+  // The conversation's own effort keeps the request identical to its steps up to the instruction, so the provider can
+  // reuse the cached conversation instead of reading all of it again.
+  const routed = agent.session.requestHeader()?.config
+  const sessionEffort = routed !== undefined && routed.provider === target.provider && routed.model === target.model
+    ? routed.reasoningEffort
+    : undefined
   const base: GenerateOptions = {
     provider: target.provider,
     model: target.model,
+    ...sessionEffort === undefined ? {} : { reasoningEffort: sessionEffort },
     messages,
     toolHistory: agent.session.toolHistory(),
     ...input.tools === undefined ? {} : { tools: [...input.tools] },
@@ -175,7 +182,7 @@ export async function summarizeWithLlm(
   }
   // Hidden reasoning shares the summary's time and output cap. A summary that is still thinking after a while, or was
   // cut off at the cap, is tried once more at the model's least reasoning effort, when that is less than the first used.
-  const least = await leastReasoningEffort(ctx, target, signal)
+  const least = await leastReasoningEffort(ctx, target, sessionEffort, signal)
   const slow = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
   let options = base
@@ -222,10 +229,13 @@ export async function summarizeWithLlm(
  * The least reasoning effort a route offers, when it is less than the effort a request without one gets.
  * @param ctx - context providing the LLM service.
  * @param target - the summary route.
+ * @param used - the effort the first request names; undefined for the model's default.
  * @param signal - cancellation forwarded to the model lookup.
  * @returns the effort id, or undefined when the route has no lower effort or its metadata cannot be read.
  */
-async function leastReasoningEffort(ctx: Context, target: SummaryRoute, signal?: AbortSignal): Promise<ReasoningEffortId | undefined> {
+async function leastReasoningEffort(
+  ctx: Context, target: SummaryRoute, used: ReasoningEffortId | undefined, signal?: AbortSignal,
+): Promise<ReasoningEffortId | undefined> {
   let reasoning: LlmModelReasoningInfo | undefined
   try {
     reasoning = (await ctx.llm.resolveModelInfo(target.provider, target.model, signal)).reasoning
@@ -235,7 +245,7 @@ async function leastReasoningEffort(ctx: Context, target: SummaryRoute, signal?:
     return undefined
   }
   const least = reasoning?.efforts[0]?.id
-  return least === undefined || least === reasoning?.defaultEffort ? undefined : least
+  return least === undefined || least === (used ?? reasoning?.defaultEffort) ? undefined : least
 }
 
 /**

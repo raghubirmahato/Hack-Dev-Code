@@ -107,12 +107,12 @@ describe('desktop_screenshot text-only route defaults and controls option', () =
 
   beforeEach(async () => {
     ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(LlmRuntime)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(LlmRuntime)
     ctx.llm.registerAdapter(['mock'], new RouteModalityAdapter())
   })
 
@@ -125,7 +125,7 @@ describe('desktop_screenshot text-only route defaults and controls option', () =
     args: Record<string, unknown>,
     agent?: object,
   ): Promise<{ isError: boolean; text: string }> {
-    await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+    await ctx.use({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
     const result = await executeToolFixture(ctx, {
       name: 'desktop_screenshot',
       callId: ToolCallId('shot-test'),
@@ -169,12 +169,12 @@ describe('desktop_screenshot text-only route defaults and controls option', () =
 
     await ctx.fiber.dispose()
     ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(LlmRuntime)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(LlmRuntime)
     ctx.llm.registerAdapter(['mock'], new RouteModalityAdapter())
 
     const second = fakeDesktop()

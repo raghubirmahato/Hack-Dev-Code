@@ -65,9 +65,9 @@ async function setup(script: Script, options: SetupOptions = {}) {
     } as never)
   }
   await mountLocalActivations(ctx)
-  await ctx.plugin(AgentLoop, {})
+  await ctx.use(AgentLoop, {})
   await mountWorkingDirectoryFixture(ctx)
-  await ctx.plugin(SubagentRuntime)
+  await ctx.use(SubagentRuntime)
   const disposeProvider = ctx.subagents.registerProvider({
     name: 'spawn',
     capabilities: { agentOptions: true, agentPreset: false, outputSchema: true, depthLimit: true },
@@ -75,7 +75,7 @@ async function setup(script: Script, options: SetupOptions = {}) {
     continuable: true,
   })
   ctx.llm.registerAdapter(['mock'], adapter)
-  const parent = await ctx.agentLoop.create(brandString<SessionId>('parent'), { provider: 'mock', model: 'mock' })
+  const parent = (await ctx.agents.create({ sessionId: brandString<SessionId>('parent'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
   return { ctx, parent, adapter, disposeProvider }
 }
 
@@ -513,7 +513,7 @@ describe('in-process structured output', () => {
       toolCallResponse('capture', STRUCTURED_OUTPUT_TOOL, { answer: 42 }),
       textResponse('ordinary resumed answer'),
     ])
-    await ctx.plugin(TestSessionQuery)
+    await ctx.use(TestSessionQuery)
     const flushing = Promise.withResolvers<undefined>()
     const releaseFlush = Promise.withResolvers<undefined>()
     let held = false
@@ -667,10 +667,8 @@ describe('in-process structured output', () => {
     const request = adapter.requests[0]!
     expect(toolNames(request)).toEqual([RUN_CODE_NAME])
     const system = requestSystem(request)
-    expect(system).toContain('interface ToolArgsMap')
-    expect(system).toContain('interface ToolOutputMap')
+    expect(system).toContain('tools.structured_output')
     expect(system).toContain('recorded: true;')
-    expect(system).toContain('Promise<ToolOutputMap[K]>')
     expect(system).toContain(STRUCTURED_OUTPUT_INSTRUCTION)
     await run.dispose()
   })

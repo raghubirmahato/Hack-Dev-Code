@@ -177,6 +177,9 @@ const PREPARE_EARLIEST_SHARE = 0.5
 /** A checkpoint that could not be written ahead is tried again once the conversation grew by this share of the threshold. */
 const PREPARE_AGAIN_SHARE = 0.05
 
+/** After this many failed compactions in a row, steps stop asking for a summary that would fail again and only cost time. */
+const MAX_PRESSURE_FAILURES = 3
+
 /** A manual compaction of a conversation at least this long leaves its newest part as it is. */
 const MANUAL_TAIL_FROM_TOKENS = 40_000
 const MANUAL_TAIL_TOKENS = 10_000
@@ -272,6 +275,8 @@ export class BasicCompactionEngine extends CompactionEngine {
   private readonly warnedPressureConfigTargets = new Set<string>()
   private readonly overflowRetries = new WeakMap<Agent, number>()
   private readonly overflowAgents = new WeakMap<Session, Agent>()
+  /** Failed compactions in a row before a step, for the model the Session ran on. */
+  private readonly pressureFailures = new WeakMap<Agent, { readonly route: string; readonly count: number }>()
   /** The route a Session is switching to while the switch compacts its history. */
   private readonly switchDestinations = new WeakMap<Session, SummaryRoute>()
   /** Registered at construction; `summarize()` awaits it, so no read precedes readiness. */
@@ -345,10 +350,23 @@ export class BasicCompactionEngine extends CompactionEngine {
         }
         return next()
       }
+      const routed = routedTarget(agent.session)
+      const route = routed === undefined ? '' : `${routed.provider}/${routed.model}`
+      const recorded = this.pressureFailures.get(agent)
+      const failures = recorded?.route === route ? recorded.count : 0
+      if (failures >= MAX_PRESSURE_FAILURES) return next()
       try {
         const result = await this.compactIfNeeded(agent, 'pressure', signal)
+        this.pressureFailures.delete(agent)
         if (result !== null) logResult(result, 'step pressure')
       } catch (error: unknown) {
+        // oxlint-disable-next-line typescript/no-unnecessary-condition -- the value can change while the call above is awaited.
+        if (!signal.aborted && !(error instanceof TargetPressureConfigError)) {
+          this.pressureFailures.set(agent, { route, count: failures + 1 })
+          if (failures + 1 >= MAX_PRESSURE_FAILURES) {
+            ctx.logger.warn(`step compaction is paused after ${String(failures + 1)} failures in a row, until /compact succeeds or the model changes`)
+          }
+        }
         if (error instanceof TargetPressureConfigError) {
           if (this.warnedPressureConfigTargets.has(error.targetKey)) return next()
           this.warnedPressureConfigTargets.add(error.targetKey)
@@ -369,11 +387,15 @@ export class BasicCompactionEngine extends CompactionEngine {
       if (agent !== undefined) this.overflowRetries.delete(agent)
     })
 
-    ctx.on('agent/request-error', async (
-      { agent, failure, signal },
+    ctx.on('agent/request-finish', async (
+      { agent, reason, signal },
       next,
     ) => {
-      if (failure.code !== CONTEXT_WINDOW_EXCEEDED_CODE || signal.aborted) return next()
+      // A reply cut at a cap that was lowered because the conversation nearly fills the window would have gone on with
+      // more room, so it is handled like an overflow: condense, then ask again.
+      const cutShort = reason.kind === 'max-tokens' && reason.maxTokens !== undefined
+      const overflowed = reason.kind === 'error' && reason.failure.code === CONTEXT_WINDOW_EXCEEDED_CODE
+      if ((!cutShort && !overflowed) || signal.aborted) return next()
       this.overflowAgents.set(agent.session, agent)
       const target = routedTarget(agent.session)
       if (target === undefined) return next()
@@ -630,7 +652,10 @@ export class BasicCompactionEngine extends CompactionEngine {
     agent: Agent,
     signal?: AbortSignal,
   ): Promise<CompactionResult> {
-    return this.compactSpan(start, end, agent, signal)
+    const result = await this.compactSpan(start, end, agent, signal)
+    // A checkpoint that was written, also after an overflow, ends the pause of the step compaction.
+    this.pressureFailures.delete(agent)
+    return result
   }
 
   /** Condense a span inside the open turn, with the checkpoint that was written ahead for it when there is one. */
@@ -721,6 +746,7 @@ export class BasicCompactionEngine extends CompactionEngine {
         const operationSignal = AbortSignal.any([agentSignal, signal])
         try {
           operationSignal.throwIfAborted()
+          this.pressureFailures.delete(agent)
           this.dropAhead(agent.session)
           this.prepareAgainAt.delete(agent.session)
           const measurement = this.ctx.tokenMeter.measure(agent.session)

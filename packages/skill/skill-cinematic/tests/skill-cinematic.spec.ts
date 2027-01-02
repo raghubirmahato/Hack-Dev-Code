@@ -29,8 +29,9 @@ describe('video studio skill', () => {
     const kitRoot = await folder()
     const ctx = new Context()
     cleanups.push(() => ctx.fiber.dispose())
-    await ctx.plugin(SkillRegistry)
-    const fiber = await ctx.plugin(SkillCinematic, { kitRoot })
+    await ctx.use(SkillRegistry)
+    const fiber = ctx.use(SkillCinematic, { kitRoot })
+    await fiber
     const [listed] = await ctx.skills.list()
     expect(listed?.name).toBe('video-studio')
     expect(listed?.description.length).toBeLessThanOrEqual(260)
@@ -111,8 +112,8 @@ describe('video studio skill', () => {
   it('rejects a relative kit folder', async () => {
     const ctx = new Context()
     cleanups.push(() => ctx.fiber.dispose())
-    await ctx.plugin(SkillRegistry)
-    await expect((async () => { await ctx.plugin(SkillCinematic, { kitRoot: 'kit' }) })()).rejects.toThrow(/absolute/)
+    await ctx.use(SkillRegistry)
+    await expect((async () => { await ctx.use(SkillCinematic, { kitRoot: 'kit' }) })()).rejects.toThrow(/absolute/)
   })
 
   it.skipIf(python === undefined)('finds, lists and fetches scans safely (Python tests)', () => {

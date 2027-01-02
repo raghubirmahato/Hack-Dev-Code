@@ -38,7 +38,7 @@ interface World {
 async function sessionFiles(world: World = {}) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(LocalFileSystem, {})
+  await ctx.use(LocalFileSystem, {})
   ctx.provide('workingDirectory', { ensure: () => Promise.resolve(work) } as never)
   const read = world.host === undefined ? {} : { resolveHost: () => ({ id: world.host }) }
   ctx.provide('tools', { get: (name: string) => name === 'read' && world.read !== false ? read : undefined } as never)

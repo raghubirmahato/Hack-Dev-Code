@@ -131,8 +131,8 @@ it.each(['https://registry.npmjs.org/', MIRROR])('selects the fastest responding
       await compareOrRefreshGolden(fileURLToPath(new URL('./expected/plugin-install-registry/installed.expected.md', import.meta.url)), installed, webSnapshotMode())
       // On a short window the open details scroll past the card's bottom edge, while the action under them stays in view at full height.
       await page.setViewportSize({ width: 1440, height: 560 })
-      const enable = dialog.getByRole('button', { name: '立即启用', exact: true })
-      const logPath = dialog.getByText(/^完整日志：/)
+      const enable = dialog.getByRole('button', { name: 'Enable now', exact: true })
+      const logPath = dialog.getByText(/^\u5b8c\u6574\u65e5\u5fd7\uff1a/)
       await expect.poll(async () => {
         const [card, action, log] = await Promise.all([dialog.boundingBox(), enable.boundingBox(), logPath.boundingBox()])
         const bottom = card === null ? 0 : card.y + card.height

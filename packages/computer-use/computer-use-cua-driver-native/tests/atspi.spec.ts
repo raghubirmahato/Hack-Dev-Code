@@ -355,11 +355,11 @@ describe.skipIf(PYTHON === undefined)('desktop_element on Linux', () => {
   beforeEach(async () => {
     sent.length = 0
     ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     // An X11 session: wmctrl lists the settings window, xdotool records input, python3 runs the real script.
     const run: CommandRunner = async (file, args) => {
       if (file === 'python3') return python(args)
@@ -373,7 +373,7 @@ describe.skipIf(PYTHON === undefined)('desktop_element on Linux', () => {
       throw new Error(`unexpected command ${file}`)
     }
     const backend = linuxBackend(run, { XDG_SESSION_TYPE: 'x11', DISPLAY: ':0' })
-    await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+    await ctx.use({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
   })
 
   afterEach(async () => {
@@ -454,13 +454,13 @@ describe.skipIf(PYTHON === undefined)('desktop_element under GNOME on Wayland', 
       return ''
     }
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     const backend = linuxBackend(run, { XDG_SESSION_TYPE: 'wayland', XDG_CURRENT_DESKTOP: 'GNOME', WAYLAND_DISPLAY: 'wayland-0', DISPLAY: ':0' })
-    await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+    await ctx.use({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
     try {
       const result = await executeToolFixture(ctx, {
         name: 'desktop_element', callId: ToolCallId('covered'), arguments: { action: 'click', name: 'Apply', title: 'Display Settings' }, signal: new AbortController().signal,

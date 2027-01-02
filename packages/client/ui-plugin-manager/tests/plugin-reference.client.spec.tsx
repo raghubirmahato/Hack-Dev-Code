@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { ClientSessionContext, InputTriggerSource } from '@hackdevcode/dsh-client-ui-input-trigger/client'
+import type { ClientSessionContext, InputTriggerSource } from '@hackdevcode/dsh-client-input-trigger/client'
 import { Context } from '@hackdevcode/cordis'
 import type { BundleInfo, RemoteFailure } from '@hackdevcode/dsh-api-remotes/client'
 import { LocaleRuntime } from '@hackdevcode/dsh-client-locale/client'
@@ -32,7 +32,7 @@ function bundle(name: string, title?: { en: string; zh?: string }, description?:
 }
 
 function deps(bundles: readonly BundleInfo[] = [
-  bundle('@acme/plugin', { en: 'Acme', zh: '\u63d2\u4ef6' }, { en: 'Acme plugin', zh: 'About plugins' }),
+  bundle('@acme/plugin', { en: 'Acme', zh: 'Plugins' }, { en: 'Acme plugin', zh: 'About plugins' }),
   bundle('@acme/tool', { en: 'Tool' }),
 ]) {
   const openBundle = vi.fn(() => true)
@@ -72,7 +72,7 @@ describe('plugin reference source', () => {
       section: 'Plugins',
       value: '@[Acme](dsh-plugin:@acme/plugin)',
     })
-    const chinese = await source.candidates(session, { ...request, query: '\u63d2\u4ef6' })
+    const chinese = await source.candidates(session, { ...request, query: 'Plugins' })
     expect(chinese.map(candidate => candidate.name)).toEqual(['@acme/plugin'])
     const abbreviation = await source.candidates(session, { ...request, query: 'TOOL' })
     expect(abbreviation.map(candidate => candidate.name)).toEqual(['@acme/tool'])
@@ -157,8 +157,8 @@ describe('plugin reference installation', () => {
     })
     const openBundle = vi.fn()
     if (navigation) ctx.provide('pluginNavigation', { openBundle })
-    const fiber = ctx.plugin({ apply: (scope) => { installPluginReference(scope, t) } })
-    await fiber.await()
+    const fiber = ctx.use({ apply: (scope) => { installPluginReference(scope, t) } })
+    await fiber
     return { ctx, fiber, remote, sources, registerRule, registerNode, openBundle, list: listMock }
   }
 

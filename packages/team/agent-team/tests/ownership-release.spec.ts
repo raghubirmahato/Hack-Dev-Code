@@ -60,12 +60,12 @@ async function createStack(
   contexts.add(ctx)
   await mountAgentLoopTestDependencies(ctx)
   await mountWorkingDirectoryFixture(ctx)
-  await ctx.plugin(JsonlSessionPersistence, { root: join(storageRoot, 'jsonl'), compression: 'none' })
-  await ctx.plugin(TestSessionQuery)
-  await ctx.plugin(AgentLoop, { agents: [] })
-  await ctx.plugin(SubagentService)
-  await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
-  await ctx.plugin(TeamService)
+  await ctx.use(JsonlSessionPersistence, { root: join(storageRoot, 'jsonl'), compression: 'none' })
+  await ctx.use(TestSessionQuery)
+  await ctx.use(AgentLoop, { agents: [] })
+  await ctx.use(SubagentService)
+  await ctx.use(SubagentSpawn, { providerName: 'spawn' })
+  await ctx.use(TeamService)
   const adapter = new MockAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
   return { ctx, adapter, dispose: async () => { await disposeContext(ctx) } }
@@ -76,7 +76,7 @@ async function setup(script: ConstructorParameters<typeof MockAdapter>[0] = []) 
   roots.push(storageRoot)
   const runtime = await createStack(storageRoot, script)
   const rootId = brandString<SessionId>('team-root')
-  const lead = await runtime.ctx.agentLoop.create(rootId, { provider: 'mock', model: 'mock' })
+  const lead = (await runtime.ctx.agents.create({ sessionId: rootId, agentOptions: { provider: 'mock', model: 'mock' } })).agent
   await runtime.ctx.agentTeams.setEnabled(lead, true)
   return { ...runtime, storageRoot, rootId, lead }
 }
@@ -434,7 +434,7 @@ describe('Automatic task ownership release', () => {
     const first = await createStack(storageRoot, [
       () => { throw new Error('worker failed before restart') },
     ])
-    const lead = await first.ctx.agentLoop.create(rootId, { provider: 'mock', model: 'mock' })
+    const lead = (await first.ctx.agents.create({ sessionId: rootId, agentOptions: { provider: 'mock', model: 'mock' } })).agent
     await first.ctx.agentTeams.setEnabled(lead, true)
 
     const endedHandle = await createResident(first.ctx, lead, 'ended-member')

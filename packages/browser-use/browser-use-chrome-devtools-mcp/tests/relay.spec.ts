@@ -203,11 +203,11 @@ describe('Chrome relay', () => {
     const first = holdRelay('/refusing', create, 20)
     const one = await client(await first.endpoint)
     await new Promise<void>((resolve) => { one.socket.once('close', () => { resolve() }) })
-    first.release()
+    await first.release()
     const second = holdRelay('/refusing', create, 20)
     expect(second.relay).not.toBe(first.relay)
     expect(await second.relay.refused()).toBe(true)
-    second.release()
+    await second.release()
   })
 
   it('keeps an allowed connection for a provider that is loaded again', async () => {
@@ -219,7 +219,7 @@ describe('Chrome relay', () => {
     one.send({ id: 1, method: 'Browser.getVersion' })
     await one.until(() => one.inbox.length === 1)
     await one.close()
-    first.release()
+    await first.release()
     const second = holdRelay('/profile', create, 60)
     expect(second.relay).toBe(first.relay)
     const two = await client(await second.endpoint)
@@ -227,11 +227,11 @@ describe('Chrome relay', () => {
     await two.until(() => two.inbox.length === 1)
     expect(chrome.connections()).toBe(1)
     await two.close()
-    second.release()
+    await second.release()
     await expect.poll(() => second.relay.connected).toBe(false)
     const third = holdRelay('/profile', create, 60)
     expect(third.relay).not.toBe(first.relay)
-    third.release()
+    await third.release()
   })
 
   it('reads Chrome\'s published endpoint and knows where each channel keeps it', async () => {
@@ -253,7 +253,7 @@ describe('Chrome relay', () => {
 describe('Chrome relay when Chrome is gone', () => {
   it('says that a browser is starting, and only a dialled Chrome is said to ask the person', async () => {
     const never = new Promise<string>(() => {})
-    const starting = new CdpRelay(() => never, undefined, { asksPerson: () => false })
+    const starting = new CdpRelay(() => never, undefined, { own: async () => undefined })
     await expect(starting.ready(20)).rejects.toThrow('still starting')
     await starting.close()
     const choosing = new CdpRelay(() => never)
@@ -267,11 +267,12 @@ describe('Chrome relay when Chrome is gone', () => {
     const { port } = server.address() as { port: number }
     // A paused socket takes no part in closing, like a browser that hangs.
     server.on('connection', (socket) => { socket.pause() })
-    const relay = new CdpRelay(async () => `ws://127.0.0.1:${String(port)}`, undefined, { asksPerson: () => false })
+    const relay = new CdpRelay(async () => `ws://127.0.0.1:${String(port)}`, undefined, { own: async () => undefined, requestMs: 50 })
     try {
       await relay.ready()
-      relay.drop()
-      await expect.poll(() => relay.connected).toBe(false)
+      expect(await relay.alive()).toBe(false)
+      relay.setAside()
+      expect(relay.connected).toBe(false)
       await relay.ready()
       expect(relay.connections).toBe(2)
     } finally {
@@ -282,7 +283,7 @@ describe('Chrome relay when Chrome is gone', () => {
   })
 
   it('does not send anybody to the person\'s Chrome when a browser of its own is gone', async () => {
-    const relay = new CdpRelay(async () => 'ws://127.0.0.1:1/devtools/browser/stale', undefined, { asksPerson: () => false })
+    const relay = new CdpRelay(async () => 'ws://127.0.0.1:1/devtools/browser/stale', undefined, { own: async () => undefined })
     await expect(relay.ready()).rejects.toThrow('the separate browser of these tools did not answer')
     await relay.close()
   })
@@ -919,39 +920,6 @@ describe('Chrome relay in the person\'s own profile', () => {
     await second.until(() => second.inbox.some(message => message['id'] === 4))
     expect(second.inbox.find(message => message['id'] === 4)?.['error']).toBeDefined()
     expect(received.filter(message => message.method === 'Page.enable')).toHaveLength(1)
-  })
-
-  it('says that the person has not answered yet, and takes another browser once they decline', async () => {
-    const waiting = new WebSocketServer({ noServer: true })
-    const asked: Array<{ end: (text: string) => void }> = []
-    const http = createServer()
-    http.on('upgrade', (_request, socket) => { asked.push(socket) })
-    await new Promise<void>((resolve) => { http.listen(0, '127.0.0.1', resolve) })
-    const own = `ws://127.0.0.1:${String((http.address() as { port: number }).port)}/devtools/browser/own`
-    const other = await fakeChrome()
-    cleanups.push(other.close, () => { waiting.close(); http.close() })
-    const refusal: ChromeRefusal = { by: undefined }
-    const closed: string[] = []
-    const relay = new CdpRelay(async () => refusal.by === own ? other.url : own, undefined, {
-      isolateContexts: false, afterRefusal: 'ask-again', onClose: () => { closed.push('closed') },
-    }, refusal)
-    await relay.start()
-    cleanups.push(() => relay.close())
-    await expect(relay.ready(80)).rejects.toThrow('they have not answered yet')
-    expect(asked).toHaveLength(1)
-    const next = relay.ready(5_000)
-    asked[0]?.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
-    await next
-    // The question was put once, and the other browser serves from now on.
-    expect(asked).toHaveLength(1)
-    expect(relay.connected).toBe(true)
-    expect(refusal.by).toBe(own)
-    await relay.ready()
-    expect(other.connections()).toBe(1)
-    relay.disconnect()
-    await expect.poll(() => relay.connected).toBe(false)
-    await relay.close()
-    expect(closed).toEqual(['closed'])
   })
 
   it('does not take a service worker for a requested tab', async () => {

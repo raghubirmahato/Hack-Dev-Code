@@ -11,7 +11,7 @@ import { z as zod } from 'zod'
 import type { PreStepDecision } from '@hackdevcode/dsh-agent'
 import { createUserMessage } from '@hackdevcode/dsh-llm'
 import type { ContextFormed } from '@hackdevcode/dsh-llm'
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     'time-context': { kind: 'time-context' } & ContextFormed
   }
@@ -185,7 +185,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     next,
   ): Promise<PreStepDecision> => {
     const timeContextProjectionHandle = await projectionReady
-    ctx.fiber.assertActive()
+    ctx.fiber.assertLive()
     const decision = await next()
     if (decision.kind === 'reject' || signal.aborted) return decision
     const now = Date.now()

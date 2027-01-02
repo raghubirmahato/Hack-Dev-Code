@@ -3,7 +3,7 @@
 - text: Plan. Build. Verify.
 - paragraph: Describe a mission. A guild of agents plans it, builds it in parallel and proves it through three independent gates.
 - button "Choose workspace": workspace
-- button "Standard mode"
+- button "Legacy mode"
 - textbox "Describe what you want to build, / commands, @ files or sessions":
   - paragraph: "Use the bash tool to run exactly: echo WEB_E2E_OK. Then reply with the single word DONE and stop."
 - button "Add files or run commands"

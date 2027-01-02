@@ -78,7 +78,8 @@ function workspaceSid(path: string): string {
 
 async function setup() {
   const ctx = new Context()
-  const fiber = await ctx.plugin(LocalSandboxProvider, {})
+  const fiber = ctx.use(LocalSandboxProvider, {})
+  await fiber
   const sandbox = ctx.sandbox as LocalSandboxProvider
   sandbox.internals = { platform: 'win32', windowsAclRunnerArgs: ['node', 'windows-acl-runner.js'] }
   return { ctx, sandbox, fiber }

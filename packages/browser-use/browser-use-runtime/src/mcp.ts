@@ -9,7 +9,7 @@ import * as McpClient from '@hackdevcode/dsh-mcp-client'
 import type { McpConnectionStatusHandle, McpToolGroup } from '@hackdevcode/dsh-mcp-client'
 import { createScope } from '@hackdevcode/dsh-scope'
 import type { Scope } from '@hackdevcode/dsh-scope'
-import { BrowserSessionError, SessionResources } from './index.ts'
+import { awaitOperation, BrowserSessionError, SessionResources } from './index.ts'
 import { SessionFiles } from './session-files.ts'
 import type { BrowserFileArguments } from './session-files.ts'
 import type {} from '@hackdevcode/dsh-browser-use'
@@ -22,7 +22,7 @@ import type {} from '@hackdevcode/dsh-working-directory'
 
 export type { BrowserFileArguments } from './session-files.ts'
 
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     /** What the model is told about the browser its tools work in. */
     'browser-choice': { kind: 'browser-choice' } & Extract<ContextFormed, { form: 'notice' }>
@@ -104,19 +104,26 @@ export interface SessionMcpOptions {
   /** Arguments passed directly without a shell. */
   args: string[]
   /**
-   * Optional per-Session argument resolver called once when each Session opens, replacing `args`. Use when
+   * Optional per-Session argument resolver called each time a Session's server is opened, replacing `args`. Use when
    * arguments depend on current state such as which signed-in website browser is available.
    */
-  resolveArgs?: () => Promise<string[]> | string[]
+  resolveArgs?: (agent: Agent) => Promise<string[]> | string[]
   /** Why the browser could not be reached last, when the provider knows more than its MCP server can tell. */
   whyUnreachable?: () => string | undefined
   /**
    * Runs before each browser call: makes sure the browser can be reached, and may return a sentence about it that the
    * model reads with the result. A failure is what the call then reports; the tool does not run.
    */
-  beforeCall?: (agent: object, tool: string, signal: AbortSignal) => Promise<string | undefined>
-  /** Start a server that ended or hangs again; for a browser that lives outside it. The default leaves it ended. */
+  beforeCall?: (agent: Agent, tool: string, signal: AbortSignal) => Promise<string | undefined>
+  /** Runs when an Agent ended and its server was closed; not when the provider is unloaded. */
+  released?: (agent: Agent) => void
+  /**
+   * Start a server that ended or hangs again, and one that did not start when its Session began; for a browser that
+   * lives outside it. The default leaves both as they are.
+   */
   reconnect?: boolean
+  /** Test seam: the pauses before a server that did not start is tried again, in milliseconds; the last one repeats. */
+  retryMs?: readonly number[]
   /** Explicit overrides merged into the MCP client's scrubbed child environment. */
   env?: Record<string, string>
   /** Per-call timeout override; omission retains the MCP client default. */
@@ -138,7 +145,12 @@ interface ClientState {
   client?: McpConnectionStatusHandle
   /** The files this Agent's browser calls may name; absent unless ready and the provider describes its file arguments. */
   files?: SessionFiles
+  /** A new attempt to start a server that did not start, while it runs. */
+  retrying?: Promise<boolean>
 }
+
+/** The pauses before a server that did not start is tried again; the last one repeats. */
+const RETRY_MS: readonly number[] = [5_000, 30_000, 3 * 60_000]
 
 /** One Agent's browser scope and the MCP client mounted in it. */
 interface SessionClient {
@@ -228,7 +240,7 @@ export function mountSessionMcp(ctx: Context, options: SessionMcpOptions): void 
           })
           // A host per Agent mounts the client in the Agent's scope and reports the tools that client registered.
           const host = new McpClient.McpClientHost(scope.ctx.isolate('mcpClientHost'))
-          const args = options.resolveArgs === undefined ? options.args : await options.resolveArgs()
+          const args = options.resolveArgs === undefined ? options.args : await options.resolveArgs(agent)
           const folder = await workingDirectory.ensure(agent, signal)
           signal.throwIfAborted()
           const client = await host.mount(McpClient.Config({
@@ -255,6 +267,7 @@ export function mountSessionMcp(ctx: Context, options: SessionMcpOptions): void 
               } finally {
                 await files?.close()
               }
+              if (!stopping) options.released?.(agent)
             },
           }
         } catch (error) {
@@ -293,9 +306,32 @@ export function mountSessionMcp(ctx: Context, options: SessionMcpOptions): void 
       state.status = 'unavailable'
       clients.set(agent, state)
       refreshBlockedMasks()
+      if (options.reconnect === true) retryLater(agent, state, 0)
       return
     }
     clients.set(agent, state)
+  }
+  /** Start a server that did not start once more; a Session may run for days, and the computer was perhaps only busy. */
+  const retry = (agent: Agent, state: ClientState): Promise<boolean> => state.retrying ??= resources.get(agent).then(async (session) => {
+    if (clients.get(agent) !== state) return false
+    state.client = session.client
+    if (session.files !== undefined) state.files = session.files
+    state.status = 'ready'
+    const { mask } = state
+    delete state.mask
+    await mask?.dispose()
+    return true
+  }).catch((error: unknown) => {
+    if (!stopping) ctx.logger.warn(`${options.name}: the browser tools still did not start: ${String(error)}`)
+    return false
+  }).finally(() => { delete state.retrying })
+  const retryLater = (agent: Agent, state: ClientState, round: number): void => {
+    const pauses = options.retryMs ?? RETRY_MS
+    const timer = setTimeout(() => {
+      if (stopping || clients.get(agent) !== state || state.status === 'ready') return
+      void retry(agent, state).then((done) => { if (!done) retryLater(agent, state, round + 1) })
+    }, pauses[Math.min(round, pauses.length - 1)])
+    timer.unref()
   }
   ctx.on('agent/created', async ({ agent, signal }) => { await activate(agent, signal) }, { prepend: true })
   // A provider that is loaded again, as after a change of settings, serves the conversations that are open already.
@@ -323,9 +359,11 @@ export function mountSessionMcp(ctx: Context, options: SessionMcpOptions): void 
     const agent = exec.agent
     if (agent === undefined) throw new ToolContextUnavailableError(`${options.name}: browser tools require a calling Agent`)
     await joining.get(agent)
+    const state = clients.get(agent)
+    if (state?.status === 'unavailable' && options.reconnect === true) await awaitOperation(retry(agent, state), exec.signal)
     const status = clients.get(agent)?.status
     if (status === 'unavailable') {
-      throw new BrowserSessionError(`${options.name}: the browser did not start for this Session; start a new Session to try again`, 'BROWSER_UNAVAILABLE')
+      throw new BrowserSessionError(`${options.name}: the browser did not start for this Session; ${options.reconnect === true ? 'it is tried again by itself, so go on with other work and call this again later' : 'start a new Session to try again'}`, 'BROWSER_UNAVAILABLE')
     }
     if (status !== 'ready') {
       throw new BrowserSessionError(`${options.name}: browser tool belongs to another Session`, 'BROWSER_FOREIGN_SESSION')

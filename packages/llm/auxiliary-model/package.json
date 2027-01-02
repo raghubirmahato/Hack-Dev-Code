@@ -1,0 +1,60 @@
+{
+  "name": "@hackdevcode/dsh-auxiliary-model",
+  "description": "Select a model and reasoning effort for each auxiliary task",
+  "version": "0.4.1-alpha.2",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hack-dev-code/hack-dev-code.git",
+    "directory": "packages/llm/auxiliary-model"
+  },
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./slot": {
+      "types": "./lib/types/slot.d.ts",
+      "default": "./lib/slot.js"
+    },
+    "./types": {
+      "types": "./lib/types/types.d.ts",
+      "default": "./lib/types/types.js"
+    },
+    "./src/*": "./src/*",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./slot/locale/*.json": "./locale/slot/*.json"
+  },
+  "files": [
+    "locale/*.json",
+    "locale/slot/*.json",
+    "lib/index.js",
+    "lib/slot.js",
+    "lib/types/**/*.js",
+    "lib/types/**/*.d.ts",
+    "lib/types/**/*.d.ts.map",
+    "lib/**/*.js.map",
+    "src"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@hackdevcode/schemastery": "workspace:~"
+  },
+  "peerDependencies": {
+    "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/dsh-llm": "workspace:*"
+  },
+  "devDependencies": {
+    "@hackdevcode/cordis": "workspace:~",
+    "@hackdevcode/cordis-plugin-loader": "workspace:~",
+    "@hackdevcode/dsh-llm": "workspace:*",
+    "@hackdevcode/dsh-package-manifest": "workspace:*",
+    "@hackdevcode/dsh-settings": "workspace:*"
+  }
+}

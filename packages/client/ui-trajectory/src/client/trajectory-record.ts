@@ -1,7 +1,7 @@
 /** Shared trajectory record data and formatting contracts. */
 
 import type { HTMLAttributes } from 'react'
-import type { FileAttachmentRef, ImageAttachmentRef } from '@hackdevcode/dsh-attachment'
+import type { FileAttachmentRef, ImageAttachmentRef } from '@hackdevcode/dsh-attachment/types'
 import type {
   ConversationPromptSnapshot, EffectiveSystemSection, SystemMessageSections,
 } from '@hackdevcode/dsh-client-ui-conversation/client'

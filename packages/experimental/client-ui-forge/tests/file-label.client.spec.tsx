@@ -57,7 +57,7 @@ describe('FileLabel', () => {
     expect(label('src/app.ts').floor).toBe('3ch')
     expect(label('packages/core/agent-controller/README.md').floor).toBe('12ch')
     // A character outside the basic plane counts once.
-    expect(label('文档😀/a.md').floor).toBe('3ch')
+    expect(label('\u6587\u6863😀/a.md').floor).toBe('3ch')
   })
 
   it('shows the tooltip it is given instead of the path', () => {

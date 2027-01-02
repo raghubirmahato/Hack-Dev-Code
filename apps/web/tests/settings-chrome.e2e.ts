@@ -344,7 +344,7 @@ describe('web e2e: settings modal and General preferences', () => {
     const confirmation = page.getByRole('dialog', { name: 'Enable Full access?' })
     const enable = confirmation.getByRole('button', { name: 'Enable Full access' })
     expect(await enable.isDisabled()).toBe(true)
-    await confirmation.getByRole('checkbox').click()
+    await confirmation.getByRole('checkbox', { name: 'I understand the risks and want to continue' }).click()
     await enable.click()
     await dialog.getByRole('button', { name: 'Full access' }).waitFor({ timeout: 10_000 })
     const confirmedDocument = await readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8')
@@ -904,7 +904,7 @@ describe('web e2e: settings modal and General preferences', () => {
       await dialog.waitFor({ timeout: 10_000 })
       await dialog.getByRole('button', { name: 'English' }).waitFor({ timeout: 10_000 })
       // A locale-owned nav label proves the dictionaries resolved to en.
-      await dialog.getByRole('button', { name: 'Agent presets' }).waitFor({ timeout: 10_000 })
+      await dialog.getByRole('button', { name: 'Session modes' }).waitFor({ timeout: 10_000 })
       // The markup already ships `en`, so this alone cannot prove the sync ran
       // — the zh scenario above is the discriminating half. Asserted here too
       // so a future change that resolves en but writes the wrong tag is caught.

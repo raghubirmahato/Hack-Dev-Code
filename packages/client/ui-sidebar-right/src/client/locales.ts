@@ -38,6 +38,7 @@ export const en = {
   'dock.splitPaneDisabled': 'Two panes is the limit',
   'dock.splitPaneNarrow': 'Not enough width to split, widen the sidebar',
   'dock.closeTab': 'Close',
+  'dock.unsavedTab': 'Unsaved changes',
   'dock.addTab': 'New tab',
   'dock.dockFloat': 'Send back to the sidebar',
   'dock.closeFloat': 'Close',

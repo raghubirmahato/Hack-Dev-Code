@@ -14,16 +14,26 @@ import type {} from '@hackdevcode/dsh-working-directory'
 import type { FsTarget } from '@hackdevcode/dsh-fs'
 import { join } from 'node:path'
 import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
-import { realpath } from 'node:fs/promises'
-import { checkpointDir, copyCheckpoints, readCheckpoints, restoreFiles, rewindFiles, rewindTarget } from './checkpoints.ts'
+import { realpath, stat } from 'node:fs/promises'
+import {
+  checkpointDir, copyCheckpoints, laterByDirectory, readCheckpoints, restoreFiles, rewindFiles, rewindTarget, type Checkpoint,
+} from './checkpoints.ts'
+import type {} from '@hackdevcode/dsh-workspace'
 import { cleanCheckpoints, forgetSessionCheckpoints } from './cleanup.ts'
-import { GitRunner, locateGitWorkspace, restoreTree } from './git.ts'
+import { GitRunner, locateGitWorkspace, restoreTree, type GitWorkspace } from './git.ts'
 import { TurnRecorder } from './recorder.ts'
 import type { WorkspaceChanges, WorkspaceRestore } from './types.ts'
 
 export type {
   WorkspaceChangedFile, WorkspaceChanges, WorkspaceRestore, WorkspaceChangesSummary, WorkspaceDiffHunk, WorkspaceFileDiff,
 } from './types.ts'
+
+declare module '@hackdevcode/cordis' {
+  interface Context {
+    /** Per-turn changed-file summaries and comparisons of live Sessions. */
+    workspaceChanges: WorkspaceChanges
+  }
+}
 
 /** Stable Loader identity. */
 export const name = 'workspace-changes'
@@ -33,7 +43,7 @@ export const inject = ['subprocess', 'fs']
 
 /** Snapshot, capture, and comparison bounds. Invalid values fail plugin load. */
 export interface Config {
-  /** Milliseconds one git command may run before the turn's record is abandoned. */
+  /** Milliseconds allowed for each Git command. */
   timeoutMs: number
   /** Bytes of git output retained per command; a larger diff listing abandons the record. */
   outputMaxBytes: number
@@ -171,34 +181,52 @@ export function apply(ctx: Context, config: Config): void {
     restore: async (sessionId, cwd, afterTurn, signal) => {
       const directory = await checkpointDir(storeRoot, cwd)
       const checkpoints = await readCheckpoints(directory, sessionId)
-      const target = rewindTarget(checkpoints, afterTurn)
-      const files = rewindFiles(checkpoints, afterTurn)
+      const places = laterByDirectory(checkpoints, afterTurn, cwd)
       const outcome: WorkspaceRestore = { restored: [], removed: [] }
-      if (target !== undefined) {
+      const leave = (path: string): void => { (outcome.skipped ??= []).push(path) }
+      // Paths of a directory the Session moved to are given in full.
+      const shown = (place: string, paths: readonly string[]): string[] => place === cwd ? [...paths] : paths.map(path => join(place, path))
+      // Turns in two directories of one checkout share its snapshots: the earliest of them shows the whole checkout.
+      const checkouts = new Map<string, { place: string; workspace: GitWorkspace; later: Checkpoint[] }>()
+      for (const [place, later] of places) {
+        if (place !== cwd && !await stat(place).then(found => found.isDirectory(), () => false)) {
+          // A worktree that was removed took its files along.
+          leave(place)
+          places.delete(place)
+          continue
+        }
+        if (rewindTarget(later, afterTurn) === undefined) continue
         const git = await gitRunner()
         if (git === null) {
           throw /* plain-error: Missing git executable on restore; package has no dsh-error dependency. */ new Error(
             'putting files back needs git, which is not available on this Host',
           )
         }
-        const workspace = await locateGitWorkspace(git, cwd, () => Promise.resolve(directory), signal)
+        const workspace = await locateGitWorkspace(git, place, () => Promise.resolve(directory), signal)
         if (workspace === null) {
           throw /* plain-error: Workspace left git repo on restore; package has no dsh-error dependency. */ new Error(
-            `${cwd} is no longer inside a git repository`,
+            `${place} is no longer inside a git repository`,
           )
         }
-        const tree = await restoreTree(git, workspace, target, signal)
-        outcome.restored.push(...tree.restored)
-        outcome.removed.push(...tree.removed)
-        outcome.backup = tree.backup
+        const known = checkouts.get(workspace.root)
+        if (known === undefined) checkouts.set(workspace.root, { place, workspace, later: [...later] })
+        else known.later.push(...later)
       }
-      if (files.size > 0) {
+      for (const { place, workspace, later } of checkouts.values()) {
+        const tree = await restoreTree(await gitRunner() as GitRunner, workspace, rewindTarget(later, afterTurn) as string, signal)
+        outcome.restored.push(...shown(place, tree.restored))
+        outcome.removed.push(...shown(place, tree.removed))
+        outcome.backup ??= tree.backup
+      }
+      for (const [place, later] of places) {
+        const files = rewindFiles(later, afterTurn)
+        if (files.size === 0) continue
         signal.throwIfAborted()
         // Turns recorded outside a repository kept each changed file's earlier content instead of a snapshot.
-        const kept = await restoreFiles(directory, await realpath(cwd), files)
-        outcome.restored.push(...kept.restored)
-        outcome.removed.push(...kept.removed)
-        if (kept.skipped.length > 0) outcome.skipped = kept.skipped
+        const kept = await restoreFiles(directory, await realpath(place), files)
+        outcome.restored.push(...shown(place, kept.restored))
+        outcome.removed.push(...shown(place, kept.removed))
+        for (const path of shown(place, kept.skipped)) leave(path)
       }
       return outcome
     },
@@ -227,7 +255,7 @@ export function apply(ctx: Context, config: Config): void {
         git: gitRunner(), tempRoot: tmpdir(), maxFiles: config.maxFiles,
         maxFileBytes: config.maxFileBytes, diffTimeoutMs: config.diffTimeoutMs, storeRoot,
         warn: (message) => { ctx.logger.warn(message) },
-      })
+      }, original)
       recorders.set(session, recorder)
       byId.set(session.id, recorder)
     }
@@ -244,6 +272,14 @@ export function apply(ctx: Context, config: Config): void {
     else if (event.type === 'turn/end') recorders.get(session)?.end(event.data.turn)
   })
   ctx.on('session/disposed', (session) => { void forget(session) })
+  // A deleted Session leaves no undo checkpoints behind.
+  ctx.on('workspace/session-deleted', ({ sessionIds }) => {
+    for (const sessionId of sessionIds) {
+      forgetSessionCheckpoints(storeRoot, sessionId).catch((error: unknown) => {
+        ctx.logger.warn(`workspace-changes: the checkpoints of deleted Session ${sessionId} were not removed: ${String(error)}`)
+      })
+    }
+  })
   ctx.on('agent/turn-stopping', async ({ agent, turn }) => {
     await recorders.get(agent.session)?.stopping(turn)
   })

@@ -71,33 +71,33 @@ export interface TelegramConfig {
 
 export const BotAccount: z<BotAccount> = z.object({
   type: z.const('bot').required(),
-  token: z.string().role('secret').required().description('BotFather 签发的机器人 token（<bot id>:<secret>）。'),
+  token: z.string().role('secret').required().description('BotFather \u7b7e\u53d1\u7684\u673a\u5668\u4eba token\uff08<bot id>:<secret>\uff09\u3002'),
 })
 
 export const UserAccount: z<UserAccount> = z.object({
   type: z.const('user').required(),
-  session: z.string().role('secret').required().description('已登录客户端导出的 mtcute session 字符串。'),
+  session: z.string().role('secret').required().description('\u5df2\u767b\u5f55\u5ba2\u6237\u7aef\u5bfc\u51fa\u7684 mtcute session \u5b57\u7b26\u4e32\u3002'),
 })
 
 export const StreamConfig: z<StreamConfig> = z.object({
-  draft: z.boolean().default(true).description('机器人私聊使用草稿预览流式输出。'),
-  draftIntervalMs: z.natural().role('ms').default(300).description('两次草稿更新的最小间隔。'),
-  editIntervalMs: z.natural().role('ms').default(1000).description('两次消息编辑的最小间隔。'),
-  canStop: z.boolean().default(false).description('草稿上显示停止按钮。'),
-}).description('流式输出设置')
+  draft: z.boolean().default(true).description('\u673a\u5668\u4eba\u79c1\u804a\u4f7f\u7528\u8349\u7a3f\u9884\u89c8\u6d41\u5f0f\u8f93\u51fa\u3002'),
+  draftIntervalMs: z.natural().role('ms').default(300).description('\u4e24\u6b21\u8349\u7a3f\u66f4\u65b0\u7684\u6700\u5c0f\u95f4\u9694\u3002'),
+  editIntervalMs: z.natural().role('ms').default(1000).description('\u4e24\u6b21\u6d88\u606f\u7f16\u8f91\u7684\u6700\u5c0f\u95f4\u9694\u3002'),
+  canStop: z.boolean().default(false).description('\u8349\u7a3f\u4e0a\u663e\u793a\u505c\u6b62\u6309\u94ae\u3002'),
+}).description('\u6d41\u5f0f\u8f93\u51fa\u8bbe\u7f6e')
 
 export const Config: z<TelegramConfig> = z.object({
-  apiId: z.natural().min(1).required().description('MTProto 应用 api_id（在 my.telegram.org 申请）。'),
-  apiHash: z.string().role('secret').required().description('MTProto 应用 api_hash（在 my.telegram.org 申请）。'),
-  account: z.union([BotAccount, UserAccount]).required().description('登录的账号。'),
-  testMode: z.boolean().default(false).description('连接测试数据中心。'),
-  richMessages: z.union(['auto', 'on', 'off'] as const).default('auto').description('发送富文本消息（auto：仅机器人账号）。'),
+  apiId: z.natural().min(1).required().description('MTProto \u5e94\u7528 api_id\uff08\u5728 my.telegram.org \u7533\u8bf7\uff09\u3002'),
+  apiHash: z.string().role('secret').required().description('MTProto \u5e94\u7528 api_hash\uff08\u5728 my.telegram.org \u7533\u8bf7\uff09\u3002'),
+  account: z.union([BotAccount, UserAccount]).required().description('\u767b\u5f55\u7684\u8d26\u53f7\u3002'),
+  testMode: z.boolean().default(false).description('\u8fde\u63a5\u6d4b\u8bd5\u6570\u636e\u4e2d\u5fc3\u3002'),
+  richMessages: z.union(['auto', 'on', 'off'] as const).default('auto').description('\u53d1\u9001\u5bcc\u6587\u672c\u6d88\u606f\uff08auto\uff1a\u4ec5\u673a\u5668\u4eba\u8d26\u53f7\uff09\u3002'),
   stream: StreamConfig,
-  callbackAnswerMs: z.natural().role('ms').max(14_000).default(1500).description('按钮回调未被应答时自动应答的时限。'),
-  messageGroupingMs: z.natural().role('ms').default(500).description('相册消息的聚合窗口。'),
-  receiveOutgoing: z.boolean().default(false).description('接收本账号自己发出的消息（仅用户账号）。'),
-  linkPreview: z.boolean().default(false).description('纯文本消息显示链接预览。'),
-}).description('Telegram 适配器设置')
+  callbackAnswerMs: z.natural().role('ms').max(14_000).default(1500).description('\u6309\u94ae\u56de\u8c03\u672a\u88ab\u5e94\u7b54\u65f6\u81ea\u52a8\u5e94\u7b54\u7684\u65f6\u9650\u3002'),
+  messageGroupingMs: z.natural().role('ms').default(500).description('\u76f8\u518c\u6d88\u606f\u7684\u805a\u5408\u7a97\u53e3\u3002'),
+  receiveOutgoing: z.boolean().default(false).description('\u63a5\u6536\u672c\u8d26\u53f7\u81ea\u5df1\u53d1\u51fa\u7684\u6d88\u606f\uff08\u4ec5\u7528\u6237\u8d26\u53f7\uff09\u3002'),
+  linkPreview: z.boolean().default(false).description('\u7eaf\u6587\u672c\u6d88\u606f\u663e\u793a\u94fe\u63a5\u9884\u89c8\u3002'),
+}).description('Telegram \u9002\u914d\u5668\u8bbe\u7f6e')
 
 /**
  * Stable bot id of an account: `telegram:<bot id>` for a bot, `telegram:user:<user id>` for a user account.

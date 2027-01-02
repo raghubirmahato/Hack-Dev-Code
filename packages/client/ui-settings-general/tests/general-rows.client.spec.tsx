@@ -346,7 +346,7 @@ describe('sudo platform registration', () => {
     apply(ctx)
     if (expected) {
       expect(inject).toHaveBeenCalledTimes(1)
-      expect(inject).toHaveBeenCalledWith(['remote.shellSudo'], expect.any(Function))
+      expect(inject).toHaveBeenCalledWith(['remote:shellSudo'], expect.any(Function))
     } else {
       expect(inject).not.toHaveBeenCalled()
     }

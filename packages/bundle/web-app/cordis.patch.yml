@@ -19,11 +19,8 @@
     personaPrefix: >-
       You are a coding agent powered by the {{model}} model.
 
-# Full-text session search is opt-in (the base row's `openAt: never`). This
-# restatement keeps the Web values on one ephemeral in-memory index; a
-# deployment enabling content search overrides `openAt` to `first-search` in a
-# later patch layer, which defers the node:sqlite import and in-memory handle
-# to the first search so startup stays quiet.
+# The session-query index stays closed (the base row's `openAt: never`); this
+# restatement keeps the Web values on one ephemeral in-memory index.
 - id: session-query-sqlite
   config:
     path: ':memory:'
@@ -35,6 +32,12 @@
   inject: [webStartup]
   config:
     unattendedPreset: !!js ctx.webStartup.unattendedPreset
+
+# The sidebar searches through ctx.sessionSearch; the Web Host brings its
+# index up to date in the background at startup.
+- id: session-search-sqlite
+  config:
+    warmup: true
 
 - id: typert-loader
   config:
@@ -173,7 +176,7 @@
 
     # The Schedule service owns the task store and delivers each due occurrence
     # as a follow-up to the task's target Session. The clock reading and the four
-    # reminder tools belong to the `standard`, `cordis`, and `ptc` presets,
+    # reminder tools belong to the `standard` and `ptc` presets,
     # which declare them in their own scope.
     - id: schedule
       name: '@hackdevcode/dsh-schedule'
@@ -193,6 +196,10 @@
     - id: ui-account-notifications
       name: '@hackdevcode/dsh-client-ui-account-notifications'
       disabled: true
+
+    # The Host half of account notifications: it sends the list, content, and event requests with the account sign-in.
+    - id: deepseek-account-notifications
+      name: '@hackdevcode/dsh-deepseek-account-notifications'
 
     - id: settings-controller
       name: '@hackdevcode/dsh-api-settings-controller'
@@ -221,8 +228,12 @@
       name: '@hackdevcode/dsh-mcp-account'
 
     # Workspace commands and reconnect-safe projection over Typert Remote.
+    # Desktop names the directory its Windows installer replaces on every
+    # update; the controller asks before a Workspace is created inside it.
     - id: workspace-controller
       name: '@hackdevcode/dsh-api-workspace-controller'
+      config:
+        installationDirectory: !!js "ctx.get('profileContext')?.name === 'desktop' ? process.env.DSH_DESKTOP_INSTALLATION_DIRECTORY : undefined"
 
     # Inspection registry plus the process-global Host inspect providers that
     # every preset's `tool-cordis` row reads.
@@ -413,6 +424,11 @@
       config:
         pythonEnvironment: !!js "ctx.get('profileContext')?.name === 'desktop' && process.env.DSH_PRIMARY_RUNTIME ? 'workspace-dependencies' : 'user'"
 
+    # Reusable CodeMirror code viewer Factory (`code.viewer`), consumed
+    # by document previews and other surfaces.
+    - id: ui-code-viewer
+      name: '@hackdevcode/dsh-client-ui-code-viewer'
+
     # The right Sidebar's document tab: bounded file reads with selectable
     # Markdown, code, HTML, PDF, Office, and plain-text renderers.
     - id: ui-sidebar-documentpreview
@@ -547,10 +563,15 @@
     - id: ui-hackdev
       name: '@hackdevcode/dsh-client-ui-hackdev'
 
-    # Input triggers: the '/' | '@' pipeline (ui-input-trigger), the command surface over
-    # it (ui-commands), and the reference sources (ui-skill / ui-reference).
+    # Input triggers: the '/' | '@' pipeline, candidate menu, commands and reference sources.
+    - id: input-trigger
+      name: '@hackdevcode/dsh-client-input-trigger'
+
     - id: ui-input-trigger
       name: '@hackdevcode/dsh-client-ui-input-trigger'
+
+    - id: client-commands
+      name: '@hackdevcode/dsh-client-commands'
 
     - id: ui-commands
       name: '@hackdevcode/dsh-client-ui-commands'

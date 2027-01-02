@@ -41,7 +41,6 @@ const RENAMED_PRODUCERS: Readonly<Record<string, string>> = Object.freeze({
   'tools-code-mode': 'ptc-mode',
   'tools-ptc': 'ptc-mode',
   'dsh-compaction-basic': 'compact-basic',
-  '@hackdevcode/dsh-system-prompt': 'runtime-context',
 })
 
 /** First-party V3 plugin identities that intentionally keep their current kind. */
@@ -55,9 +54,15 @@ const RELEASED_SAME_NAME_PRODUCERS: ReadonlySet<string> = new Set([
   'dsh-session-title-llm',
 ])
 
+/**
+ * The system-prompt package under any vendor scope: logs recorded by the original DeepSeek Harness carry its scope, and
+ * logs recorded by Hack Dev Code carry ours.
+ */
+const SYSTEM_PROMPT_PRODUCER = /^@[\w-]+\/dsh-system-prompt$/
+
 /** Resolve the current producer kind for one released V3 plugin string. */
 function producerKind(plugin: string, role: SessionFormatJsonValue | undefined): string {
-  if (plugin === '@hackdevcode/dsh-system-prompt' && role === 'system') return 'system-prompt'
+  if (SYSTEM_PROMPT_PRODUCER.test(plugin)) return role === 'system' ? 'system-prompt' : 'runtime-context'
   const renamed = Object.hasOwn(RENAMED_PRODUCERS, plugin) ? RENAMED_PRODUCERS[plugin] : undefined
   if (renamed !== undefined) return renamed
   if (RELEASED_SAME_NAME_PRODUCERS.has(plugin)) return plugin

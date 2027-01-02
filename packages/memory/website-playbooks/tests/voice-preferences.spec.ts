@@ -23,10 +23,10 @@ async function createHost() {
   tempDirs.push(dir)
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(MemoryStoreService, { dbPath: join(dir, 'memory.sqlite') })
-  await ctx.plugin(FeedbackMinerService, { dbPath: join(dir, 'feedback.sqlite'), minErrorClusterSize: 2 })
-  await ctx.plugin(SelfImproveService, { repoRoot: dir })
-  await ctx.plugin(WebsitePlaybooksService)
+  await ctx.use(MemoryStoreService, { dbPath: join(dir, 'memory.sqlite') })
+  await ctx.use(FeedbackMinerService, { dbPath: join(dir, 'feedback.sqlite'), minErrorClusterSize: 2 })
+  await ctx.use(SelfImproveService, { repoRoot: dir })
+  await ctx.use(WebsitePlaybooksService)
   return { ctx }
 }
 

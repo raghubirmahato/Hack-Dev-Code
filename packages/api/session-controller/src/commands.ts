@@ -22,7 +22,6 @@ import { SessionLogOffset, SessionSeq } from '@hackdevcode/dsh-session'
 import type { Session, SessionEvent, SessionHeader, SessionId, UserMessage } from '@hackdevcode/dsh-session'
 import type { SessionForkMeta } from '@hackdevcode/dsh-session-data'
 import { SessionQueryError, type SessionObservation } from '@hackdevcode/dsh-session-query'
-import { SessionAlreadyOwnedError, SessionDeleteUnsupportedError, SessionPersistenceNotFoundError } from '@hackdevcode/dsh-session-persistence'
 import { SessionTitleInvalidError } from '@hackdevcode/dsh-session-title'
 import { assertNever } from '@hackdevcode/dsh-util-values'
 import { RemoteError, remoteErrorOf } from '@hackdevcode/dsh-typert-protocol'
@@ -44,14 +43,14 @@ import type {
   SessionCancelValue,
   SessionCreateRequest,
   SessionCreateValue,
-  SessionDeleteRequest,
-  SessionDeleteValue,
   SessionForkRequest,
   SessionForkValue,
   SessionPromptRequest,
   SessionPromptValue,
   SessionRenameRequest,
   SessionRenameValue,
+  SessionResumeQueueRequest,
+  SessionResumeQueueValue,
   SessionSelectModelRequest,
   SessionSelectModelValue,
   SessionUpdateQueueRequest,
@@ -133,52 +132,6 @@ function undonePeriods(events: readonly SessionEvent[], first: number, running: 
   const last = events.at(-1)
   if (startedAt !== undefined && last !== undefined) periods.push({ startedAt, ...running ? {} : { endedAt: last.time } })
   return periods
-}
-
-/** A Workspace changes service that forgets a deleted Session's file checkpoints. */
-interface CheckpointForgetter {
-  forget(sessionId: SessionId): Promise<number>
-}
-
-/** Whether an optional service forgets a deleted Session's file checkpoints. */
-function forgetsCheckpoints(value: unknown): value is CheckpointForgetter {
-  return typeof value === 'object' && value !== null && 'forget' in value && typeof value.forget === 'function'
-}
-
-/**
- * The Sessions one deletion removes: the requested Session and every subagent Session below it, deepest first, so no
- * child outlives the parent whose catalog names it.
- * @param root - the Session the person deletes.
- * @param headers - every stored Session header.
- * @returns Session identities in deletion order, `root` last.
- */
-export function deletionOrder(root: SessionId, headers: readonly SessionHeader[]): SessionId[] {
-  const children = new Map<SessionId, SessionId[]>()
-  for (const header of headers) {
-    if (header.origin !== 'subagent' || header.parentSession === undefined) continue
-    children.set(header.parentSession, [...children.get(header.parentSession) ?? [], header.id])
-  }
-  const order: SessionId[] = []
-  const seen = new Set<SessionId>()
-  const visit = (id: SessionId): void => {
-    if (seen.has(id)) return
-    seen.add(id)
-    for (const child of children.get(id) ?? []) visit(child)
-    order.push(id)
-  }
-  visit(root)
-  return order
-}
-
-/** The Remote failure for a Session the store would not delete. */
-function deletionError(sessionId: SessionId, error: unknown): RemoteError {
-  if (error instanceof SessionDeleteUnsupportedError) {
-    return new RemoteError('session/delete-unsupported', error.message, { sessionId })
-  }
-  if (error instanceof SessionAlreadyOwnedError) {
-    return new RemoteError('session/writer-held', `Session "${sessionId}" is open for writing elsewhere; close it and try again`, { sessionId })
-  }
-  return new RemoteError('gateway/internal', `failed to delete session "${sessionId}": ${String(error)}`, {})
 }
 
 /** Milliseconds putting files back may take before the undo is abandoned. */
@@ -277,6 +230,7 @@ export class SessionCommandController {
   }>()
 
   private continuation!: ProjectionHandle<ContinuationState>
+  private readonly lifetime = new AbortController()
 
   /** Register complete-history empty-prompt eligibility. @returns when command admission is ready. */
   async initialize(): Promise<void> {
@@ -292,7 +246,9 @@ export class SessionCommandController {
     private readonly ctx: Context,
     private readonly agents: ApiSessionAgentController,
     private readonly defaultCwd: string,
-  ) {}
+  ) {
+    ctx.effect(() => () => { this.lifetime.abort() }, 'sessionController.fork')
+  }
 
   /**
    * Start new Sessions on a model that works: when no default was chosen yet, or its provider is not registered,
@@ -331,7 +287,8 @@ export class SessionCommandController {
         })
       }
     }
-    const cwd = workspace?.path ?? request.cwd ?? this.defaultCwd
+    let cwd = request.cwd ?? this.defaultCwd
+    if (workspace !== undefined) cwd = this.ctx.workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)
     let created: ApiSessionCreated
     try {
       created = await this.agents.createSession({
@@ -422,45 +379,6 @@ export class SessionCommandController {
   }
 
   /**
-   * Delete one Session permanently, together with the subagent Sessions it started (and theirs). Each Agent is closed
-   * first and the deletion is refused while one still has work. Then each log is removed from the Session store, its
-   * file checkpoints are forgotten, and each removal is announced, subagent descendants first.
-   * @param request - the Session to delete.
-   * @returns the deleted Session identities, the requested Session last.
-   * @throws {RemoteError} `session/not-found`, `session/agent-busy`, `session/writer-held` or `session/delete-unsupported`.
-   */
-  async delete(request: SessionDeleteRequest): Promise<SessionDeleteValue> {
-    const persistence = this.ctx.get('sessionPersistence')
-    if (persistence === undefined) {
-      throw new RemoteError('gateway/internal', 'deleting is unavailable: this deployment mounts no Session store', {})
-    }
-    const stored = await persistence.list()
-    if (!stored.some(snapshot => snapshot.header.id === request.sessionId)) {
-      throw new RemoteError('session/not-found', `Session "${request.sessionId}" does not exist`, { sessionId: request.sessionId })
-    }
-    const targets = deletionOrder(request.sessionId, stored.map(snapshot => snapshot.header))
-    for (const id of targets) await this.agents.closeForDeletion(id)
-    const deleted: SessionId[] = []
-    const checkpoints: unknown = this.ctx.get('workspaceChanges')
-    for (const id of targets) {
-      try {
-        await persistence.delete(id)
-      } catch (error: unknown) {
-        if (error instanceof SessionPersistenceNotFoundError && id !== request.sessionId) continue
-        throw deletionError(id, error)
-      }
-      deleted.push(id)
-      if (forgetsCheckpoints(checkpoints)) {
-        await checkpoints.forget(id).catch((error: unknown) => {
-          this.ctx.logger.warn('session-controller: the checkpoints of deleted Session %s were not removed: %s', id, error)
-        })
-      }
-      this.ctx.emit('api-session/removed', id)
-    }
-    return { deleted }
-  }
-
-  /**
    * Create a new ordinary Session from an exact event prefix. An explicit
    * `atSeq` is the inclusive cut; an omitted value selects the latest
    * completed-turn prefix. The cut is a stored event: the interrupted-turn
@@ -541,22 +459,26 @@ export class SessionCommandController {
     const childId = brandString<SessionId>(`session-${randomUUID()}`)
     const composition = await this.agents.composeAgent(this.agents.presetForObservation(source))
     try {
+      const agents = this.ctx.agents
+      const agentOptions = this.agents.agentOptions()
       const child = await source.data.fork(childId, {
         at: boundary,
+        signal: this.lifetime.signal,
         meta: {
           ...chosen.meta,
           ...(composition.agentPreset === undefined ? {} : { agentPreset: composition.agentPreset }),
         },
       })
-      this.agents.own(await this.ctx.agents.createFromData(child, {
-        mode: 'create',
-        agentOptions: this.agents.agentOptions(),
+      // A fork publishes its Session before the Agent is retained, so claim the id first: a deletion that arrives
+      // in between then waits for this creation instead of skipping it.
+      await this.agents.inOrder(childId, async () => this.agents.retain(await agents.createFromData(child, {
+        agentOptions,
         setup: async (agentCtx, agent) => {
           await chosen.beforePresetMount?.(agentCtx, agent)
           await composition.setup(agentCtx, agent)
           await chosen.afterPresetMount?.(agentCtx, agent)
         },
-      }))
+      })))
     } catch (error) {
       throw new RemoteError('gateway/internal', `failed to fork session "${sessionId}": ${String(error)}`, {})
     }
@@ -660,11 +582,10 @@ export class SessionCommandController {
             : { agentPreset: composition.agentPreset }),
         },
       })
-      const agent = this.agents.own(await this.ctx.agents.createFromData(child, {
-        mode: 'create',
+      const agent = await this.agents.inOrder(childId, async () => this.agents.retain(await this.ctx.agents.createFromData(child, {
         agentOptions: this.agents.agentOptions(),
         setup: composition.setup,
-      }))
+      })))
       if (emptyInbox) {
         const events = await agent.session.readEvents()
         const pending = { 'next-turn': 0, 'next-step': 0 }
@@ -817,6 +738,7 @@ export class SessionCommandController {
     // Encoded images and image upload receipts both make an image prompt.
     const hasImage = admission.content.some(part => part.type === 'image')
     const admit = async (): Promise<SessionPromptValue> => {
+      let admitted = false
       try {
         if (this.hasPromptRequest(agent.session, request.requestId)) return { accepted: true }
         // A registered image describer turns images into text for a text-only model, so only refuse without one.
@@ -846,6 +768,8 @@ export class SessionCommandController {
         using binding = this.ctx.fileUploads.bindPrompt(agent, admission.receiptIds, request.requestId)
         if (request.mode === 'steer') agent.steer(message)
         else agent.followup(message)
+        admitted = !agent.inbox.nextTurn.some(queued => queued.id === message.id)
+          && !agent.inbox.nextStep.some(queued => queued.id === message.id)
         binding.commit()
       } catch (error) {
         if (this.hasPromptRequest(agent.session, request.requestId)) return { accepted: true }
@@ -856,7 +780,7 @@ export class SessionCommandController {
         const reason = String(error)
         throw new RemoteError('session/agent-busy', `prompt rejected: ${reason}`, { reason })
       }
-      return { accepted: true }
+      return admitted ? { accepted: true, admitted: true } : { accepted: true }
     }
     return hasImage ? this.agents.serializeImageAdmission(agent, admit) : admit()
   }
@@ -872,8 +796,8 @@ export class SessionCommandController {
       // oxlint-disable-next-line typescript/no-deprecated -- Existing prompt retry history read, retained for acceptance recovery.
       for (const event of session.snapshotEvents(receipts.offset)) {
         if (event.type !== 'agent/inbox/spliced' && event.type !== 'user/message') continue
-        const messages = event.type === 'agent/inbox/spliced' ? event.data.inserted : [event.data]
-        for (const message of messages) {
+        const batch = event.type === 'agent/inbox/spliced' ? event.data.inserted : [event.data]
+        for (const message of batch) {
           if (receipts.messages.has(message.id)) continue
           receipts.messages.add(message.id)
           // A copied input is not a new request in the child, even if later reinserted there.
@@ -946,16 +870,7 @@ export class SessionCommandController {
       }
       agent = found.agent
     }
-    if (hasApiSessionSubagentOwner(agent.session)) {
-      const snapshot = this.ctx.sessionProjections.getProjections(agent.session, ['subagent'])
-      // A stopped subagent unit fails the ownership check as its own fold did.
-      if ('error' in snapshot) throw snapshot.error
-      const identity = snapshot.values.subagent
-      if (identity?.mode !== 'continuable'
-        || !agent.session.isOwnSeq(identity.seq)) {
-        throw apiSessionSubagentOwnershipError(request.sessionId)
-      }
-    }
+    this.assertQueueMutable(agent, request.sessionId)
     const nextTurn = agent.inbox.nextTurn.find(message => message.id === request.itemId)
     const nextStep = agent.inbox.nextStep.find(message => message.id === request.itemId)
     const located = nextTurn === undefined
@@ -992,6 +907,36 @@ export class SessionCommandController {
         assertNever(request.action, 'queue action')
     }
     return { accepted: true }
+  }
+
+  /**
+   * Wake an idle Agent to consume its already-pending inbox in original order,
+   * restoring an ordinary cold Agent when needed.
+   * @param request - Session whose pending inbox should resume.
+   * @returns acknowledgement that queue resumption was admitted.
+   */
+  async resumeQueue(request: SessionResumeQueueRequest): Promise<SessionResumeQueueValue> {
+    let agent = this.ctx.agents.get(request.sessionId)
+    if (agent === undefined) {
+      const found = await this.agents.resolveAgent(request.sessionId)
+      if ('error' in found) throw found.error
+      agent = found.agent
+    }
+    this.assertQueueMutable(agent, request.sessionId)
+    agent.wake()
+    return { accepted: true }
+  }
+
+  /** Enforce the queue-mutation ownership fence (ordinary sessions and live own-suffix continuable children). */
+  private assertQueueMutable(agent: Agent, sessionId: SessionId): void {
+    if (!hasApiSessionSubagentOwner(agent.session)) return
+    const snapshot = this.ctx.sessionProjections.getProjections(agent.session, ['subagent'])
+    // A stopped subagent unit fails the ownership check as its own fold did.
+    if ('error' in snapshot) throw snapshot.error
+    const identity = snapshot.values.subagent
+    if (identity?.mode !== 'continuable' || !agent.session.isOwnSeq(identity.seq)) {
+      throw apiSessionSubagentOwnershipError(sessionId)
+    }
   }
 
   /**

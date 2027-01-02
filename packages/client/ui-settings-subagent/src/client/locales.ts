@@ -17,6 +17,7 @@ export type SubagentSettingsLocaleKey =
   | 'subagentModelSelectionTitle'
   | 'subagentDefaultModel' | 'subagentDefaultModelInherit' | 'subagentDefaultModelHint'
   | 'subagentModelSelectionToggle' | 'subagentModelSelectionChoose' | 'subagentModelSelectionAllowed'
+  | 'subagentModelSelectionSelectAll' | 'subagentModelSelectionDeselectAll'
   | 'subagentModelSelectionLoading' | 'subagentModelSelectionLoadFailed' | 'subagentModelSelectionRetry'
   | 'subagentModelSelectionPartial' | 'subagentModelSelectionUnavailable'
   | 'subagentModelSelectionUnavailableGroup' | 'subagentModelSelectionEmpty'
@@ -52,14 +53,16 @@ export const en = {
   subagentModelSelectionToggle: 'Allow agents to choose models for Subagents',
   subagentModelSelectionChoose: 'When enabled, agents can choose a provider, model, and reasoning effort for each Subagent from the authorized models below. Changes apply immediately to every session.',
   subagentModelSelectionAllowed: 'Models agents may choose',
+  subagentModelSelectionSelectAll: 'Select all',
+  subagentModelSelectionDeselectAll: 'Deselect all',
   subagentModelSelectionLoading: 'Loading models…',
-  subagentModelSelectionLoadFailed: 'Models could not be loaded.',
+  subagentModelSelectionLoadFailed: 'Models could not be loaded',
   subagentModelSelectionRetry: 'Retry',
   subagentModelSelectionPartial: 'Some model providers could not be loaded; saved choices remain removable.',
   subagentModelSelectionUnavailable: 'Currently unavailable',
   subagentModelSelectionUnavailableGroup: 'Saved but currently unavailable',
   subagentModelSelectionEmpty: 'No model provider currently advertises a model.',
-  subagentModelSelectionRequired: 'Select at least one model before saving.',
+  subagentModelSelectionRequired: 'Default',
   subagentModelSelectionConflict: 'Settings changed elsewhere. Discard your draft and try again.',
   subagentModelSelectionOff: 'Subagents use configured defaults or inherit the parent agent\'s model. Saved model choices are retained.',
 }

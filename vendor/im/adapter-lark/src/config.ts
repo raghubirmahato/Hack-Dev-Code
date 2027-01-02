@@ -52,16 +52,16 @@ export interface LarkWsConfig extends WsClientConfig {
 }
 
 export const WsConfig: z<LarkWsConfig> = z.object({
-  retryTimes: z.natural().description('初次连接时的最大重试次数。').default(6),
-  retryInterval: z.natural().role('ms').description('初次连接时的重试时间间隔。').default(5 * 1000),
-  retryLazy: z.natural().role('ms').description('连接关闭后的重试时间间隔。').default(60 * 1000),
-  maxFrameBytes: z.natural().min(1).default(1024 * 1024).description('单个长连接帧的最大字节数。'),
-  maxFrameParts: z.natural().min(1).default(128).description('单条消息最多拆分的帧数。'),
-  maxPendingFrames: z.natural().min(1).default(64).description('同时重组的消息上限。'),
-  maxPendingEvents: z.natural().min(1).default(64).description('已接收但尚未入库的事件上限。'),
-  frameTimeoutMs: z.natural().min(1).role('ms').default(30_000).description('未完成消息的重组超时。'),
-  pongTimeoutMs: z.natural().min(1).role('ms').default(30_000).description('心跳发出后等待网关 pong 的超时时间。'),
-}).description('长连接设置')
+  retryTimes: z.natural().description('\u521d\u6b21\u8fde\u63a5\u65f6\u7684\u6700\u5927\u91cd\u8bd5\u6b21\u6570\u3002').default(6),
+  retryInterval: z.natural().role('ms').description('\u521d\u6b21\u8fde\u63a5\u65f6\u7684\u91cd\u8bd5\u65f6\u95f4\u95f4\u9694\u3002').default(5 * 1000),
+  retryLazy: z.natural().role('ms').description('\u8fde\u63a5\u5173\u95ed\u540e\u7684\u91cd\u8bd5\u65f6\u95f4\u95f4\u9694\u3002').default(60 * 1000),
+  maxFrameBytes: z.natural().min(1).default(1024 * 1024).description('\u5355\u4e2a\u957f\u8fde\u63a5\u5e27\u7684\u6700\u5927\u5b57\u8282\u6570\u3002'),
+  maxFrameParts: z.natural().min(1).default(128).description('\u5355\u6761\u6d88\u606f\u6700\u591a\u62c6\u5206\u7684\u5e27\u6570\u3002'),
+  maxPendingFrames: z.natural().min(1).default(64).description('\u540c\u65f6\u91cd\u7ec4\u7684\u6d88\u606f\u4e0a\u9650\u3002'),
+  maxPendingEvents: z.natural().min(1).default(64).description('\u5df2\u63a5\u6536\u4f46\u5c1a\u672a\u5165\u5e93\u7684\u4e8b\u4ef6\u4e0a\u9650\u3002'),
+  frameTimeoutMs: z.natural().min(1).role('ms').default(30_000).description('\u672a\u5b8c\u6210\u6d88\u606f\u7684\u91cd\u7ec4\u8d85\u65f6\u3002'),
+  pongTimeoutMs: z.natural().min(1).role('ms').default(30_000).description('\u5fc3\u8df3\u53d1\u51fa\u540e\u7b49\u5f85\u7f51\u5173 pong \u7684\u8d85\u65f6\u65f6\u95f4\u3002'),
+}).description('\u957f\u8fde\u63a5\u8bbe\u7f6e')
 
 /** Adapter configuration. */
 export interface LarkConfig {
@@ -89,17 +89,17 @@ export interface LarkConfig {
 }
 
 export const Config: z<LarkConfig> = z.object({
-  platform: z.union(['feishu', 'lark'] as const).default('feishu').description('平台：feishu 或 lark。'),
-  appId: z.string().required().description('机器人的应用 ID (App ID)。'),
-  appSecret: z.string().role('secret').required().description('机器人的应用密钥 (App Secret)。'),
-  baseUrl: z.string().role('url').description('OpenAPI 根地址；默认按平台选择。'),
-  cardStreaming: z.boolean().default(true).description('卡片模式下随状态流式编辑同一条卡片消息；关闭后缓冲状态，结束只发一次 PATCH。'),
-  callbacks: z.boolean().default(true).description('接收 card.action.trigger 卡片回调。'),
+  platform: z.union(['feishu', 'lark'] as const).default('feishu').description('\u5e73\u53f0\uff1afeishu \u6216 lark\u3002'),
+  appId: z.string().required().description('\u673a\u5668\u4eba\u7684\u5e94\u7528 ID (App ID)\u3002'),
+  appSecret: z.string().role('secret').required().description('\u673a\u5668\u4eba\u7684\u5e94\u7528\u5bc6\u94a5 (App Secret)\u3002'),
+  baseUrl: z.string().role('url').description('OpenAPI \u6839\u5730\u5740\uff1b\u9ed8\u8ba4\u6309\u5e73\u53f0\u9009\u62e9\u3002'),
+  cardStreaming: z.boolean().default(true).description('\u5361\u7247\u6a21\u5f0f\u4e0b\u968f\u72b6\u6001\u6d41\u5f0f\u7f16\u8f91\u540c\u4e00\u6761\u5361\u7247\u6d88\u606f\uff1b\u5173\u95ed\u540e\u7f13\u51b2\u72b6\u6001\uff0c\u7ed3\u675f\u53ea\u53d1\u4e00\u6b21 PATCH\u3002'),
+  callbacks: z.boolean().default(true).description('\u63a5\u6536 card.action.trigger \u5361\u7247\u56de\u8c03\u3002'),
   callbackAnswerMs: z.natural().max(2_500).role('ms').default(1_500)
-    .description('卡片回调等待监听器应答（如 toast）的最长时间；超时后回复空应答。平台要求 3 秒内应答。'),
-  allowAtAll: z.boolean().description('是否声明 @所有人 提及；默认开启，显式设为 false 时 @所有人 降级为文本。'),
+    .description('\u5361\u7247\u56de\u8c03\u7b49\u5f85\u76d1\u542c\u5668\u5e94\u7b54\uff08\u5982 toast\uff09\u7684\u6700\u957f\u65f6\u95f4\uff1b\u8d85\u65f6\u540e\u56de\u590d\u7a7a\u5e94\u7b54\u3002\u5e73\u53f0\u8981\u6c42 3 \u79d2\u5185\u5e94\u7b54\u3002'),
+  allowAtAll: z.boolean().description('\u662f\u5426\u58f0\u660e @\u6240\u6709\u4eba \u63d0\u53ca\uff1b\u9ed8\u8ba4\u5f00\u542f\uff0c\u663e\u5f0f\u8bbe\u4e3a false \u65f6 @\u6240\u6709\u4eba \u964d\u7ea7\u4e3a\u6587\u672c\u3002'),
   ws: WsConfig,
-}).description('飞书 / Lark 适配器设置')
+}).description('\u98de\u4e66 / Lark \u9002\u914d\u5668\u8bbe\u7f6e')
 
 /**
  * OpenAPI root actually used, ending in `/`.

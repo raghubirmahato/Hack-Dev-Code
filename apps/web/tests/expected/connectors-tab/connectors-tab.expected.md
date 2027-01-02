@@ -1,11 +1,9 @@
-- heading "Connectors" [level=2]
-- button "Add MCP server"
-- button "Feishu"
-- status
-- switch "Enable Feishu" [checked]
-- button "WeCom"
-- button "DingTalk"
-- button "Tencent Meeting"
+- heading "连接器" [level=2]
+- button "添加 MCP 服务器"
+- button "飞书"
+- button "企业微信"
+- button "钉钉"
+- button "腾讯会议"
 - button "Notion"
-- button "Tencent Docs"
-- button "Show 1 more"
+- button "腾讯文档"
+- button "展开其余 1 项"

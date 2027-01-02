@@ -195,7 +195,7 @@ export function registerSpeechTool(ctx: Context, service: SpeechService): void {
         throw new AudioError('create_speech cannot save: writes are confined, and no sandbox policy is mounted.', 'AUDIO_NOT_SAVED')
       }
       const policy = exec.agent === undefined ? undefined : policies?.resolve({ session: exec.agent.session })
-      await ctx.fs.writeBytes(target, wav(chunks, rate), undefined, exec.signal, policy)
+      await ctx.fs.writeBytes(target, wav(chunks, rate), { createMode: 0o644 }, exec.signal, policy)
       return { path: ctx.fs.processPath(target), seconds: second(bytes), voice: chosen.voice, lines: times } satisfies SpeechValue
     },
   }))

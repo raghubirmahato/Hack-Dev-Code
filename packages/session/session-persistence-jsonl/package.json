@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-session-persistence-jsonl",
   "description": "JSONL durable session persistence backend for the Hack Dev Code",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
@@ -44,7 +44,7 @@
     "@hackdevcode/dsh-session-format": "workspace:*",
     "@hackdevcode/dsh-session-format-catalog": "workspace:*",
     "@hackdevcode/dsh-session-format-v3-to-v4": "workspace:*",
-    "@hackdevcode/node-addon-system": "workspace:~",
+    "@hackdevcode/dsh-file-lock": "workspace:*",
     "@hackdevcode/schemastery": "workspace:~",
     "koffi": "3.1.1",
     "p-limit": "7.3.3"

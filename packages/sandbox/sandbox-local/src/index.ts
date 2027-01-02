@@ -22,6 +22,7 @@ import z from '@hackdevcode/schemastery'
 import { SandboxPreparationError, SandboxProvider, SandboxUnavailableError, canonicalPath, workspaceWritableRoots } from '@hackdevcode/dsh-sandbox'
 import type { ConfinedArgv, ConfinedSandboxMode, RunnerFailureRule, SandboxBackendDescription, SandboxEnforcement, SandboxPolicy, SandboxRunner } from '@hackdevcode/dsh-sandbox'
 import type { SessionId } from '@hackdevcode/dsh-session'
+import type {} from '@hackdevcode/dsh-skill'
 import { AclWriteGrant, isTempRootInsideWorkspace, registerAclDiagnosisSkill, tempWriteSid, workspaceWriteSid } from '@hackdevcode/dsh-sandbox-windows-acl'
 import { BWRAP_DENIAL_SIGNATURES, BWRAP_RUNNER_FAILURE_RULES, bwrapProfileArgs, bwrapRunnerArgv } from '@hackdevcode/dsh-util-bwrap'
 import { assertNever } from '@hackdevcode/dsh-util-values'
@@ -222,17 +223,9 @@ const DENIAL_SIGNATURES = {
 const WINDOWS_ACL_RUNNER_FAILURE_EXIT = 127
 
 /**
- * Runner-owned fatal diagnostics. Landlock has a versioned exit-125 plus
- * fatal-line launcher-failure contract. Bubblewrap's current fatal paths exit
- * 1 but its public contract does not reserve that status, while sandbox-exec
- * publishes no launcher-failure status; those backends remain signature-only.
- * The windows-acl runner prints `windows-acl-run: <detail>` on every
- * runner-side failure and exits 127 — the rule is exit-gated on that status
- * so a confined command that merely PRINTS the signature (or a runner
- * cleanup failure reported on a non-zero child exit) is never misclassified
- * as "the command did not run". Keep the Landlock tuple aligned with the
- * assembled snapshot fixture at
- * `packages/test-support/session-snapshot/tests/fixtures/partial-landlock-sandbox.ts`.
+ * Require both exit status and diagnostic for Landlock and Windows. A command can print the runner's
+ * prefix itself. Bubblewrap and sandbox-exec have no reserved status. Keep Landlock aligned with the
+ * partial-landlock-sandbox fixture.
  */
 const RUNNER_FAILURE_RULES = {
   bwrap: BWRAP_RUNNER_FAILURE_RULES,
@@ -650,7 +643,11 @@ export class LocalSandboxProvider extends SandboxProvider {
 
   /** The Landlock launcher to probe and exec (test hook over the resolved one). */
   private landlockLauncher(): string {
-    return this.internals.landlockLauncher ?? landlockLauncherPath()
+    if (this.internals.landlockLauncher !== undefined) return this.internals.landlockLauncher
+    // A single-file runtime cannot exec a path inside its virtual filesystem.
+    const sidecar = `${process.execPath}-${LAUNCHER_BIN}`
+    if ('pkg' in process && existsSync(sidecar)) return sidecar
+    return landlockLauncherPath()
   }
 
   /** The `sandbox-exec` executable to probe and exec (test hook over the system one). */

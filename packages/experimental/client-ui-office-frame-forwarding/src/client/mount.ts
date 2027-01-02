@@ -2,7 +2,7 @@
  * Desktop Office native preview mount. The entry module supplies the generated
  * `officePreview` Remote contribution, so specs mount a fake one.
  */
-import type { Context } from '@hackdevcode/cordis'
+import type { Context, FiberState } from '@hackdevcode/cordis'
 import type { RemoteResult, TypertRemoteContribution } from '@hackdevcode/dsh-typert-protocol'
 import type {} from '@hackdevcode/dsh-api-remotes/client'
 import type {} from '@hackdevcode/dsh-frame-forwarding/client'
@@ -15,6 +15,9 @@ import { createPresentationStore } from './presentation-store.ts'
 import { Preview } from './Preview.tsx'
 import { RetainedViews } from './RetainedViews.tsx'
 import { en } from './locales.ts'
+
+/** Value mirror of the `FiberState.FAILED` const enum member, which has no runtime object to import. */
+const FIBER_FAILED = 3 as FiberState.FAILED
 
 declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
@@ -29,10 +32,7 @@ function unwrap<T>(result: RemoteResult<T>): T {
   return result.value
 }
 
-/**
- * Register native preview in a document with frame forwarding whose Host renders this workspace locally; others keep
- * the existing preview.
- */
+/** Register native preview when the document supports frame forwarding and the Host can render native previews. */
 async function register(ctx: Context): Promise<void> {
   const frames = ctx.frameForwarding
   const availability = await ctx.remote.officePreview.availability()
@@ -62,8 +62,8 @@ async function register(ctx: Context): Promise<void> {
  * @returns Disposer withdrawing the UI before its Remote contribution.
  */
 export async function mountOfficePreview(ctx: Context, contribution: TypertRemoteContribution): Promise<() => Promise<void>> {
-  const remote = ctx.plugin(scope => scope.remote.$mount(contribution))
-  const ui = ctx.inject(['remote.officePreview', 'frameForwarding', ...inject.slice(1)], async (scope) => {
+  const remote = ctx.use(scope => scope.remote.$mount(contribution))
+  const ui = ctx.inject(['remote:officePreview', 'frameForwarding', ...inject.slice(1)], async (scope) => {
     await remote
     await register(scope)
   })
@@ -72,6 +72,9 @@ export async function mountOfficePreview(ctx: Context, contribution: TypertRemot
     yield remote.dispose
     yield ui.dispose
   })
-  try { await Promise.all([remote, ui]) } catch (error) { await dispose(); throw error }
+  for (const fiber of [remote, ui]) {
+    const settled = await fiber.settle()
+    if (settled.state === FIBER_FAILED) { await dispose(); throw settled.reason }
+  }
   return async () => { await dispose() }
 }

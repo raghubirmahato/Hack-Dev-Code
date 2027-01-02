@@ -49,10 +49,10 @@ it('drops the oldest images and sends the request again after an image-limit ref
     { status: 401, body: JSON.stringify({ error: { message: 'expected mock failure' } }) },
   ])
   const ctx = new Context()
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(LlmPiAi, { providers: { openai: { apiKeyEnv: 'PI_TEST_KEY', baseURL: `${server.url}/v1` } } })
-  await ctx.plugin(Store)
-  await ctx.plugin(MappedFileSystem)
+  await ctx.use(LlmRuntime)
+  await ctx.use(LlmPiAi, { providers: { openai: { apiKeyEnv: 'PI_TEST_KEY', baseURL: `${server.url}/v1` } } })
+  await ctx.use(Store)
+  await ctx.use(MappedFileSystem)
   const message = () => createUserMessage({ content: [{ type: 'image', attachment: ref }], source: { kind: 'user' } })
 
   await assemble(ctx, { provider: 'openai', model: 'gpt-4.1', messages: [message(), message()] })

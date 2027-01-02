@@ -1,47 +1,24 @@
-- dialog "Settings":
-  - text: Settings
+- dialog "设置":
+  - text: 设置
   - navigation:
-    - button "General"
-    - button "Model"
-    - button "Built-in plugins"
-    - button "Agent presets"
-  - button "Open configuration file"
-  - button "Close"
-  - heading "Agent presets" [level=2]
-  - paragraph: Choose the agent’s tools and how it works. Use Standard mode for everyday tasks, or Creator mode to add capabilities to DSH.
-  - heading "Built-in" [level=3]
+    - button "通用设置"
+    - button "模型"
+    - button "会话模式"
+    - button "远程连接"
+  - button "打开配置文件"
+  - button "关闭"
+  - heading "会话模式" [level=2]
+  - paragraph: 选择新任务的默认模式。有多个模式可选时，你可以在发送第一条消息前切换。
+  - heading "内置" [level=3]
+  - button "高级设置"
   - list:
     - listitem:
-      - 'button "New task default: Standard mode" [disabled] [pressed]':
-        - text: Standard mode New task default
-        - code: standard
-        - text: Work with code, files, and information. Suitable for most tasks, with search, editing, terminal commands, and other tools available as needed.
-      - 'button "Mode details: Standard mode"': Mode details
-      - 'button "How to use: Standard mode"': How to use
-      - 'button "View configuration: Standard mode"': View configuration
-    - listitem:
-      - 'button "Set as new task default: PTC mode"':
-        - text: PTC mode Built-in
+      - 'button "新任务默认: 智能体模式" [disabled] [pressed]':
+        - text: 智能体模式 新任务默认
         - code: ptc
-        - text: Includes all Standard mode capabilities. Better suited to tasks that call tools in batches and then filter, organize, deduplicate, count, or summarize the results.
-      - 'button "Mode details: PTC mode"': Mode details
-      - 'button "How to use: PTC mode"': How to use
-      - 'button "View configuration: PTC mode"': View configuration
-    - listitem:
-      - 'button "Set as new task default: Minimal mode"':
-        - text: Minimal mode Built-in
-        - code: minimal
-        - text: The agent uses a terminal and image reading, with context compaction. Useful for testing and comparing its basic performance.
-      - 'button "Mode details: Minimal mode"': Mode details
-      - 'button "How to use: Minimal mode"': How to use
-      - 'button "View configuration: Minimal mode"': View configuration
-    - listitem:
-      - 'button "Set as new task default: Creator mode"':
-        - text: Creator mode Built-in
-        - code: cordis
-        - text: Customize DSH through conversation. Let the agent write plugins that add features or UI, or combine tools and prompts to create your own mode.
-      - 'button "Mode details: Creator mode"': Mode details
-      - 'button "How to use: Creator mode"': How to use
-      - 'button "View configuration: Creator mode"': View configuration
-  - heading "Custom" [level=3]
-  - button "Let the agent help me create a preset"
+        - text: 编写代码、撰写文档、分析数据。开启「自动电脑操作」后，智能体还可以操作你授权的应用。
+      - 'button "模式说明: 智能体模式"': 模式说明
+      - 'button "如何使用: 智能体模式"': 如何使用
+      - 'button "查看配置: 智能体模式"': 查看配置
+  - heading "自定义" [level=3]
+  - button "让 Agent 创建会话模式"

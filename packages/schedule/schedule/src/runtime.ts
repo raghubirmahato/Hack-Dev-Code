@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { inspect } from 'node:util'
 import { createUserMessage } from '@hackdevcode/dsh-llm'
 import type { ContextFormed } from '@hackdevcode/dsh-llm'
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     'schedule': { kind: 'schedule' } & ContextFormed
   }
@@ -21,7 +21,7 @@ import { RemoteError } from '@hackdevcode/dsh-typert-protocol'
 import type {} from '@hackdevcode/dsh-api-session-controller'
 import type {} from '@hackdevcode/dsh-permission-presets'
 import type {} from '@hackdevcode/dsh-session-title'
-import type {} from '@hackdevcode/dsh-workspace'
+import type { Workspace } from '@hackdevcode/dsh-workspace'
 import {
   isRecurringScheduleRecord, MIN_EVERY_INTERVAL_SECONDS, renderRecurringReminderBatchFraming, renderReminderFraming,
   resolveRecurringOccurrence, type RecurringOccurrence,
@@ -29,8 +29,9 @@ import {
 import { formatScheduleLocalTime } from './domain.ts'
 import { appendDelivery } from './delivery-history.ts'
 import { captureBudgetBaseline, retainBudgetAccounting, scheduleBudgetOverrun } from './budget.ts'
-import type { ScheduleTask } from './storage.ts'
-import type { DeliveryRetentionBounds, ScheduleDeliveryReceipt, ScheduleId, ScheduleSessionCreateSpec } from './types.ts'
+import { createSpecOf, destinationOf, legacyDirectoryOf } from './storage.ts'
+import type { ScheduleStoredCreate, ScheduleTask } from './storage.ts'
+import type { DeliveryRetentionBounds, ScheduleDeliveryReceipt, ScheduleId, ScheduleRecord } from './types.ts'
 
 /** Fixed per-task delivery floor interval, timed or manual, of a target other than `new`; it matches the shortest recurrence spacing. */
 export const MIN_DELIVERY_INTERVAL_MS = MIN_EVERY_INTERVAL_SECONDS * 1_000
@@ -135,6 +136,9 @@ export function nextFailure(
   return { ...base, retryAt: new Date(failedAt + delay).toISOString() }
 }
 
+/** What a delivery reads from the Workspace its Session belongs to. */
+export type TargetWorkspace = Pick<Workspace, 'id' | 'sessionIds' | 'attachSession'>
+
 /** Target Session of one delivery and its live Agent. */
 interface DeliveryTarget {
   readonly sessionId: SessionIdType
@@ -160,13 +164,18 @@ function batchSessionOf(task: ScheduleTask): SessionIdType | undefined {
     : undefined
 }
 
+/** Whether a delivery failure reports a target Session that no longer exists. */
+function targetMissing(error: unknown): boolean {
+  return error instanceof SessionPersistenceNotFoundError
+    || (error instanceof RemoteError && error.code === 'session/not-found')
+}
+
 /** Receives time and task inputs; delivery and management share the serialized operation. */
 export class ScheduleRuntime {
   private readonly time: TimeSource
   private readonly executing = new Set<ScheduleId>()
   /** Runs of `new`-target deliveries still working, counted against `maxConcurrentRuns`. */
   private readonly newRuns = new Set<Promise<void>>()
-  private stopping = false
 
   /**
    * @param ctx - Host services used to resume and enqueue.
@@ -177,6 +186,9 @@ export class ScheduleRuntime {
    * @param limits - Resolved retention and new-Session admission limits.
    * @param resolveAgent - Host fallback after embedding activation handlers delegate.
    * @param sessionController - Acquire the creation provider, awaiting its binding and retaining it for this transaction.
+   * @param directoryWorkspace - Resolve the Workspace that a creation target's directory still names, or undefined
+   *   when it names none; only a directory stored before Schedule version 3 names one.
+   * @param forget - Remove tasks whose target Session no longer exists, inside the current transaction.
    */
   constructor(
     private readonly ctx: Context,
@@ -188,6 +200,8 @@ export class ScheduleRuntime {
     private readonly resolveAgent: (sessionId: SessionIdType) => Promise<Agent>,
     private readonly sessionController: () => Context['sessionController'] | undefined
       | Promise<Context['sessionController'] | undefined>,
+    private readonly directoryWorkspace: (directory: string) => Promise<TargetWorkspace | undefined>,
+    private readonly forget: (ids: readonly ScheduleRecord['id'][]) => Promise<void>,
   ) {
     this.time = new TimeSource(async () => {
       try {
@@ -202,13 +216,13 @@ export class ScheduleRuntime {
   }
 
   /** Request a time input after startup or a durable change; failures are reported without automatic retry. */
-  requestDrive(): void { this.time.request() }
+  requestDrive(): void {
+    // Loading can finish after permanent disposal was requested. Do not start a new scan.
+    if (!this.ctx.fiber.isDisposed) this.time.request()
+  }
 
   /** Stop time production and await its accepted callback after the owner drains the shared FIFO. */
-  async dispose(): Promise<void> {
-    this.stopping = true
-    await this.time.dispose()
-  }
+  dispose(): Promise<void> { return this.time.dispose() }
 
   /**
    * Queue one manual execution without consuming or moving its scheduled occurrence.
@@ -232,7 +246,7 @@ export class ScheduleRuntime {
    * this delivery. Other delivery failures preserve their cause and may follow partial persistence.
    */
   async deliverSource(id: ScheduleId, candidate: AutomationCandidate): Promise<void> {
-    if (this.stopping) throw new SourceError('The Schedule runtime is stopping.', 'SOURCE_CLOSED')
+    if (this.time.isClosing) throw new SourceError('The Schedule runtime is stopping.', 'SOURCE_CLOSED')
     const { text } = candidate
     if (!fitsSourceInput(text)) {
       throw new SourceError(`Source observation exceeds ${String(MAX_SOURCE_JSON_BYTES)} UTF-8 bytes as JSON. Shorten the observation before submitting it.`, 'SOURCE_INPUT_TOO_LARGE')
@@ -278,10 +292,11 @@ export class ScheduleRuntime {
         }
         return { task: stopped, admitted: false, budgetExceeded: true }
       }
-      const target = await this.resolveTarget(task)
-      if (this.stopping) throw new SourceError('The Schedule runtime is stopping.', 'SOURCE_CLOSED')
+      const target = await this.resolvedOrForgotten(task, async () => this.resolveTarget(task))
+      if (this.time.isClosing) throw new SourceError('The Schedule runtime is stopping.', 'SOURCE_CLOSED')
       const deliveryTask = await captureBudgetBaseline(this.ctx, task, target.sessionId)
-      if (this.isStopping()) throw new SourceError('The Schedule runtime is stopping.', 'SOURCE_CLOSED')
+      // oxlint-disable-next-line typescript/no-unnecessary-condition -- the value can change while the call above is awaited.
+      if (this.time.isClosing) throw new SourceError('The Schedule runtime is stopping.', 'SOURCE_CLOSED')
       // Sample after Session restoration, which can take longer than one delivery interval.
       const occurrenceAt = new Date(Date.now()).toISOString()
       const held = task.target.kind !== 'new' ? [id] : []
@@ -335,14 +350,14 @@ export class ScheduleRuntime {
       && Date.parse(task.record.scheduledAt) <= scanNow
       && !(task.lastFailure?.retryAt !== undefined && Date.parse(task.lastFailure.retryAt) > scanNow))
     for (const task of due) {
-      if (this.stopping) return
+      if (this.time.isClosing) return
       if (handled.has(task.record.id)) continue
       const session = batchSessionOf(task)
       const group = session === undefined ? [task] : due.filter(candidate => batchSessionOf(candidate) === session)
       for (const member of group) handled.add(member.record.id)
       for (const id of await this.deliverDue(group, session !== undefined)) failed.add(id)
     }
-    if (this.stopping) return
+    if (this.time.isClosing) return
     const now = Date.now()
     const next = this.tasks().filter(task => task.status === 'active' && !this.executing.has(task.record.id))
       .reduce<number | undefined>((at, task) => {
@@ -411,7 +426,7 @@ export class ScheduleRuntime {
       const first = admitted[0]
       if (first === undefined) return []
       const target = await this.resolveTarget(first)
-      if (this.stopping) return []
+      if (this.time.isClosing) return []
       const now = Date.now()
       // Session restoration can span a wall-clock rollback; future members keep their timer obligation.
       admitted = admitted.filter(member => Date.parse(member.record.scheduledAt) <= now)
@@ -424,7 +439,8 @@ export class ScheduleRuntime {
             ? resolveRecurringOccurrence(deliveryTask.record, now) : { occurrenceAt: deliveryTask.record.scheduledAt },
         })
       }
-      if (this.isStopping()) return []
+      // oxlint-disable-next-line typescript/no-unnecessary-condition -- the value can change while the call above is awaited.
+      if (this.time.isClosing) return []
       const single = deliveries[0]
       if (single === undefined) return []
       const text = batch
@@ -454,7 +470,9 @@ export class ScheduleRuntime {
       const failedAt = Date.now()
       const ids = pending.map(member => member.record.id)
       this.ctx.logger.warn(`schedule: reminders ${JSON.stringify(ids)} were not acknowledged: ${String(error)}`)
-      const failed = pending.filter(member => Date.parse(member.record.scheduledAt) <= failedAt)
+      // A target Session confirmed gone from persistence never receives this delivery, so the task cannot stay armed.
+      const gone = targetMissing(error) ? await this.forgetMissingTargets(pending, error) : undefined
+      const failed = pending.filter(member => gone?.has(member.record.id) !== true && Date.parse(member.record.scheduledAt) <= failedAt)
       const reason = error instanceof Error ? error.message : String(error)
       // Without retries, a failed task stays exactly as stored, as it always has. Without a Session controller the Host
       // is not ready to deliver at all: that is no failed attempt, and the controller's arrival drives the task again.
@@ -479,8 +497,78 @@ export class ScheduleRuntime {
     }
   }
 
-  /** Earliest wall-clock instant at which this task may admit another delivery. */
-  private nextAdmissionAt(task: ScheduleTask): number {
+  /**
+   * Resolve a delivery target, removing a `session` target's task when that Session no longer exists.
+   *
+   * A failed deletion clean-up can leave such a task behind, and every later delivery would find the missing Session.
+   * @param task - Task whose target is resolved.
+   * @param resolve - Target resolution to run.
+   * @returns The resolved target; a missing target Session still rejects with the resolution failure.
+   */
+  private async resolvedOrForgotten(
+    task: ScheduleTask,
+    resolve: () => Promise<DeliveryTarget>,
+  ): Promise<DeliveryTarget> {
+    try {
+      return await resolve()
+    } catch (error: unknown) {
+      if (task.target.kind === 'session' && await this.targetGone(task.target.sessionId, error)) {
+        await this.forgetTasks([task.record.id])
+      }
+      throw error
+    }
+  }
+
+  /**
+   * Whether a failed delivery reports a target Session that session persistence confirms no longer exists.
+   *
+   * `session/not-found` also covers a stored Session that cannot be resumed, so only a `stat` miss removes its tasks;
+   * a failed `stat` keeps them.
+   * @param sessionId - Target Session of the failed delivery.
+   * @param error - Failure reported by target resolution or delivery.
+   * @returns Whether the task may be removed.
+   */
+  private async targetGone(sessionId: SessionIdType, error: unknown): Promise<boolean> {
+    if (!targetMissing(error)) return false
+    try {
+      return (await this.ctx.sessionPersistence.stat(sessionId)) === undefined
+    } catch (statError: unknown) {
+      this.ctx.logger.warn(`schedule: checking deleted target session ${sessionId} failed: ${String(statError)}`)
+      return false
+    }
+  }
+
+  /**
+   * Remove the delivered tasks whose `session` target no longer exists.
+   *
+   * A rejected removal is logged: the next delivery attempt retries it.
+   * @param pending - Tasks whose delivery failed without committing.
+   * @param error - Failure reported by the delivery.
+   * @returns The tasks whose target is gone; any other task keeps its retries.
+   */
+  private async forgetMissingTargets(pending: readonly ScheduleTask[], error: unknown): Promise<ReadonlySet<ScheduleRecord['id']>> {
+    const ids: ScheduleRecord['id'][] = []
+    for (const member of pending) {
+      if (member.target.kind !== 'session') continue
+      if (await this.targetGone(member.target.sessionId, error)) ids.push(member.record.id)
+    }
+    await this.forgetTasks(ids)
+    return new Set(ids)
+  }
+
+  /**
+   * Remove tasks the caller found undeliverable.
+   * @param ids - Tasks to remove.
+   */
+  private async forgetTasks(ids: readonly ScheduleRecord['id'][]): Promise<void> {
+    try {
+      await this.forget(ids)
+    } catch (error: unknown) {
+      this.ctx.logger.warn(`schedule: removing tasks of deleted session(s) ${JSON.stringify(ids)} failed: ${String(error)}`)
+    }
+  }
+
+  /** Earliest wall-clock instant at which this task may admit another delivery. */  private nextAdmissionAt(task: ScheduleTask): number {
     const receipt = task.lastDelivery
     if (receipt === undefined) return Number.NEGATIVE_INFINITY
     const interval = task.target.kind === 'new' ? this.limits.newSessionIntervalMs : MIN_DELIVERY_INTERVAL_MS
@@ -491,10 +579,6 @@ export class ScheduleRuntime {
     return anchor + interval
   }
 
-  /** Whether teardown has begun; read through a call so an earlier check cannot narrow the flag across awaits. */
-  private isStopping(): boolean {
-    return this.stopping
-  }
 
   /** Whether the Workspace registry lists this Session as archived; without a registry, no Session is archived. */
   private archived(sessionId: SessionIdType): boolean {
@@ -612,7 +696,7 @@ export class ScheduleRuntime {
     this.newRuns.add(run)
     const finish = (): void => {
       this.newRuns.delete(run)
-      if (!this.stopping) this.requestDrive()
+      if (!this.time.isClosing) this.requestDrive()
     }
     void run.then(finish, finish)
   }
@@ -630,7 +714,7 @@ export class ScheduleRuntime {
   private watchExecution(ids: readonly ScheduleId[], execution: Promise<void>): void {
     const finish = (): void => {
       for (const id of ids) this.executing.delete(id)
-      if (this.stopping) return
+      if (this.time.isClosing) return
       this.changed()
       this.requestDrive()
     }
@@ -698,8 +782,12 @@ export class ScheduleRuntime {
    * A `new` target reserves its Session identity in the task before creation, so a failed delivery retries the same
    * Session instead of creating another. A stored reserved identity is resolved first and created only when no Session
    * has it, because the Session controller creates a Session with a different id when the named Session has already
-   * started a turn. A created Session joins the Workspace registered at `create.cwd` and takes the task title; a `new`
-   * target's title adds its launch time in the task's time zone. Neither step blocks delivery.
+   * started a turn. A target that names a project fails with `workspace/not-found` while no project has that id,
+   * before a Session identity is reserved; otherwise the created Session starts in the project's main directory and
+   * belongs to it. A Session that cannot join the project its target names fails the delivery, on the first attempt
+   * and on a retry, and keeps its reserved identity for the next pass. A created Session takes the task title; a
+   * `new` target's title adds its launch time in the task's time zone. The title does not block delivery, and
+   * neither does the Workspace that a directory written before version 3 still names.
    */
   private async resolveTarget(task: ScheduleTask): Promise<DeliveryTarget> {
     const { target } = task
@@ -713,6 +801,7 @@ export class ScheduleRuntime {
       this.applyUnattendedPreset(agent)
       return { sessionId: target.sessionId, agent }
     }
+    const workspace = this.targetWorkspace(target.create)
     let sessionId: SessionIdType
     let agent: Agent | undefined
     if (target.kind === 'new_once') {
@@ -727,7 +816,13 @@ export class ScheduleRuntime {
     }
     agent ??= await this.createAgent(sessionId, target.create)
     this.applyUnattendedPreset(agent)
-    await this.joinWorkspace(sessionId, target.create.cwd)
+    if (workspace === undefined) {
+      // The creation provider is bound after the Workspace registry, so this lookup sees a registry that became
+      // ready after the pass that would have given the directory target its Workspace id.
+      await this.joinWorkspace(sessionId, await this.storedDirectoryWorkspace(sessionId, legacyDirectoryOf(target.create)))
+    } else {
+      await this.requireMembership(sessionId, workspace)
+    }
     this.nameSession(agent, task)
     return { sessionId, agent }
   }
@@ -757,26 +852,69 @@ export class ScheduleRuntime {
     return this.ctx.waterfall('schedule/resolve-agent', sessionId, () => this.resolveAgent(sessionId))
   }
 
-  /** Create a reserved Session with the target's working directory and Agent preset, then resolve its live Agent. */
-  private async createAgent(sessionId: SessionIdType, create: ScheduleSessionCreateSpec): Promise<Agent> {
+  /**
+   * The project a creation target names, or undefined for a target that names none.
+   * @throws RemoteError `workspace/not-found` when no project has the id, which includes a Host without a Workspace registry.
+   */
+  private targetWorkspace(create: ScheduleStoredCreate): Workspace | undefined {
+    const destination = destinationOf(create)
+    if (destination.kind !== 'workspace') return undefined
+    const { workspaceId } = destination
+    const workspace = this.ctx.get('workspaceRegistry')?.get(workspaceId)
+    if (workspace === undefined) {
+      throw new RemoteError('workspace/not-found', `workspace "${workspaceId}" not found`, { workspaceId })
+    }
+    return workspace
+  }
+
+  /** Create a reserved Session in the target's project or directory with its Agent preset, then resolve its live Agent. */
+  private async createAgent(sessionId: SessionIdType, create: ScheduleStoredCreate): Promise<Agent> {
     const controller = await this.sessionController()
     if (controller === undefined) throw new Error('schedule: no Session creation provider')
-    await controller.create({
-      sessionId,
-      ...(create.cwd === undefined ? {} : { cwd: create.cwd }),
-      ...(create.agentPreset === undefined ? {} : { agentPreset: create.agentPreset }),
-    })
+    await controller.create({ sessionId, ...createSpecOf(create) })
     return this.activate(sessionId)
   }
 
-  /** Attach a created Session to the Workspace registered at its directory; a failure is logged and does not stop delivery. */
-  private async joinWorkspace(sessionId: SessionIdType, cwd: string | undefined): Promise<void> {
-    const registry = this.ctx.get('workspaceRegistry')
-    if (registry === undefined || cwd === undefined) return
+  /** The Workspace a creation target's directory still names; a failed lookup is logged and names none. */
+  private async storedDirectoryWorkspace(sessionId: SessionIdType, cwd: string | undefined): Promise<TargetWorkspace | undefined> {
+    if (cwd === undefined) return undefined
     try {
-      await (await registry.resolveByPath(cwd))?.attachSession(sessionId)
+      return await this.directoryWorkspace(cwd)
     } catch (error: unknown) {
-      this.ctx.logger.warn(`schedule: Session ${sessionId} did not join the Workspace at ${cwd}: ${String(error)}`)
+      this.ctx.logger.warn(`schedule: Session ${sessionId} joins no Workspace, because the directory ${JSON.stringify(cwd)} could not be inspected: ${String(error)}`)
+      return undefined
+    }
+  }
+
+  /**
+   * Make the Session of a target that names a project a member of it before the delivery. Creation already
+   * attached it; this covers the retry of a delivery whose reserved Session exists. Membership decides which
+   * environment the Session follows, so a delivery without it would run without the project's other directories.
+   * @throws RemoteError `session/workspace-attach-failed` when the project cannot account the Session.
+   */
+  private async requireMembership(sessionId: SessionIdType, workspace: Workspace): Promise<void> {
+    if (workspace.sessionIds.includes(sessionId)) return
+    try {
+      await workspace.attachSession(sessionId)
+    } catch (error: unknown) {
+      throw new RemoteError(
+        'session/workspace-attach-failed',
+        `session "${sessionId}" could not attach to workspace "${workspace.id}": ${String(error)}`,
+        { sessionId, workspaceId: workspace.id },
+      )
+    }
+  }
+
+  /**
+   * Attach a Session to the Workspace that its directory, written before version 3, still names. A failure is
+   * logged and does not stop delivery, as before that version.
+   */
+  private async joinWorkspace(sessionId: SessionIdType, workspace: TargetWorkspace | undefined): Promise<void> {
+    if (workspace === undefined || workspace.sessionIds.includes(sessionId)) return
+    try {
+      await workspace.attachSession(sessionId)
+    } catch (error: unknown) {
+      this.ctx.logger.warn(`schedule: Session ${sessionId} did not join the Workspace ${workspace.id}: ${String(error)}`)
     }
   }
 

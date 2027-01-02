@@ -1,15 +1,16 @@
 /** Client catalog and source-labelled ownership of exact Session generations. */
-import type { Context, Fiber } from '@hackdevcode/cordis'
+import { Context, type Fiber } from '@hackdevcode/cordis'
 import type { SubagentAddress } from '@hackdevcode/dsh-subagent/client'
 import { SessionSeq, type SessionId, type SessionOrigin } from '@hackdevcode/dsh-session/types'
 import { workspaceTitleOf } from '@hackdevcode/dsh-util-workspace-path'
 import type { WorkspaceId } from '@hackdevcode/dsh-workspace/types'
 import { SESSION_SEARCH_RESULT_LIMIT } from '../../types.ts'
+import type { SessionSearchFrame, SessionSearchStreamRequest } from '../../types.ts'
 import type { SessionProjectionSummaryValues } from '@hackdevcode/dsh-session-projection/types'
 import {
   createSnapshotStore, notifySubscribers, type ObservableSnapshot, type SnapshotStore,
 } from '@hackdevcode/dsh-client-store'
-import type { RemoteFailure, RemoteResult } from '@hackdevcode/dsh-typert-protocol'
+import type { RemoteFailure } from '@hackdevcode/dsh-typert-protocol'
 import type { SessionEventSource } from '../contract/events.ts'
 import type { SessionFace } from '../contract/session.ts'
 import type {
@@ -20,7 +21,7 @@ import { createScope, scopeIdentityOf, scopeOf as scopeTagOf } from '../scope.ts
 import { EMPTY_RETAIN_INFO, heldFacets, shiftRetention } from './facets.ts'
 import { SessionManager } from './manager.ts'
 import type { SessionRemotes } from './remotes.ts'
-import type { SessionListPhase, SessionSearchResultItem, SessionProjectionSnapshot } from './manager.ts'
+import type { SessionListPhase, SessionProjectionSnapshot } from './manager.ts'
 import type { Session } from './session.ts'
 import type { SessionListEntry } from './lineage.ts'
 
@@ -270,9 +271,9 @@ class ClientSessionReference implements SessionReference {
 /** Host catalog and local reference allocator; view selection remains outside the Controller. */
 export class ClientSessions implements ISessions {
   /**
-   * The wire schema's own result bound, re-exposed for presentation plugins as
-   * injected data. Not per-connection state: the `session.search` response
-   * schema caps `items` at this constant, so every transport (fixture included)
+   * The first `session.searchStream` page size, re-exposed for presentation
+   * plugins as injected data. Not per-connection state: the Host requests at
+   * most this many hits for that page, so every transport (fixture included)
    * reports the same number.
    */
   readonly searchResultLimit = SESSION_SEARCH_RESULT_LIMIT
@@ -319,7 +320,7 @@ export class ClientSessions implements ISessions {
       await this.drainScopeDrops()
       await managerDisposal
     }, 'session-controller.client.sessions')
-    rootCtx.reflect.provide('sessions', this, undefined)
+    rootCtx[Context.services].provide('sessions', this, undefined)
   }
 
   retain(target: SessionTarget, options: SessionRetainOptions): SessionReference {
@@ -399,17 +400,14 @@ export class ClientSessions implements ISessions {
   }
 
   /**
-   * Search the Host's visible message-content index. Results stay
-   * request-local; the list snapshot remains the metadata authority.
-   * @param query - non-blank literal phrase.
+   * Stream ranked content search hits from the Host's index. Results stay request-local; the
+   * list snapshot remains the metadata authority.
+   * @param request - search text, archived-Session choice, and follow-up `expanded`, `seen`, and `continuation` options.
    * @param signal - cancellation for a superseded search.
-   * @returns bounded results or a business/transport error.
+   * @returns `matches` batches followed by one `done` frame.
    */
-  search(
-    query: string,
-    signal: AbortSignal,
-  ): Promise<RemoteResult<{ items: SessionSearchResultItem[]; hasMore: boolean }>> {
-    return this.manager.search(query, signal)
+  searchStream(request: SessionSearchStreamRequest, signal: AbortSignal): AsyncIterable<SessionSearchFrame> {
+    return this.manager.searchStream(request, signal)
   }
 
   /**
@@ -429,20 +427,11 @@ export class ClientSessions implements ISessions {
   }
 
   /**
-   * Apply one remotely forwarded Session removal.
+   * Apply one remotely forwarded permanent Session deletion.
    * @param sessionId - removed Session identity.
    */
   handleSessionRemoved(sessionId: Parameters<SessionManager['handleSessionRemoved']>[0]): void {
     this.manager.handleSessionRemoved(sessionId)
-  }
-
-  /**
-   * Delete a Session permanently, with the subagent Sessions it started.
-   * @param sessionId - Session to delete.
-   * @returns the deleted Session identities, or the Remote failure.
-   */
-  delete(sessionId: Parameters<SessionManager['delete']>[0]): ReturnType<SessionManager['delete']> {
-    return this.manager.delete(sessionId)
   }
 
   /**
@@ -675,6 +664,7 @@ export class ClientSessions implements ISessions {
   private materializeScope(id: SessionId): ScopeRecord {
     const { fiber, ctx } = createScope(this.rootCtx, id)
     const session = this.manager.get(id)
+    session.handleDirectory(this.list.getSnapshot().byId[id]?.cwd)
     // The Session owns its scoped dispatch point (host Agent.loopCtx mirror);
     // mint and bind are one step so a live scope record implies a bound actx.
     session.bindScope(ctx)
@@ -817,7 +807,11 @@ export class ClientSessions implements ISessions {
     }
 
     for (const [id, record] of this.scopes) {
-      if (rowOf(id) !== undefined) continue
+      const listed = rowOf(id)
+      if (listed !== undefined) {
+        record.session.handleDirectory(listed.cwd)
+        continue
+      }
       const address = this.manager.subagentAddress(id)
       if (address === undefined) continue
       const previous = previousById[id]

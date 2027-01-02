@@ -21,17 +21,25 @@ export type AgentPresetSettingsKey =
   | 'presetStandardDescription'
   | 'presetChatName'
   | 'presetChatDescription'
-  | 'presetPtcName'
-  | 'presetPtcDescription'
+  | 'presetAgentName'
+  | 'presetAgentDescription'
   | 'presetMinimalName'
   | 'presetMinimalDescription'
-  | 'presetCordisName'
-  | 'presetCordisDescription'
   | 'inUse'
   | 'noDescription'
   | 'brokenBadge'
   | 'switchRefused'
-  | 'standardUnavailable'
+  | 'advancedSettings'
+  | 'enableChat'
+  | 'chatHint'
+  | 'chatDefaultHint'
+  | 'chatSaveError'
+  | 'legacyEnabled'
+  | 'legacyHint'
+  | 'chooseMode'
+  | 'legacySaveError'
+  | 'modePrompt'
+  | 'pluginPrompt'
   | 'close'
   | 'creatorDraft'
   | 'createPlugin'
@@ -44,35 +52,29 @@ export type AgentPresetSettingsKey =
 export const en = {
   ...guideEn,
   builtInGroup: 'Built-in', customGroup: 'Custom',
-  sectionIntro: 'Choose the agent’s tools and how it works. Use Standard mode for everyday tasks, or Creator mode to add capabilities to DSH.',
+  sectionIntro: 'Choose the default mode for new tasks. If several modes are available, you can switch before sending the first message.',
 
-  seatHint: 'Choose the agent preset for your new task',
-  composerSeatHint: 'Choose the agent preset this task continues with',
-  composerSeatLabel: 'Agent preset: {name}',
-  composerNoticeTitle: 'You can switch modes before you continue',
-  composerNoticeBody:
-    'The mode sets the agent’s tools and how it works. Use Standard mode to carry out tasks, or Chat mode for conversation and everyday search.',
-  headerHint: 'The agent preset chosen when this task started',
-  nav: 'Agent presets',
+  seatHint: 'Choose a mode for your new task',
+  composerSeatHint: 'Choose a mode to continue this task',
+  composerSeatLabel: 'Session mode: {name}',
+  composerNoticeTitle: 'You can switch modes before starting the conversation',
+  composerNoticeBody: 'Choose Agent Mode to write code, draft documents, or analyze data. Use Chat mode for questions and web searches.',
+  headerHint: 'The mode selected when this task started',
+  nav: 'Session modes',
 
   setDefault: 'Set as new task default',
   view: 'View configuration',
 
   presetStandardName: 'Standard mode',
-  presetStandardDescription:
-    'Work with code, files, and information. Suitable for most tasks, with search, editing, terminal commands, and other tools available as needed.',
+  presetStandardDescription: 'The recommended mode. The agent works with its tools directly: files, commands, the browser and your desktop.',
   presetChatName: 'Chat mode',
   presetChatDescription:
     'A conversation close to DeepSeek Chat on the web. It searches the web and reads links as needed, and does not read or change files or run commands.',
-  presetPtcName: 'PTC mode',
-  presetPtcDescription:
-    'Includes all Standard mode capabilities. Better suited to tasks that call tools in batches and then filter, organize, deduplicate, count, or summarize the results.',
+  presetAgentName: 'Agent Mode',
+  presetAgentDescription: 'The agent writes small programs that call its tools, which can save steps in long data work. It can also build plugins for Hack Dev Code.',
   presetMinimalName: 'Minimal mode',
   presetMinimalDescription:
     'The agent uses a terminal and image reading, with context compaction. Useful for testing and comparing its basic performance.',
-  presetCordisName: 'Creator mode',
-  presetCordisDescription:
-    'Customize DSH through conversation. Let the agent write plugins that add features or UI, or combine tools and prompts to create your own mode.',
 
   inUse: 'New task default',
 
@@ -80,16 +82,26 @@ export const en = {
   brokenBadge: 'Failed to load',
 
   switchRefused: 'Could not switch to {name}: {reason}',
-  standardUnavailable: 'Standard mode is unavailable. Restore it or choose another available mode.',
+  advancedSettings: 'Advanced settings',
+  enableChat: 'Enable Chat mode',
+  chatHint: 'When enabled, you can select Chat mode for new tasks.',
+  chatDefaultHint: 'Choose another default mode before turning off Chat.',
+  chatSaveError: 'Could not save the Chat mode setting. Try again.',
+  legacyEnabled: 'Enable legacy modes',
+  legacyHint: 'When enabled, you can select legacy modes for new tasks.',
+  chooseMode: 'Choose a mode',
+  legacySaveError: 'Could not save the legacy mode setting. Try again.',
+  modePrompt: 'Help me create a custom session mode.',
+  pluginPrompt: 'Help me create a DSH plugin.',
 
   close: 'Close',
 
-  creatorDraft: 'Let the agent help me create a preset',
+  creatorDraft: 'Let the agent create a session mode',
   createPlugin: 'Let the agent create a plugin',
-  createPluginDescription: 'Enter Creator mode and make your own DSH plugin',
-  createPluginChecking: 'Checking whether Creator mode is available',
+  createPluginDescription: 'Create a DSH plugin in Agent Mode',
+  createPluginChecking: 'Checking whether Agent Mode is available',
   createPluginUnavailable: 'Temporarily unavailable. Reopen this menu to retry',
-  createPluginMissing: 'Creator mode is not included in this configuration',
+  createPluginMissing: 'Agent Mode is unavailable in this configuration',
 }
 
 // The resolution itself is the shared fold in `dsh-agent-preset-registry/display`,

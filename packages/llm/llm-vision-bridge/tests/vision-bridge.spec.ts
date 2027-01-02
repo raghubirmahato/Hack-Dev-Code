@@ -287,12 +287,12 @@ class TwoModelAdapter extends LlmAdapter {
 describe('vision bridge plugin', () => {
   it('gives a text-only model the description of an image through the runtime, and unloads cleanly', async () => {
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
+    await ctx.use(LlmRuntime)
     const adapter = new TwoModelAdapter()
     ctx.llm.registerAdapter(['route'], adapter)
     // Descriptions stay in memory, so no test writes into the Hack Dev Code home.
-    const fiber = ctx.plugin(VisionBridge, { autoSelect: true, maxTokens: 900, ocr: false, descriptionDir: 'off' })
-    await fiber.await()
+    const fiber = ctx.use(VisionBridge, { autoSelect: true, maxTokens: 900, ocr: false, descriptionDir: 'off' })
+    await fiber
     const ask = async () => {
       for await (const _ of ctx.llm.stream({
         provider: 'route',
@@ -313,7 +313,7 @@ describe('vision bridge plugin', () => {
     expect(adapter.received.filter(options => options.model === 'vision-model')).toHaveLength(1)
 
     await fiber.dispose()
-    expect((await ask())?.[1]).toEqual({ type: 'text', text: '[image omitted because this model accepts text only; attachment sha256:cccccccccccccccc]' })
+    expect((await ask())?.[1]).toEqual({ type: 'text', text: '[image omitted because this model accepts text only; sha256:' + 'c'.repeat(64) + ']' })
   })
 })
 

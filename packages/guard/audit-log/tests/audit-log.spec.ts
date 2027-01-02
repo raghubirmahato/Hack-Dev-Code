@@ -44,7 +44,7 @@ describe('audit-log hash chain and service', () => {
     const start = async () => {
       const ctx = new Context()
       contexts.push(ctx)
-      await ctx.plugin(AuditLogService, { filePath, maxBytes: 1024, keepFiles: 2 })
+      await ctx.use(AuditLogService, { filePath, maxBytes: 1024, keepFiles: 2 })
       return ctx
     }
     const ctx = await start()
@@ -80,12 +80,12 @@ describe('audit-log hash chain and service', () => {
     const home = await makeTempHome()
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(AuditLogService, { home })
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(AuditLogService, { home })
 
     const agent: Agent = { id: 'audit-session-1', session: { id: 'audit-session-1' } } as never
 
@@ -178,7 +178,7 @@ describe('audit-log hash chain and service', () => {
 
     const restarted = new Context()
     contexts.push(restarted)
-    await restarted.plugin(AuditLogService, { home })
+    await restarted.use(AuditLogService, { home })
     const bus = restarted.events
     bus.emit('session/event', { id: 'audit-session-1' }, { type: 'permission/preset', data: { preset: 'unattended-safe' } })
     const row6 = await restarted.auditLog.recordTrustDecision({
@@ -204,7 +204,7 @@ describe('audit-log hash chain and service', () => {
     const home = await makeTempHome()
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(AuditLogService, { home })
+    await ctx.use(AuditLogService, { home })
     for (let index = 1; index <= 4; index += 1) {
       await ctx.auditLog.recordToolCall({
         tool: `tool_${String(index)}`,
@@ -307,11 +307,11 @@ describe('audit-log hash chain and service', () => {
     const home = await makeTempHome()
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     // Register a guard BEFORE AuditLogService (matching base bundle order) that denies with RISK_DENIED.
     ctx.on('tools/pre-execute', async (exec, next) => {
       const decision = await next()
@@ -320,7 +320,7 @@ describe('audit-log hash chain and service', () => {
       }
       return decision
     })
-    await ctx.plugin(AuditLogService, { home })
+    await ctx.use(AuditLogService, { home })
 
     ctx.tools.register(defineContentToolFixture({
       name: 'guarded_tool',
@@ -371,7 +371,7 @@ describe('audit-log hash chain and service', () => {
     const home = await makeTempHome()
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(AuditLogService, { home })
+    await ctx.use(AuditLogService, { home })
     const filePath = defaultAuditLogPath(home)
     for (let index = 1; index <= 3; index += 1) {
       await ctx.auditLog.recordToolCall({
@@ -393,7 +393,7 @@ describe('audit-log hash chain and service', () => {
 
     const tamperedCtx = new Context()
     contexts.push(tamperedCtx)
-    await tamperedCtx.plugin(AuditLogService, { home })
+    await tamperedCtx.use(AuditLogService, { home })
     const flushFailure = await tamperedCtx.auditLog.flush().catch((error: unknown) => error)
     expect(flushFailure).toBeInstanceOf(AuditLogError)
     expect(flushFailure).toMatchObject({
@@ -426,7 +426,7 @@ describe('audit-log hash chain and service', () => {
 
     const ctx2 = new Context()
     contexts.push(ctx2)
-    await ctx2.plugin(AuditLogService, { home })
+    await ctx2.use(AuditLogService, { home })
     await expect(ctx2.auditLog.recordTrustDecision({
       scope: 'permission_preset', subject: 'auto', decision: 'set', approver: 'session',
     })).rejects.toMatchObject({
@@ -444,7 +444,7 @@ describe('audit-log hash chain and service', () => {
     await mkdir(unreadablePath, { recursive: true })
     const unreadableCtx = new Context()
     contexts.push(unreadableCtx)
-    await unreadableCtx.plugin(AuditLogService, { home: unreadableHome })
+    await unreadableCtx.use(AuditLogService, { home: unreadableHome })
     await expect(unreadableCtx.auditLog.flush()).rejects.toMatchObject({
       name: 'AuditLogError',
       code: 'AUDIT_LOG_UNREADABLE',
@@ -461,12 +461,12 @@ describe('audit-log hash chain and service', () => {
     const home = await makeTempHome()
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(AuditLogService, { home })
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(AuditLogService, { home })
     ctx.tools.register(defineContentToolFixture({
       name: 'echo_test',
       description: 'Echo a value',
@@ -520,16 +520,16 @@ describe('audit-log hash chain and service', () => {
     const home = await makeTempHome()
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     let outcome: 'allowed-once' | 'rejected' | 'unavailable' | 'cancelled' = 'allowed-once'
     ctx.provide('approval', {
       request: () => Promise.resolve(outcome),
     } as never)
-    await ctx.plugin(AuditLogService, { home })
+    await ctx.use(AuditLogService, { home })
     ctx.on('tools/pre-execute', async (_exec, next) => {
       await next()
       return { kind: 'ask', reason: 'needs confirmation' }
@@ -589,7 +589,7 @@ describe('audit-log hash chain and service', () => {
     await writeFile(filePath, '', 'utf8')
     const first = new Context()
     contexts.push(first)
-    await first.plugin(AuditLogService, { home })
+    await first.use(AuditLogService, { home })
     const row1 = await first.auditLog.recordToolCall({
       tool: 'first',
       argumentHash: hashArguments({ first: true }),
@@ -604,7 +604,7 @@ describe('audit-log hash chain and service', () => {
     await writeFile(filePath, (await readFile(filePath, 'utf8')).trimEnd(), 'utf8')
     const second = new Context()
     contexts.push(second)
-    await second.plugin(AuditLogService, { home })
+    await second.use(AuditLogService, { home })
     const row2 = await second.auditLog.recordToolCall({
       tool: 'second',
       argumentHash: hashArguments({ second: true }),

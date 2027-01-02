@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-ui-skill",
   "description": "Web skill references and the dedicated skill tool row",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
@@ -34,7 +34,7 @@
         "@hackdevcode/dsh-client-ui-conversation",
         "@hackdevcode/dsh-client-ui-renderer",
         "@hackdevcode/dsh-client-ui-tool",
-        "@hackdevcode/dsh-client-ui-input-trigger",
+        "@hackdevcode/dsh-client-input-trigger",
         "@hackdevcode/dsh-api-remotes",
         "@hackdevcode/dsh-client-ui-sidebar-right"
       ],
@@ -57,7 +57,7 @@
     "@hackdevcode/dsh-client-test-runtime": "workspace:*",
     "@hackdevcode/dsh-client-ui-conversation": "workspace:*",
     "@hackdevcode/dsh-client-ui-primitives": "workspace:*",
-    "@hackdevcode/dsh-client-ui-input-trigger": "workspace:*",
+    "@hackdevcode/dsh-client-input-trigger": "workspace:*",
     "@hackdevcode/dsh-client-ui-renderer": "workspace:*",
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
     "@hackdevcode/dsh-client-ui-tool": "workspace:*",
@@ -70,6 +70,7 @@
     "@hackdevcode/dsh-client-ui-sidebar-right": "workspace:*",
     "@hackdevcode/dsh-util-values": "workspace:*",
     "@hackdevcode/dsh-util-workspace-path": "workspace:*",
+    "@hackdevcode/dsh-working-directory": "workspace:*",
     "@hackdevcode/dsh-util-text-search": "workspace:*"
   },
   "files": [

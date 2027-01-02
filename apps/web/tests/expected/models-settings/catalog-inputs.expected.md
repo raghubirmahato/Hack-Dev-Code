@@ -1,85 +1,72 @@
-- dialog "Settings":
-  - text: Settings
+- dialog "设置":
+  - text: 设置
   - navigation:
-    - button "General"
-    - button "Tools"
-    - button "Models"
-    - button "Customize"
-    - button "Plugins"
-    - button "Agent presets"
-    - button "Remote connection"
-    - button "Learning"
-  - button "Open configuration file"
-  - button "Close"
-  - heading "Models" [level=2]
-  - paragraph: Enter your API keys to use models from the following providers.
+    - button "通用设置"
+    - button "模型"
+    - button "会话模式"
+    - button "远程连接"
+  - button "打开配置文件"
+  - button "关闭"
+  - heading "模型" [level=2]
+  - paragraph: 填入各提供商的 API 密钥即可使用其模型。
   - list:
     - listitem:
       - text: minimax-cn
-      - img "API key configured"
-      - button "Edit minimax-cn": Edit
-      - button "Delete minimax-cn": Delete
+      - img "API 密钥已配置"
+      - button "编辑 minimax-cn": 编辑
+      - button "删除 minimax-cn": 删除
     - listitem:
       - text: openai
-      - button "Delete openai": Delete
-      - text: API key
-      - button "Authentication details": "?"
-      - textbox "API key":
-        - /placeholder: Leave blank to use env as auth (OPENAI_API_KEY)
-      - button "+ Add another key" [disabled]
-      - paragraph: Env var detected. (OPENAI_API_KEY)
-      - region "Models":
-        - button "Models" [expanded]
-        - text: Customized
-        - button "Restore defaults"
-        - button "Fetch available models"
-        - textbox "Model ID 1":
-          - /placeholder: Model ID
+      - button "删除 openai": 删除
+      - text: API 密钥
+      - button "认证说明": "?"
+      - textbox "API 密钥":
+        - /placeholder: 留空使用环境认证（OPENAI_API_KEY）
+      - paragraph: 已检测到环境变量（OPENAI_API_KEY）
+      - region "模型":
+        - button "模型" [expanded]
+        - text: 已自定义
+        - button "恢复默认"
+        - button "获取可用模型"
+        - textbox "模型 ID 1":
+          - /placeholder: 模型 ID
           - text: gpt-6-astra
-        - textbox "Display name 1":
-          - /placeholder: Display name
+        - textbox "显示名称 1":
+          - /placeholder: 显示名称
           - text: GPT-6 Astra
-        - button "Model options 1" [expanded]
-        - button "Delete model 1"
-        - text: Context window
-        - textbox "Context window 1":
+        - button "模型选项 1" [expanded]
+        - button "删除模型 1"
+        - text: 上下文窗口
+        - textbox "上下文窗口 1":
           - /placeholder: 1M
           - text: 272K
-        - text: Max output tokens
-        - textbox "Max output tokens 1":
+        - text: 最大输出 token 数
+        - textbox "最大输出 token 数 1":
           - /placeholder: 128K
           - text: 128K
-        - group "Input types 1":
-          - text: Input types
-          - checkbox "Text" [checked]
-          - text: Text
-          - checkbox "Image" [checked]
-          - text: Image
-        - group "Reasoning levels 1":
-          - text: Reasoning levels
-          - button "About reasoning levels": "?"
-          - switch "Reasoning levels 1"
-        - button "Add model"
-      - region "Advanced settings":
-        - button "Advanced settings"
-      - button "Cancel"
-      - button "Apply"
+        - group "输入类型 1":
+          - text: 输入类型
+          - checkbox "文本" [checked]
+          - text: 文本
+          - checkbox "图片" [checked]
+          - text: 图片
+        - group "推理等级 1":
+          - text: 推理等级
+          - button "推理等级说明": "?"
+          - switch "推理等级 1"
+        - button "添加模型"
+      - region "高级设置":
+        - button "高级设置"
+      - button "取消"
+      - button "保存"
     - listitem:
-      - text: Acme Gateway Custom
-      - button "Edit Acme Gateway (acme-gateway)": Edit
-      - button "Delete Acme Gateway (acme-gateway)": Delete
-  - button "Add model provider"
-  - group "Token usage":
-    - heading "Token usage" [level=3]
-    - paragraph: Tokens every model reply used, as the providers reported them, across all conversations, agents and background work on this computer.
-    - paragraph: No model replies counted yet.
-    - button "Refresh"
-  - group "Images for text-only models":
-    - heading "Images for text-only models" [level=3]
-    - paragraph: Models that accept text only get a written description of each image, screenshot or video frame. Choose which model writes it.
-    - text: Describe images with
-    - combobox "Describe images with":
-      - 'option "Automatic: any configured model that accepts images" [selected]'
-      - 'option "OCR only: read the text on this computer"'
-      - 'option "Off: send a placeholder instead"'
-    - switch "Read the text with OCR when no model can describe an image" [checked]
+      - text: Acme 网关 自定义
+      - button "编辑 Acme 网关 (acme-gateway)": 编辑
+      - button "删除 Acme 网关 (acme-gateway)": 删除
+  - button "添加模型提供商"
+  - region "辅助模型":
+    - heading "辅助模型" [level=3]
+    - paragraph: 辅助模型用于生成会话标题、自动审查等任务。你可以在对应插件的设置里为某项任务单独选模型。
+    - text: 默认辅助模型
+    - button "默认辅助模型": 自动
+    - button "默认辅助模型 · 推理等级" [disabled]: 默认

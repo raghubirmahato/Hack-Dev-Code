@@ -17,12 +17,18 @@ import { imagePricing, inlineImages, prepareFileIds, prepareImages } from './ima
 import { serialize } from './serialize.ts'
 import { parseSse } from './sse.ts'
 import { translate } from './translate.ts'
-import { providerError, providerErrorDetail } from './transport.ts'
+import { providerError, providerErrorDetail, responseIdentity } from './transport.ts'
+import type { ResponseIdentity } from './transport.ts'
 import type { ImageAttachmentRef } from '@hackdevcode/dsh-attachment'
 import { resolveRequestImageTarget } from './request-pricing.ts'
 
 /** Failure codes after which another stored key may be tried, mid-stream included. */
 const MIDSTREAM_REFUSALS: ReadonlySet<string> = new Set(['AUTH', 'QUOTA', 'RATE_LIMIT'])
+
+/** The HTTP response one model request is reading; a failure while reading it reports its identifiers. */
+interface ResponseInFlight {
+  identity: ResponseIdentity
+}
 
 /** DeepSeek provider using Messages content and native thinking replay. */
 export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapter {
@@ -77,7 +83,8 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
     const consumer = new AbortController()
     const signal = options.signal === undefined ? consumer.signal : AbortSignal.any([consumer.signal, options.signal])
     using watchdog = idleWatchdog(signal, connection.streamIdleTimeoutMs, 'MESSAGES_IDLE')
-    const iterator = this.request(options, connection, watchdog.signal, () => { watchdog.pulse() })
+    const reading: ResponseInFlight = { identity: {} }
+    const iterator = this.request(options, connection, watchdog.signal, () => { watchdog.pulse() }, reading)
     try {
       while (true) {
         const next = await watchdog.next(iterator)
@@ -87,10 +94,14 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
         yield next.value
       }
     } catch (error) {
-      if (timeoutOf(watchdog.signal, 'MESSAGES_IDLE') !== undefined) throw new LlmError('DeepSeek Messages stream idle timeout', 'TIMEOUT', { cause: redactErrorCause(error) })
-      if (options.signal?.aborted) throw new LlmError('DeepSeek Messages request aborted', 'ABORTED', { cause: redactErrorCause(error) })
-      if (error instanceof LlmError) throw error
-      throw new LlmError('DeepSeek Messages transport failed', 'TRANSPORT', { cause: redactErrorCause(error) })
+      const { identity } = reading
+      const facts = { cause: redactErrorCause(error), ...identity }
+      if (timeoutOf(watchdog.signal, 'MESSAGES_IDLE') !== undefined) throw new LlmError('DeepSeek Messages stream idle timeout', 'TIMEOUT', facts)
+      if (options.signal?.aborted) throw new LlmError('DeepSeek Messages request aborted', 'ABORTED', facts)
+      if (!(error instanceof LlmError)) throw new LlmError('DeepSeek Messages transport failed', 'TRANSPORT', facts)
+      const failure = { ...identity, ...error.failure }
+      if (failure.requestId === error.failure.requestId && failure.traceId === error.failure.traceId) throw error
+      throw LlmError.fromFailure(failure, { cause: redactErrorCause(error) })
     } finally {
       consumer.abort()
       // The abort above owns the socket teardown. A demand the deadline abandoned
@@ -102,7 +113,7 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
   }
 
   private async * request(
-    options: GenerateOptions<string>, connection: C, signal: AbortSignal, activity: () => void,
+    options: GenerateOptions<string>, connection: C, signal: AbortSignal, activity: () => void, reading: ResponseInFlight,
   ): AsyncGenerator<StreamChunk> {
     signal.throwIfAborted()
     const { messages, versions } = await prepareImages(
@@ -177,6 +188,8 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
             ...requestIdentity.purpose === 'compaction' ? { 'x-hack-dev-code-compact': '1' } : {},
           },
         })
+        const identity = responseIdentity(response.headers)
+        reading.identity = identity
         if (!response.ok) {
           const text = await response.text()
           let raw: unknown
@@ -184,7 +197,10 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
             // HTTP status is authoritative when a gateway does not return JSON.
           }
           const detail = providerErrorDetail(raw)
+          // Files recovery and the request that replaces this one read no Messages response.
+          reading.identity = {}
           if (await files.retry(detail)) continue
+          reading.identity = identity
           const secrets = secretHeaderValues(auth.headers)
           const failure = providerError(raw, response.status, response.headers, secrets)
           // A refused credential is swapped for the next one and the same request is sent again,
@@ -209,7 +225,7 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
         if (response.body === null) throw new LlmError('DeepSeek Messages returned no response body', 'EMPTY_RESPONSE')
         try {
           const secrets = secretHeaderValues(auth.headers)
-          yield* translate(parseSse(response.body, activity, secrets), options.model, secrets)
+          yield* translate(parseSse(response.body, activity, secrets), options.model, identity, secrets)
         } catch (error) {
           // A refusal that arrives after output began cannot be resent in place. Rest the key so the next
           // attempt of this step takes another one, and report it as retryable so that attempt happens.

@@ -378,7 +378,7 @@ describe('Windows pre-Node commands', () => {
 
   it.skipIf(process.platform !== 'win32')('uploads raw executable bytes and verifies the Windows cache receipt', async () => {
     const root = await temporaryProfile()
-    const home = join(root, 'Unicode 用户 profile')
+    const home = join(root, 'Unicode \u7528\u6237 profile')
     await mkdir(home)
     const env = { ...process.env, USERPROFILE: home }
     const run = (op: RuntimeOperation, input?: Buffer) => {

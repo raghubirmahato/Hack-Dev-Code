@@ -20,7 +20,8 @@ function fixture() {
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   })
   const application = join(root, 'Application \u4e2d\u6587 with spaces.app')
-  const platform = process.platform === 'win32' ? 'win32' : 'darwin'
+  const { platform } = process
+  if (platform !== 'darwin' && platform !== 'linux' && platform !== 'win32') throw new Error(`unsupported test host ${platform}`)
   const resources = join(application, ...platform === 'darwin' ? ['Contents', 'Resources'] : ['resources'])
   const cli = join(resources, 'runtime', 'cli')
   prepareDesktopCli(cli, platform)

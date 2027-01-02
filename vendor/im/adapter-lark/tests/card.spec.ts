@@ -35,7 +35,7 @@ afterEach(async () => {
 async function mount(config: CardModeConfig = {}) {
   const mode = createCardMode(config)
   const result = await mountFakeAdapter({ modes: { card: mode } })
-  await result.ctx.plugin(Markdown)
+  await result.ctx.use(Markdown)
   mounted.push({ dispose: () => result.ctx.fiber.dispose() })
   return { ...result, mode }
 }
@@ -271,7 +271,7 @@ describe('card structure', () => {
       h('button', {
         type: 'action', id: 'ok', theme: 'warning', variant: 'primary_text', size: 'small', width: 120,
         icon: 'done_outlined', tip: 'hover', disabled: true, disabledTip: 'not now',
-        confirm: { title: '确认？', text: '不可撤销' },
+        confirm: { title: '\u786e\u8ba4\uff1f', text: '\u4e0d\u53ef\u64a4\u9500' },
       }, 'OK'),
       h('button', { type: 'link', href: 'https://example.com', width: 'fill', size: 'large', variant: 'laser' }, 'Open'),
       h('button', { type: 'action', id: 'plain', theme: 'warning' }, 'Plain'),
@@ -288,7 +288,7 @@ describe('card structure', () => {
       hover_tips: { tag: 'plain_text', content: 'hover' },
       disabled: true,
       disabled_tips: { tag: 'plain_text', content: 'not now' },
-      confirm: { title: { tag: 'plain_text', content: '确认？' }, text: { tag: 'plain_text', content: '不可撤销' } },
+      confirm: { title: { tag: 'plain_text', content: '\u786e\u8ba4\uff1f' }, text: { tag: 'plain_text', content: '\u4e0d\u53ef\u64a4\u9500' } },
       behaviors: [{ type: 'callback', value: { v4: { id: 'ok' } } }],
     })
     expect(open).toMatchObject({ type: 'laser', size: 'large', width: 'fill' })
@@ -471,18 +471,18 @@ describe('card structure', () => {
     const rendered = elements(folded.payloads[0])
     expect(rendered.every(element => element.tag === 'markdown')).toBe(true)
     expect(JSON.stringify(rendered)).toContain('[Title]')
-    expect(JSON.stringify(rendered)).toContain('选择: Alpha')
+    expect(JSON.stringify(rendered)).toContain('\u9009\u62e9: Alpha')
   })
 
   it('allowAtAll: false renders @all as text', async () => {
     const { payloads, report } = await render(h('p', h('at', { type: 'all' }), ' hi'), { allowAtAll: false })
-    expect(elements(payloads[0])[0]!.content).toBe('@所有人 hi')
+    expect(elements(payloads[0])[0]!.content).toBe('@\u6240\u6709\u4eba hi')
     expect(report.degraded).toEqual([expect.objectContaining({ tag: 'at', variant: 'all' })])
   })
 
   it('never mentions everyone for a user whose id spells it', async () => {
-    const { payloads } = await render(h('p', h('at', { type: 'user', id: 'all', name: '所有人' }), ' hi'), { allowAtAll: false })
-    expect(elements(payloads[0])[0]!.content).toBe('@所有人 hi')
+    const { payloads } = await render(h('p', h('at', { type: 'user', id: 'all', name: '\u6240\u6709\u4eba' }), ' hi'), { allowAtAll: false })
+    expect(elements(payloads[0])[0]!.content).toBe('@\u6240\u6709\u4eba hi')
   })
 
   it('media split into their own messages; non-opus audio becomes a file', async () => {
@@ -511,12 +511,12 @@ describe('card structure', () => {
 
   it('keeps CommonMark flanking valid around punctuation-adjacent and adjacent inline emphasis', async () => {
     const cases: { content: Fragment; expected: string; tags: string[] }[] = [
-      { content: h('p', h('b', '标签：'), '内容'), expected: '**标签：** 内容', tags: ['b'] },
-      { content: h('p', h('b', '日期：'), '2026-01-02'), expected: '**日期：** 2026-01-02', tags: ['b'] },
-      { content: h('p', h('b', '状态：'), '🚀运行中'), expected: '**状态：** 🚀运行中', tags: ['b'] },
-      { content: h('p', h('i', '注：'), '详情'), expected: '*注：* 详情', tags: ['i'] },
-      { content: h('p', h('s', '旧值：'), '新值'), expected: '~~旧值：~~ 新值', tags: ['s'] },
-      { content: h('p', '请看', h('b', '「重点」'), '说明'), expected: '请看 **「重点」** 说明', tags: ['b'] },
+      { content: h('p', h('b', '\u6807\u7b7e\uff1a'), '\u5185\u5bb9'), expected: '**\u6807\u7b7e\uff1a** \u5185\u5bb9', tags: ['b'] },
+      { content: h('p', h('b', '\u65e5\u671f\uff1a'), '2026-01-02'), expected: '**\u65e5\u671f\uff1a** 2026-01-02', tags: ['b'] },
+      { content: h('p', h('b', '\u72b6\u6001\uff1a'), '🚀\u8fd0\u884c\u4e2d'), expected: '**\u72b6\u6001\uff1a** 🚀\u8fd0\u884c\u4e2d', tags: ['b'] },
+      { content: h('p', h('i', '\u6ce8\uff1a'), '\u8be6\u60c5'), expected: '*\u6ce8\uff1a* \u8be6\u60c5', tags: ['i'] },
+      { content: h('p', h('s', '\u65e7\u503c\uff1a'), '\u65b0\u503c'), expected: '~~\u65e7\u503c\uff1a~~ \u65b0\u503c', tags: ['s'] },
+      { content: h('p', '\u8bf7\u770b', h('b', '\u300c\u91cd\u70b9\u300d'), '\u8bf4\u660e'), expected: '\u8bf7\u770b **\u300c\u91cd\u70b9\u300d** \u8bf4\u660e', tags: ['b'] },
       { content: h('p', 'prefix', h('b', '(note)'), 'suffix'), expected: 'prefix **(note)** suffix', tags: ['b'] },
       { content: h('p', 'a', h('b', h('code', 'foo')), 'b'), expected: 'a **`foo`** b', tags: ['b', 'code'] },
       {
@@ -524,9 +524,9 @@ describe('card structure', () => {
         expected: '**[docs](https://example.com)** bar',
         tags: ['b', 'a'],
       },
-      { content: h('p', h('b', h('i', '标签：')), '内容'), expected: '***标签：*** 内容', tags: ['b', 'i'] },
+      { content: h('p', h('b', h('i', '\u6807\u7b7e\uff1a')), '\u5185\u5bb9'), expected: '***\u6807\u7b7e\uff1a*** \u5185\u5bb9', tags: ['b', 'i'] },
       { content: h('p', 'a', h('b', h('s', 'x')), 'b'), expected: 'a **~~x~~** b', tags: ['b', 's'] },
-      { content: h('p', h('span', h('b', '标签：')), '内容'), expected: '**标签：** 内容', tags: ['b'] },
+      { content: h('p', h('span', h('b', '\u6807\u7b7e\uff1a')), '\u5185\u5bb9'), expected: '**\u6807\u7b7e\uff1a** \u5185\u5bb9', tags: ['b'] },
       { content: h('p', h('b', 'one'), h('b', 'two')), expected: '**one** **two**', tags: ['b'] },
       { content: h('p', h('i', 'one'), h('i', 'two')), expected: '*one* *two*', tags: ['i'] },
       { content: h('p', h('s', 'one'), h('s', 'two')), expected: '~~one~~ ~~two~~', tags: ['s'] },
@@ -555,19 +555,19 @@ describe('card structure', () => {
     // Colored spans inside bold and hoisted inline buttons between bold and text keep flanking valid too.
     const colored = await render(h('p', 'a', h('b', h('span', { color: 'danger' }, 'alert')), 'b'))
     expect(elements(colored.payloads[0])[0]!.content).toBe("a **<font color='red'>alert</font>** b")
-    const hoisted = await render(h('p', h('b', '标签：'), h('button', { type: 'action', id: 'go', onClick: () => {} }, 'Go'), '内容'))
-    expect(elements(hoisted.payloads[0])[0]!.content).toBe('**标签：** 内容')
+    const hoisted = await render(h('p', h('b', '\u6807\u7b7e\uff1a'), h('button', { type: 'action', id: 'go', onClick: () => {} }, 'Go'), '\u5185\u5bb9'))
+    expect(elements(hoisted.payloads[0])[0]!.content).toBe('**\u6807\u7b7e\uff1a** \u5185\u5bb9')
   })
 
   it('does not insert extra spaces when emphasis flanking is already satisfied', async () => {
     const unchanged: [Fragment, string][] = [
-      [h('p', h('b', '标签：'), ' 内容'), '**标签：** 内容'],
-      [h('p', h('b', '标签： '), '内容'), '**标签：** 内容'],
-      [h('p', h('b', '标签：')), '**标签：**'],
-      [h('p', '（', h('b', '标签：'), '）'), '（**标签：**）'],
+      [h('p', h('b', '\u6807\u7b7e\uff1a'), ' \u5185\u5bb9'), '**\u6807\u7b7e\uff1a** \u5185\u5bb9'],
+      [h('p', h('b', '\u6807\u7b7e\uff1a '), '\u5185\u5bb9'), '**\u6807\u7b7e\uff1a** \u5185\u5bb9'],
+      [h('p', h('b', '\u6807\u7b7e\uff1a')), '**\u6807\u7b7e\uff1a**'],
+      [h('p', '\uff08', h('b', '\u6807\u7b7e\uff1a'), '\uff09'), '\uff08**\u6807\u7b7e\uff1a**\uff09'],
       [h('p', h('b', 'hello'), 'world'), '**hello**world'],
-      [h('p', h('b', '标签：'), h('br'), '下一行'), '**标签：**<br>下一行'],
-      [h('p', h('b', '标签：'), h('at', { type: 'user', id: 'ou_1', name: 'A' })), '**标签：**<at id=ou_1></at>'],
+      [h('p', h('b', '\u6807\u7b7e\uff1a'), h('br'), '\u4e0b\u4e00\u884c'), '**\u6807\u7b7e\uff1a**<br>\u4e0b\u4e00\u884c'],
+      [h('p', h('b', '\u6807\u7b7e\uff1a'), h('at', { type: 'user', id: 'ou_1', name: 'A' })), '**\u6807\u7b7e\uff1a**<at id=ou_1></at>'],
     ]
     for (const [content, expected] of unchanged) {
       const { payloads } = await render(content)

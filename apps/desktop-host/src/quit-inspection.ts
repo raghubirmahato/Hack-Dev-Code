@@ -3,7 +3,7 @@
 import type { Context } from '@hackdevcode/cordis'
 import type {} from '@hackdevcode/dsh-workspace'
 import type {} from '@hackdevcode/dsh-schedule'
-import { hasDesktopActiveTasks } from './update-tasks.ts'
+import { desktopActiveWork } from './update-tasks.ts'
 
 /** What quitting the Host now would affect. */
 export interface DesktopQuitInspection {
@@ -29,7 +29,7 @@ export function installDesktopQuitInspection(ctx: Context): () => Promise<Deskto
     const jobs = ctx.get('jobs')
     if (agents === undefined || jobs === undefined) throw new Error('desktop quit: task services are unavailable')
     const liveAgents = agents.list()
-    const activeTasks = hasDesktopActiveTasks(liveAgents, jobs)
+    const activeTasks = desktopActiveWork(liveAgents, jobs) !== null
     const schedule = ctx.get('schedule')
     if (schedule !== undefined) {
       // Delivery resumes a stored session or creates a new one, so a task outside the loaded sessions also stops.

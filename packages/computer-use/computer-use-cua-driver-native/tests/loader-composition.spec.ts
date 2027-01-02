@@ -1,4 +1,5 @@
 /** Real Loader and AgentLoop composition with only external native/model fixtures. */
+import { createTestAgent } from '@hackdevcode/dsh-agent-loop-testkit'
 import { executeToolFixture } from '@hackdevcode/dsh-tool-testkit'
 
 import * as NativeToolRegistry from '@hackdevcode/dsh-tool-registry-native'
@@ -87,7 +88,7 @@ it('loads from cordis.yml and logs the native screenshot before the next model r
 
   const context = ctx = new Context()
   context.baseUrl = pathToFileURL(root).href + '/'
-  await context.plugin(Loader)
+  await context.use(Loader)
   context.loader.builtins.include = Include
   Object.defineProperty(context.loader, 'internal', {
     configurable: true,
@@ -101,10 +102,10 @@ it('loads from cordis.yml and logs the native screenshot before the next model r
   })
   await context.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
   await context.loader.await()
-  for (const entry of context.loader.entries()) await entry.fiber?.await()
+  for (const entry of context.loader.entries()) await entry.fiber
   const model = new VisualModel()
   context.llm.registerAdapter(['native-fixture'], model)
-  const agent = await context.agentLoop.create(brandString<SessionId>('native-loader'), { provider: 'native-fixture', model: 'vision' })
+  const agent = await createTestAgent(context, brandString<SessionId>('native-loader'), { provider: 'native-fixture', model: 'vision' })
   const idle: PromiseWithResolvers<void> = Promise.withResolvers()
   const stop = context.on('agent/status', ({ agent: subject, status }) => {
     if (subject === agent && status === 'idle') idle.resolve()

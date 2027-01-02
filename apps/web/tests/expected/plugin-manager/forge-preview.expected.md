@@ -1,56 +1,61 @@
-- heading "Change requests & worktrees" [level=3]
-- text: v{{version}} Experimental
-- paragraph: Keep linked change requests beside your conversation, both GitHub pull requests and GitLab merge requests: follow checks and reviews, inspect diffs, and send feedback to the agent. Review local changes and use a separate worktree to isolate each task. GitHub features require the gh CLI installed and signed in on the host. GitLab merge requests require the glab CLI signed in on the host.
+- heading "变更请求与工作树" [level=3]
+- text: v{{version}} 实验性
+- paragraph: 在会话侧栏集中跟踪关联的代码变更请求，支持 GitHub PR 以及 GitLab MR：查看检查状态、评审意见与代码差异，并把修改建议交给智能体继续处理。也可查看本地改动，用独立工作树隔离任务。GitHub 功能需要本机安装 gh 并登录。GitLab 合并请求需要本机安装 glab 并登录。
 - status
-- switch "Enable Change requests & worktrees": Enable
-- img "A conversation linked to a GitHub pull request, with checks, reviews, code diffs, and an isolated worktree"
-- tablist "Change requests & worktrees":
-  - tab "Settings" [selected]
-- tabpanel "Settings":
-  - heading "Components" [level=4]
-  - text: 7 total
+- switch "启用 变更请求与工作树": 启用插件
+- img "会话关联 GitHub PR，跟踪检查、评审与代码差异，并用工作树隔离任务改动"
+- tablist "变更请求与工作树":
+  - tab "设置" [selected]
+- tabpanel "设置":
+  - heading "包含的组件" [level=4]
+  - text: 共 8 个
   - list:
     - listitem:
-      - text: Worktree service Create named Git worktrees and change the current session's working directory.
+      - text: 工作树服务 创建命名的 Git 工作树，并切换当前会话的工作目录。
       - code: worktree
       - code: "@hackdevcode/dsh-experimental-worktree"
-      - text: Off
+      - text: 已关闭
     - listitem:
-      - text: Git worktrees Ask for work on a new branch, and the agent creates a separate Git worktree and continues there, leaving your current checkout as it is.
+      - text: Git 工作树 要求在新分支上工作时，智能体会创建单独的 Git 工作树并在其中继续，你当前的工作树保持原样。
       - code: tool-worktree
       - code: "@hackdevcode/dsh-experimental-tool-worktree"
-      - text: Off
+      - text: 已关闭
     - listitem:
-      - text: Change requests Register code host providers and poll change request status through one provider-neutral service.
+      - text: 工作树选项 让新会话可以在 Git 工作树中开始，在对话中显示工作树的创建与恢复，并提供工作树设置。
+      - code: worktree-ui
+      - code: "@hackdevcode/dsh-client-ui-worktree"
+      - text: 已关闭
+    - listitem:
+      - text: 变更请求 通过一个与提供方无关的服务注册代码托管提供方，并轮询变更请求状态。
       - code: forge
       - code: "@hackdevcode/dsh-experimental-forge"
-      - text: Off
+      - text: 已关闭
     - listitem:
-      - text: GitHub change requests Read GitHub change requests for the forge registry through the GitHub CLI on the host.
+      - text: GitHub 变更请求 通过宿主上的 GitHub CLI 为 forge 注册表读取 GitHub 变更请求。
       - code: forge-github
       - code: "@hackdevcode/dsh-experimental-forge-github"
-      - text: Off
+      - text: 已关闭
     - listitem:
-      - text: GitLab change requests Read and write GitLab merge requests for the forge registry through the GitLab CLI on the host.
+      - text: GitLab 变更请求 通过宿主上的 GitLab CLI 为 forge 注册表读写 GitLab 合并请求。
       - code: forge-gitlab
       - code: "@hackdevcode/dsh-forge-gitlab"
-      - text: Off
+      - text: 已关闭
     - listitem:
-      - text: Session change requests Bind change requests to the Session that created, pushed, or tracked them, and watch their status.
+      - text: 会话变更请求 把变更请求绑定到创建、推送或跟踪它们的会话，并监听其状态。
       - code: forge-session
       - code: "@hackdevcode/dsh-experimental-forge-session"
-      - text: Off
+      - text: 已关闭
     - listitem:
-      - text: Change request panel Shows a Session's change requests in the Session panel and lets a new Session start in a worktree.
+      - text: 变更请求面板 在会话面板中显示会话的变更请求。
       - code: forge-panel
       - code: "@hackdevcode/dsh-experimental-client-ui-forge"
-      - text: Off
+      - text: 已关闭
 - complementary:
-  - heading "Version information" [level=4]
-  - term: Current version
+  - heading "版本信息" [level=4]
+  - term: 当前版本
   - definition: {{version}}
-  - term: Code source
-  - definition: Built in
-  - term: Package name
+  - term: 代码来源
+  - definition: 内置
+  - term: 包名
   - definition:
     - code: "@hackdevcode/dsh-experimental-forge-bundle"

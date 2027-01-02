@@ -41,13 +41,13 @@ async function setup(
 ) {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjections)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(SandboxPolicy, { mode: 'read-only' })
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjections)
+  await ctx.use(AgentRegistry)
+  await ctx.use(SandboxPolicy, { mode: 'read-only' })
   provideWorkingDirectoryFixture(ctx)
-  await ctx.plugin(SubagentRuntime)
+  await ctx.use(SubagentRuntime)
   ctx.subagents.registerProvider({
     name: 'stub',
     capabilities: { agentOptions: true, agentPreset: false, outputSchema: true, depthLimit: false },
@@ -58,11 +58,11 @@ async function setup(
       dispose: () => Promise.resolve(),
     }),
   })
-  await ctx.plugin(ControlledRuntime)
+  await ctx.use(ControlledRuntime)
   const runtime = ctx.ptcRuntime as ControlledRuntime
   runtime.language = language
   if (execute !== undefined) runtime.execute = spec => execute(spec.bindings[0]!.functions, spec)
-  await ctx.plugin(PtcWorkflowEngine, { provider: 'stub', ...config })
+  await ctx.use(PtcWorkflowEngine, { provider: 'stub', ...config })
   const parent = await fakeParent(ctx)
   const start = () => ctx.workflowEngine.start({
     script: 'return null', meta: { name: 'host-test', description: 'workflow callbacks' }, parent,

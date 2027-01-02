@@ -56,15 +56,15 @@ async function setup(engine: typeof StubEngine | typeof PtcWorkflowEngine, scrip
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
   const { cwd } = await mountPtcRuntime(ctx)
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(SubagentRuntime)
-  await ctx.plugin(spawn, { providerName: 'spawn' })
-  if (engine === StubEngine) await ctx.plugin(StubEngine)
-  else await ctx.plugin(PtcWorkflowEngine, {})
-  await ctx.plugin(toolHackdev, {})
+  await ctx.use(AgentLoop, {})
+  await ctx.use(SubagentRuntime)
+  await ctx.use(spawn, { providerName: 'spawn' })
+  if (engine === StubEngine) await ctx.use(StubEngine)
+  else await ctx.use(PtcWorkflowEngine, {})
+  await ctx.use(toolHackdev, {})
   ctx.llm.registerAdapter(['mock'], new MockAdapter(script))
-  const create = (id: string): Promise<Agent> =>
-    ctx.agentLoop.create(brandString<SessionId>(id), { provider: 'mock', model: 'mock' }, { cwd })
+  const create = async (id: string): Promise<Agent> =>
+    (await ctx.agents.create({ sessionId: brandString<SessionId>(id), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd } })).agent
   return { ctx, create, parent: await create('parent') }
 }
 

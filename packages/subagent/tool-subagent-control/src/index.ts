@@ -95,7 +95,7 @@ const MAX_POST_CHARS = 1200
 /** Message source of board posts delivered to an agent between steps. */
 const TEAM_BOARD_SOURCE = 'team-board'
 
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     /** Board posts from the other agents of the same task, delivered before a step. */
     'team-board': { kind: 'team-board' } & ContextFormed

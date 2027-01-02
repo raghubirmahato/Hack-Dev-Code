@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, type CSSProperties, type MouseEvent } f
 import { Button, IconCloseOutlineRegular } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@hackdevcode/dsh-client-ui-slots/client'
 import type {} from '@hackdevcode/dsh-client-ui-settings-account/client'
-import type { AccountNotificationId } from '@hackdevcode/dsh-deepseek-account/types'
+import type { AccountNotificationId } from '@hackdevcode/dsh-deepseek-account-notifications/types'
 import type { AccountNotice } from './notification-controller.ts'
 import type { NotificationKey } from './locales.ts'
 import css from './AccountNotifications.module.css'

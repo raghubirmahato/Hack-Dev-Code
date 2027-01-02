@@ -41,6 +41,10 @@
             name: '@hackdevcode/dsh-tool-video'
           - id: tool-jobs
             name: '@hackdevcode/dsh-tool-jobs'
+          - id: tool-cua
+            name: '@hackdevcode/dsh-tool-cua'
+            config:
+              exposedTool: cua_run_code
           - id: tool-schedule
             name: '@hackdevcode/dsh-tool-schedule'
           - id: skill-filesystem

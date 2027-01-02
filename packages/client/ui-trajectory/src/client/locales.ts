@@ -179,6 +179,7 @@ export const en = {
   'details.error': 'Error',
   'details.lastAttemptError': 'Last attempt error',
   'details.failure.auth': 'The API key was rejected. Enter a valid key in Settings > Models.',
+  'details.failure.accountTokenInvalid': 'Your DeepSeek sign-in has expired',
   'details.retry': 'Retry',
   'details.retryDelay': 'Retry delay',
   'details.result': 'Result',

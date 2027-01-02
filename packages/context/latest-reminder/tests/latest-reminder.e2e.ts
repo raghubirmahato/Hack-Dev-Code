@@ -52,7 +52,7 @@ describe('latest-reminder through the production headless profile', () => {
       expect(reminder.seq).toBeGreaterThan(inputs[index]!.seq)
       expect(reminder.surfaceOp).toBe('append')
       const text = reminder.data.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('')
-      expect(text).toMatch(/^<system-reminder>\n\d{4}-\d{2}-\d{2},星期[一二三四五六日],,Web,中文\n<\/system-reminder>$/u)
+      expect(text).toMatch(/^<system-reminder>\n\d{4}-\d{2}-\d{2},\u661f\u671f[\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u65e5],,Web,\u4e2d\u6587\n<\/system-reminder>$/u)
       expect(reminder.data.source).toEqual({
         kind: 'latest-reminder',
         form: 'snapshot',
@@ -61,6 +61,6 @@ describe('latest-reminder through the production headless profile', () => {
     }
 
     const headers = events.filter(event => event.type === 'request/header')
-    expect(JSON.stringify(headers)).not.toContain(',Web,中文')
+    expect(JSON.stringify(headers)).not.toContain(',Web,\u4e2d\u6587')
   }, LOADER_SMOKE_TEST_TIMEOUT_MS)
 })

@@ -51,11 +51,154 @@ Do not encode several independent facts into one flag, sentinel or nullable fiel
 
 ## Shared state has one owner
 
-Every mutable value has one owner responsible for its lifecycle, invariants and notifications. Other modules read through that owner's public API rather than caching, duplicating or writing the value behind its back. Two owners of one fact eventually disagree under concurrency, reload or disposal. If several components need derived views, derive them from the one owner's state instead of creating a second source of truth.
+Shared state hangs on a service or an instance, so its owner is a named object with a lifecycle. A module-level cache, a singleton, a global `WeakMap`, or a `Symbol.for` / `globalThis` / `window.__X__` bypass hides that owner and outlives every teardown.
+
+The judged condition: name the service or instance that owns the value; if no owner can be named, the owner is decided before the implementation. The boundary is that a field on a service or instance may be read by any number of injected consumers, and passing that value across domains goes through the existing interface rather than a global namespace. There is no default exception; a genuine need for a global lookup key goes to the domain owner together with its reclamation policy.
+
+```ts
+// The shared value hangs on the session service instance; consumers inject it.
+interface Sessions { readonly current: string }
+declare const ctx: { readonly sessions: Sessions }
+
+const sessions = ctx.sessions   // one owner, lifetime tied to the service
+```
+
+```ts ignore-check
+globalThis.__dshCache = new Map()   // shared across instances, reclaimed never
+```
+
+The wrong form lets instances overwrite each other, makes reclamation timing unknowable, and leaks state between tests.
+
+## Plugins do not read the Cordis root context
+
+A plugin reaches services, listeners, and registrations through its own context, never through the root context that `ctx[Context.root]` returns. A read through the root skips the `inject` check, because the root fiber has no runtime; a listener on the root skips scope filtering; the root resolves services in the root isolate realm instead of the plugin's; and a listener or accessor registered there is not removed when the plugin is disposed.
+
+The judged condition: name the declared mechanism each use replaces. A service read is an `inject` entry; a listener that must observe every scope passes `{ global: true }`; a per-application key or a root-level boot operation is a service that owns it. The boundary is first-party JavaScript and TypeScript, including tests and fixtures, and covers `Context.root`, `symbols.root`, and `Symbol.for('cordis.root')`, which name the same symbol. [verify-cordis-root.ts](../../scripts/verify-cordis-root.ts), run as `pnpm run verify-cordis-root` and by `scripts/run-gates.ts` as the `cordis-root` gate, rejects new reads. Exception: the files listed in its `CORDIS_ROOT_EXEMPTIONS`, which pin the root contract itself. The reads recorded in `scripts/cordis-root.baseline.json` are remediation work owned by their packages, not a precedent for new code.
+
+```ts
+// Services come from inject; a listener that observes every scope says so.
+interface Loader { await(): Promise<void> }
+interface Context {
+  readonly loader: Loader
+  on(name: string, listener: () => void, options?: { global?: boolean }): () => void
+}
+
+export const inject = ['loader']
+
+export function apply(ctx: Context, listener: () => void): void {
+  void ctx.loader.await()
+  ctx.on('agent/inbox/inserted', listener, { global: true })
+}
+```
+
+```ts ignore-check
+void ctx[Context.root].loader.await()                   // no inject entry, no wait
+ctx[Context.root].on('agent/inbox/inserted', listener)  // escapes scope filtering and plugin disposal
+```
+
+The wrong form starts a plugin before its dependency exists, lets it observe and change state outside its scope and realm, and leaves registrations behind after the plugin is disposed.
+
+<a id="lifecycle-decisions-read-fiber-getters"></a>
+
+## Lifecycle decisions read fiber getters, not the fiber state
+
+Code that decides whether to act on a fiber reads `fiber.isLive` (accepts new effects, tasks, listeners, and child plugins), `fiber.isReady` (provides its services), or `fiber.isDisposed` (permanent disposal has started), never `fiber.state` or a `FiberState` member. The getters keep their meaning when Cordis adds lifecycle states, such as a state that keeps providing services while it applies a configuration update; a comparison against one member silently changes meaning instead.
+
+The judged condition: admit work with `isLive`, read service availability with `isReady`, and use `isDisposed` only when an operation must not start once permanent disposal has been requested, even while the fiber can still register work. To react when the current execution starts unloading, listen to `fiber.signal`. [verify-fiber-state.ts](../../scripts/verify-fiber-state.ts), run as `pnpm run verify-fiber-state` and by `scripts/run-gates.ts` as the `fiber-state` gate, rejects state reads in production source. Exception: the files in its `FIBER_STATE_ALLOWLIST`, which display or diagnose states, retry an entry whose fiber failed, or track a specific state transition, each with its reason, at the reads recorded by syntax fingerprint in `scripts/fiber-state.baseline.json`; a new read in those files is rejected as well.
+
+```ts
+interface Fiber { readonly isLive: boolean; readonly isReady: boolean }
+
+export function admit(fiber: Fiber, start: () => void): void {
+  if (fiber.isLive) start()
+}
+```
+
+```ts ignore-check
+if (fiber.state === FiberState.ACTIVE) start()  // refuses work while loading and while a future state still serves
+```
+
+The wrong form encodes one Cordis version's state list into a lifecycle decision, so a state added later is silently treated as stopped or as running.
+
+<a id="cordis-internal-events-are-framework-hooks"></a>
+
+## Cordis internal events are framework hooks
+
+Cordis `internal/*` events other than `internal/update` expose framework internals for global services to observe global state. A business plugin does not listen to them to wait for an optional service, to notice its own fiber unloading, or to veto its own event: use `ctx.inject()`, `fiber.signal`, or the owning capability's public extension point. `internal/update` is exempt because a non-global listener is registered on the plugin's own fiber and receives only that fiber's updates.
+
+[verify-cordis-internal-events.ts](../../scripts/verify-cordis-internal-events.ts), run as `pnpm run verify-cordis-internal-events` and by `scripts/run-gates.ts` as the `cordis-internal-events` gate, rejects first-party production source outside the configured allowlist. `scripts/cordis-internal-events.allowlist.json` lists each remaining use's file, event, and why it is allowed to remain; an entry that no longer matches a use must be removed.
+
+<a id="a-business-capability-owns-itself"></a>
 
 ## A business capability owns itself
 
-A new capability registers at an existing seam; an existing carrier stops taking new business branches. Business rules, policy and vocabulary belong to the package that owns the capability, not to a transport, UI adapter or generic registry. If a generic layer would need to know a specific domain's types or rules, the change belongs behind a registration surface or projected data instead. See [architecture.md](../architecture.md) and [capability-seams.md](../capability-seams.md).
+A business capability lives in its own package and attaches through a registration surface — a registry, `slots.inject`, a waterfall, or an event subscription. A runtime, controller, manager, or gateway carries generic orchestration: it may hold the registry structure and the disposal lifecycle, while the entries are written by the packages that own them, and it never hardcodes a central table of business rows.
+
+Establish whether a new distinction, field, or adapter is needed before choosing its owner; moving an unnecessary concept does not remove its maintenance cost. For required behavior, prefer an existing extension point near its producer or consumer when the local implementation adds little complexity. A producer can declare a feature variant through [declaration merging](../subsystems/core.md#the-map--derived-union-pattern) in its own package, without editing the package that declares the shared type. Obligations common to all consumers belong in the shared owner.
+
+The judged condition is whether the capability declares and registers itself, with the center layer only forwarding and managing lifetime rather than making business decisions. The boundary is that the center layer holds the registry structure and the disposal lifecycle while the entries come from the owning packages. One exception: pure infrastructure — logging, transport, storage — does not attach through a business registration surface. A new branch in a center layer must explain why it cannot live in the owning package.
+
+```ts
+// The business package registers its own slot and handlers in its apply.
+interface Slots {
+  inject(name: string, register: () => void): void
+  register(name: string): void
+}
+interface Context { readonly slots: Slots }
+
+export function apply(ctx: Context): void {
+  ctx.slots.inject('conversation.footer', () => ctx.slots.register('conversation.footer'))
+}
+```
+
+```ts ignore-check
+if (pluginName === 'ui-attachment') { /* business branch inside the manager */ }
+```
+
+The wrong form makes every new capability edit the center layer, which becomes the change bottleneck and the conflict hotspot.
+
+## Changes carry performance evidence
+
+A change that can move the cost of a hot path measures the code it touched before and after and reports the numbers with their conditions. The three metrics are runtime, peak memory, and steady-state memory, measured in one environment on one input; the granularity is the changed path, not a whole-machine score. Reporting that "nothing got slower overall" is not evidence, and a path that improved elsewhere does not excuse a regression here — an optimised first paint still has to answer for `append`.
+
+The judged condition: under one environment and one input, any of the three metrics is significantly worse on the changed path.
+
+The baseline is the same path without the change under measurement — normally the native implementation that carries no measurement hook, not the previous implementation. Comparing old against new with the same hook attached on both sides dilutes the difference until it disappears: both sides pay the same overhead, so the measurement reports "no change" while both are slow.
+
+Measurement is owned by [benchmarks/](../../benchmarks/AGENTS.md), one directory per measured user path, and its scenarios are the entry point:
+
+```sh
+# Run the owning scenario before and after the change; the numbers go into the PR.
+pnpm run test:bench
+```
+
+Package-local diagnostics stay beside their owner with the `.perf.ts` suffix and do not join `test:bench`. The CI gates are the three phase jobs `node 24 / benchmarks 1/3`, `2/3`, and `3/3` (`pnpm run check:ci:bench-prebuilt`), and `node 24 / benchmark report` publishes a scaled report from the timed ones — that gate is an alert, not a pass: a regression there is located by re-running the owning scenario and profiling segments locally to find which part slowed and which change introduced it. Retained-memory claims use `pnpm run test:bench:memory 4g|8g`, which reruns its listed files under an unchanged budget in a swapless cgroup.
+
+Boundaries: edits that touch no runtime path — comments, documentation, test-only code — need no measurement, and production performance code is not benchmark instrumentation to be deleted opportunistically (`performance.now()` and `scheduler.yield()` are part of production decode and encode chunk scheduling). An architectural change that genuinely costs performance states the measured cost and the reason, and the domain owner approves it; "the layering needed it" is not a self-service reason. Record the command, the numbers, the environment, and the input size so the baseline can be rebuilt.
+
+```text
+CI benchmark reported green, so the change is accepted as performance-neutral.
+```
+
+That form ships a real regression in a path the benchmark does not model.
+
+## Migrations preserve behavior
+
+A migration or a package split keeps externally observable behavior equal: error codes, diagnostics, data-flow order, and UI timing are compared item by item. Moving code is preferred over deleting and rewriting it; a rewrite suits code whose semantics are changing anyway, and then the change lists its differences. A package or export-path change is a carrier change rather than a behavior change, and a behavior change is its own change.
+
+The judged condition is the item-by-item comparison of observable behavior before and after. Where full equality is impossible, the change states the differing items and how each is verified, and the domain owner approves. A defect found during a migration is fixed as its own change rather than folded into the move.
+
+```sh
+# The move keeps paths and error codes; the reference updates are the whole diff.
+git mv packages/old/src/endpoint.ts packages/new/src/endpoint.ts
+```
+
+```ts ignore-check
+// The migration silently upgrades the error handling it was only supposed to move.
+throw new EndpointError('not found')   // was: return { ok: false, code: 'not_found' }
+```
+
+The wrong form buries behavior changes inside a move, so review cannot separate the relocation from the semantics and regressions cannot be localized.
 
 ## Dispose must reach quiescence, not just request it
 

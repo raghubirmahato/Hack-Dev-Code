@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-api-workspace-files",
-  "description": "Workspace file service and Client resource provider: bounded reads, directory listing, and live metadata over the workspaceFiles Remote namespace, plus verified native desktop opening over desktopFiles",
-  "version": "0.3.0-rc.4",
+  "description": "Workspace file service and Client resource provider: bounded reads, conditional file writes, directory listing, and live metadata over the workspaceFiles Remote namespace, plus verified native desktop opening over desktopFiles",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
@@ -54,10 +54,11 @@
   "license": "MIT",
   "dependencies": {
     "@hackdevcode/dsh-deque": "workspace:*",
+    "@hackdevcode/dsh-fs-exec-host": "workspace:*",
     "@hackdevcode/dsh-typert-protocol": "workspace:*",
+    "@hackdevcode/dsh-util-ripgrep": "workspace:*",
     "@hackdevcode/schemastery": "workspace:~",
-    "zod": "4.6.6",
-    "@hackdevcode/dsh-util-ripgrep": "workspace:*"
+    "zod": "4.6.6"
   },
   "peerDependencies": {
     "@hackdevcode/cordis": "workspace:~",
@@ -82,9 +83,11 @@
     "@hackdevcode/dsh-session-projection": "workspace:*",
     "@hackdevcode/dsh-subprocess": "workspace:*",
     "@hackdevcode/dsh-subprocess-local": "workspace:*",
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*",
+    "@hackdevcode/dsh-exec-host": "workspace:*",
+    "@hackdevcode/dsh-session-query": "workspace:*",
     "@hackdevcode/dsh-util-workspace-path": "workspace:*",
-    "@hackdevcode/dsh-working-directory": "workspace:*",
-    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*"
+    "@hackdevcode/dsh-working-directory": "workspace:*"
   },
   "files": [
     "locale/*.json",

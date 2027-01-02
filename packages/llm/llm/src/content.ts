@@ -75,7 +75,8 @@ function normalizedAccessText(ref: ImageAttachmentRef, access: ImageAttachmentAc
 }
 
 /**
- * Stable text shown to a model that cannot accept one durable image reference.
+ * Stable text shown to a model that cannot accept one durable image reference. It names the image the way the
+ * handle of a sent image does, so a tool that takes an image by its id takes the id this text shows.
  * @param ref - durable normalized attachment omitted from the request.
  * @param description - text describing the image, sent in place of the bare placeholder when present.
  * @returns deterministic text-only placeholder.
@@ -83,7 +84,7 @@ function normalizedAccessText(ref: ImageAttachmentRef, access: ImageAttachmentAc
 export function textOnlyImageText(ref: ImageAttachmentRef, description?: string): string {
   const digest = String(ref.attachmentId).slice('sha256:'.length, 'sha256:'.length + HANDLE_DIGEST_LENGTH)
   if (description === undefined || description.trim() === '') {
-    return `[image omitted because this model accepts text only; attachment sha256:${digest}]`
+    return `[image omitted because this model accepts text only; ${imageIdentity(ref)}]`
   }
   return `[image sha256:${digest}, ${String(ref.width)}x${String(ref.height)}, described for this text-only model]\n`
     + `${description.trim()}\n[end of image description]`
@@ -92,12 +93,12 @@ export function textOnlyImageText(ref: ImageAttachmentRef, description?: string)
 /**
  * Stable model-facing handle for one exact request image. Identity comes from
  * the occurrence's own durable reference: request versions are prepared per
- * attachment id, so one shared version may serve occurrences whose display
- * names differ.
+ * attachment id, so references can share pixels while specifying different
+ * display names or coordinate spaces.
  * @param ref - the occurrence's durable normalized attachment.
  * @param version - exact request-image dimensions shown beside the text.
  * @param access - optional path resolved for the current tool execution world.
- * @returns attachment handle and request-image dimensions.
+ * @returns Image description, preview dimensions and a conversion formula when the coordinate space differs in size.
  */
 export function requestImageHandleText(
   ref: ImageAttachmentRef,
@@ -105,9 +106,14 @@ export function requestImageHandleText(
   access?: ImageAttachmentAccess,
 ): string {
   const preview = `Image ${imageIdentity(ref)}; request preview ${version.width}x${version.height}px.`
-  return access === undefined
+  const handle = access === undefined
     ? `${preview} It may be resized or re-encoded; source dimensions, format, and byte size may differ.`
     : preview + normalizedAccessText(ref, access)
+  const space = ref.coordinateSpace
+  if (!space || (version.width === space.width && version.height === space.height)) return handle
+  return `${handle}\n<image_resize_notice>Coordinate space ${space.width}x${space.height}. `
+    + `Convert preview pixels once using x = imageX * ${space.width} / ${version.width}, `
+    + `y = imageY * ${space.height} / ${version.height}.</image_resize_notice>`
 }
 
 /**

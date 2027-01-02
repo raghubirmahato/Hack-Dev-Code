@@ -1,18 +1,23 @@
-/** Locale-owned approval text; reviewer reasons remain verbatim in every language. */
+/** Locale-owned text of the prompt that asks the user when Auto authorization couldn't run; the cause stays verbatim. */
 
-/** English approval messages. */
-export const en = {
-  denied: 'Auto review denied this call.',
-  deniedWithReason: (reason: string): string => `Auto review denied this call: ${reason}`,
-}
+/** Text of one locale's failure prompt. */
+type FailurePrompt = (count: number, cause: string) => string
 
 /**
- * Build all display translations without translating the reviewer's raw reason.
- * @param reason - optional reviewer explanation.
+ * English prompt.
+ * @param count - number of tool calls in the response.
+ * @param cause - English cause, kept verbatim.
+ * @returns the prompt text.
+ */
+export const en: FailurePrompt = (count, cause) =>
+  `Auto authorization couldn't run for ${count === 1 ? 'this tool call' : `these ${count} tool calls`}: ${cause}. `
+  + `Allow runs ${count === 1 ? 'it' : 'them'} without review. To fix this, choose another review model in Plugins → Auto permission mode, or switch to another permission mode.`
+/**
+ * Build every translation of the failure prompt.
+ * @param count - number of tool calls in the response.
+ * @param cause - English cause, kept verbatim.
  * @returns text for the Client's localized-text resolver.
  */
-export function deniedDisplayReason(reason?: string): Record<'en', string> {
-  return reason === undefined
-    ? { en: en.denied }
-    : { en: en.deniedWithReason(reason) }
+export function failurePrompt(count: number, cause: string): Record<'en', string> {
+  return { en: en(count, cause) }
 }

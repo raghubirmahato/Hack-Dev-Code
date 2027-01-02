@@ -62,7 +62,8 @@ async function setup(failures: number, retry?: ScheduleRetryLimits, createRecord
     return Promise.resolve()
   }, () => {}, {
     retention: { days: 30, records: 200 }, newSessionIntervalMs: 3_600_000, ...retry === undefined ? {} : { retry },
-  }, async sessionId => (await resolve(sessionId)).agent, () => ctx.get('sessionController'))
+  }, async sessionId => (await resolve(sessionId)).agent, () => ctx.get('sessionController'),
+  () => Promise.resolve(undefined), () => Promise.resolve())
   onTestFinished(() => runtime.dispose())
   return { tasks, resolve, runtime }
 }

@@ -1,64 +1,58 @@
-- dialog "Settings":
-  - text: Settings
+- dialog "设置":
+  - text: 设置
   - navigation:
-    - button "General"
-    - button "Model"
-    - button "Built-in plugins"
-    - button "Agent presets"
-  - button "Open configuration file"
-  - button "Close"
-  - heading "Model" [level=2]
-  - paragraph: Enter your API keys to use models from the following providers.
+    - button "通用设置"
+    - button "模型"
+    - button "会话模式"
+    - button "远程连接"
+  - button "打开配置文件"
+  - button "关闭"
+  - heading "模型" [level=2]
+  - paragraph: 填入各提供商的 API 密钥即可使用其模型。
   - list:
     - listitem:
-      - text: DeepSeek
-      - img "API key configured"
-      - button "Edit DeepSeek (deepseek-official)": Edit
-      - text: DeepSeek deepseek-official API key
-      - button "Authentication details": "?"
-      - textbox "API key":
-        - /placeholder: Leave blank to use saved credentials
-        - /placeholder: dsh_onboa•••••••••••••••••••••••••••••••test
-      - paragraph: 使用Saved的 API key。
-      - group:
-        - text: Customized settings Base URL
-        - textbox "Base URL":
-          - /placeholder: https://api.deepseek.com/anthropic (Default to use DEEPSEEK_BASE_URL)
-        - text: Use an API endpoint compatible with Anthropic Messages.
-        - region "Models":
-          - text: Models Using the adapter defaults
-          - button "Reorder model 1"
-          - textbox "Model ID 1":
-            - /placeholder: Model ID
-            - text: deepseek-flash
-          - textbox "Display name 1":
-            - /placeholder: Display name
-            - text: DeepSeek-V4.1-Flash
-          - button "Model options 1" [expanded]
-          - button "Delete model 1"
-          - text: Context window
-          - textbox "Context window 1":
-            - /placeholder: 1M
-            - text: "1048576"
-          - text: Max output tokens
-          - textbox "Max output tokens 1":
-            - /placeholder: 256K
-          - group "Input types 1":
-            - text: Input types
-            - checkbox "Text" [checked]
-            - text: Text
-            - checkbox "Image" [checked]
-            - text: Image
-          - button "Reorder model 2"
-          - textbox "Model ID 2":
-            - /placeholder: Model ID
-            - text: deepseek-v4-pro
-          - textbox "Display name 2":
-            - /placeholder: Display name
-            - text: DeepSeek-V4-Pro
-          - button "Model options 2"
-          - button "Delete model 2"
-          - button "Add model"
-      - button "Cancel"
-      - button "Apply"
-  - button "Add model provider"
+      - text: DeepSeek API deepseek-official
+      - img "API 密钥已配置"
+      - text: API 密钥
+      - button "认证说明": "?"
+      - text: dsh_onboa•••••••••••••••••••••••••••••••test
+      - button "更换 API 密钥"
+      - button "清除 API 密钥"
+      - region "模型":
+        - button "模型" [expanded]
+        - textbox "模型 ID 1":
+          - /placeholder: 模型 ID
+          - text: deepseek-flash
+        - textbox "显示名称 1":
+          - /placeholder: 显示名称
+          - text: DeepSeek-V4.1-Flash
+        - button "模型选项 1" [expanded]
+        - button "删除模型 1"
+        - text: 上下文窗口
+        - textbox "上下文窗口 1":
+          - /placeholder: 1M
+          - text: "1048576"
+        - text: 最大输出 token 数
+        - textbox "最大输出 token 数 1":
+          - /placeholder: 256K
+        - group "输入类型 1":
+          - text: 输入类型
+          - checkbox "文本" [checked]
+          - text: 文本
+          - checkbox "图片" [checked]
+          - text: 图片
+        - text: deepseek-v4-pro DeepSeek-V4-Pro
+        - button "模型选项 2"
+        - button "删除模型 2"
+        - button "添加模型"
+      - region "高级设置":
+        - button "高级设置"
+      - button "取消"
+      - button "保存"
+  - button "添加模型提供商"
+  - region "辅助模型":
+    - heading "辅助模型" [level=3]
+    - paragraph: 辅助模型用于生成会话标题、自动审查等任务。你可以在对应插件的设置里为某项任务单独选模型。
+    - text: 默认辅助模型
+    - button "默认辅助模型": 自动
+    - button "默认辅助模型 · 推理等级": 默认

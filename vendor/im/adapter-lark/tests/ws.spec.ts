@@ -107,8 +107,8 @@ function router(overrides: Record<string, () => Response | Promise<Response>> = 
 async function mount(input: Record<string, unknown> = {}, overrides: Record<string, () => Response | Promise<Response>> = {}) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(Http)
-  await ctx.plugin(Satori)
+  await ctx.use(Http)
+  await ctx.use(Satori)
   const sockets: Socket[] = []
   const routes = router(overrides)
   // The plugin's hook types speak undici's `WebSocket`; this fake implements the surface the protocol touches.
@@ -119,7 +119,7 @@ async function mount(input: Record<string, unknown> = {}, overrides: Record<stri
   }) as never)
   ctx.on('http/fetch', async (url: URL) => await routes.handler(url))
   const config: LarkConfig = Config({ appId: 'cli_lark', appSecret: 'secret', ...input } as LarkConfig)
-  await ctx.plugin(LarkBot, config)
+  await ctx.use(LarkBot, config)
   const bot = ctx.bots[0] as LarkBot
   return {
     ctx,
@@ -329,6 +329,25 @@ describe('Lark event acknowledgement', () => {
     expect(socket.closed).toBe(true)
   })
 
+  it('withholds the ACK when a satori/receive listener rejects', async () => {
+    const mounted = await mount()
+    const socket = await dial(mounted)
+    const error = vi.spyOn(mounted.ctx.logger, 'error')
+    vi.spyOn(mounted.bot, 'decodeEvent').mockResolvedValue([
+      mounted.bot.session({ type: 'message', id: 'ev_1' }),
+    ])
+    const seen: string[] = []
+    mounted.ctx.on('satori/receive', () => {
+      seen.push('reject')
+      throw new Error('store down')
+    })
+    socket.receive(eventFrame(mounted, envelope('im.message.receive_v1', {})))
+    await vi.waitFor(() => { expect(seen).toEqual(['reject']) })
+    await vi.waitFor(() => { expect(error).toHaveBeenCalled() })
+    expect(acks(mounted, socket)).toHaveLength(0)
+    await mounted.bot.disconnect()
+  })
+
   it('acknowledges an unselected family without admitting it', async () => {
     const mounted = await mount()
     const socket = await dial(mounted)
@@ -475,7 +494,7 @@ describe('Lark card callbacks', () => {
     const gate = Promise.withResolvers<void>()
     const seen: number[] = []
     mounted.ctx.on('satori/receive', async (session) => {
-      await session.button!.respond!({ toast: { type: 'success', content: '已确认' } })
+      await session.button!.respond!({ toast: { type: 'success', content: '\u5df2\u786e\u8ba4' } })
       // respond() resolves only after the answer frame was written, so an edit of the card may follow.
       seen.push(acks(mounted, socket).length)
       await session.button!.respond!({ toast: { type: 'error', content: 'second' } })
@@ -483,7 +502,7 @@ describe('Lark card callbacks', () => {
     })
     socket.receive(eventFrame(mounted, cardAction))
     await vi.waitFor(() => { expect(seen).toEqual([1]) })
-    expect(cardAckBody(acks(mounted, socket)[0]!)).toEqual({ code: 200, data: { toast: { type: 'success', content: '已确认' } } })
+    expect(cardAckBody(acks(mounted, socket)[0]!)).toEqual({ code: 200, data: { toast: { type: 'success', content: '\u5df2\u786e\u8ba4' } } })
     gate.resolve()
     await new Promise(resolve => setTimeout(resolve, 10))
     expect(acks(mounted, socket)).toHaveLength(1)

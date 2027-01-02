@@ -45,14 +45,16 @@ async function harness(script: StreamChunk[][]) {
   await writeFile(join(folder, 'handbook.md'), BOOK)
   await mountAgentLoopTestDependencies(ctx)
   if (ctx.get('workingDirectory') === undefined) provideWorkingDirectoryFixture(ctx, folder)
-  await ctx.plugin(LocalFileSystem, { cwd: folder })
-  await ctx.plugin(AgentLoop, {})
+  await ctx.use(LocalFileSystem, { cwd: folder })
+  await ctx.use(AgentLoop, {})
   const adapter = new StudyAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
-  await ctx.plugin(MemoryStoreService, { dbPath: ':memory:', tidyIntervalHours: 0, learnFromTasks: false, learnPreferences: false })
-  await ctx.plugin(BrainService, { dbPath: ':memory:', sleepHours: 0 })
+  await ctx.use(MemoryStoreService, { dbPath: ':memory:', tidyIntervalHours: 0, learnFromTasks: false, learnPreferences: false })
+  await ctx.use(BrainService, { dbPath: ':memory:', sleepHours: 0 })
   let made = 0
-  const open = (): Promise<Agent> => ctx.agentLoop.create(brandString<SessionId>(`brain-${String(++made)}`), { provider: 'mock', model: 'mock' })
+  const open = async (): Promise<Agent> => (await ctx.agents.create({
+    sessionId: brandString<SessionId>(`brain-${String(++made)}`), agentOptions: { provider: 'mock', model: 'mock' },
+  })).agent
   return { ctx, adapter, folder, open }
 }
 

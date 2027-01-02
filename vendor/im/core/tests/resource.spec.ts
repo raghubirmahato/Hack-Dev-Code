@@ -59,7 +59,7 @@ describe('resourceCacheKey', () => {
   })
 
   it('is stable for CJK and very long srcs', () => {
-    const src = `https://x/图.png?${'a'.repeat(4096)}`
+    const src = `https://x/\u56fe.png?${'a'.repeat(4096)}`
     expect(resourceCacheKey('lark:app', 'app', 'image', src)).toBe(resourceCacheKey('lark:app', 'app', 'image', src))
     expect(resourceCacheKey('lark:app', 'app', 'image', src)).not.toContain(src)
   })
@@ -714,8 +714,8 @@ describe('createResourceFetcher', () => {
   it('propagates deadline and caller aborts into satori: internal routes and 3xx redirects before headers arrive', async () => {
     const ctx = new Context()
     try {
-      await ctx.plugin(Http)
-      await ctx.plugin(Satori)
+      await ctx.use(Http)
+      await ctx.use(Satori)
       class TestBot extends Bot {}
       const bot = new TestBot(ctx, {}, { id: 'lark:1', platform: 'lark' })
       bot.selfId = 'ou_bot'

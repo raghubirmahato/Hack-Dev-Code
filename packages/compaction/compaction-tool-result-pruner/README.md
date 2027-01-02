@@ -35,7 +35,7 @@ Mount token measurement, this package, and the backend in this order:
 - name: '@hackdevcode/dsh-compaction-basic'
 ```
 
-With these rows, oversized tool results are trimmed automatically as part of condensation. You can verify success by checking that future requests show the trimmed results; the full originals remain in the session log.
+With these rows, oversized tool results are trimmed automatically during overflow recovery. You can verify success by checking that the session log holds a `compaction/prune` event for each trimmed result; the full originals remain in the session log.
 
 ### What gets trimmed
 
@@ -77,7 +77,7 @@ The pruner is built on three commitments:
 
 ### Pruning mechanics
 
-Pruning measures `text` blocks by Unicode code point (non-text blocks cost zero), produces a bounded replacement — or none when content is already within budget — and swaps each over-budget tool result for one newly appended `tool/result` that replaces the original event and cites it through `sourceEventSeqs`, immediately preceded by a `compaction/prune` shadow-price event. A session that rejects a replacement fails the run synchronously; replacements committed earlier in the pass stay durable. Non-text blocks keep their original relative positions, and slicing never splits a UTF-16 surrogate pair. Exact signatures are in [`src/index.ts`](src/index.ts).
+Pruning measures `text` blocks by Unicode code point (non-text blocks cost zero), produces a bounded replacement — or none when content is already within budget — and swaps each over-budget tool result for one newly appended `tool/result` that replaces the original event and cites it through `sourceEventSeqs`, immediately preceded by a `compaction/prune` shadow-price event. A session that rejects a replacement fails the run synchronously; replacements committed earlier in the pass stay durable. Non-text blocks keep their original relative positions, and slicing never splits a UTF-16 surrogate pair. `pruneContent(blocks, limits)` applies the same transform to one result under budgets given for that call, validated like the plugin configuration, and writes nothing; `dsh-compaction-basic` uses it to cut tool results in a summary request that did not fit while the session keeps them whole. Exact signatures are in [`src/index.ts`](src/index.ts).
 
 ### Source map
 
@@ -96,10 +96,10 @@ Pruning measures `text` blocks by Unicode code point (non-text blocks cost zero)
 
 Read these pages when the package-level contract is not enough; they move from the consuming backend to the shared seam and the pricing service.
 
-- [Compaction basic backend](../compaction-basic/README.md) — the backend that trims oversized tool outputs before condensing.
+- [Compaction basic backend](../compaction-basic/README.md) — the backend that trims oversized tool outputs during overflow recovery.
 - [Compaction seam](../compaction/README.md) — the condensation contract this package plugs into.
 - [Compaction subsystem reference](../../../docs/subsystems/compaction.md) — the condensation vocabulary, results, and service behavior.
-- [Token meter](../../llm/token-meter/README.md) — the measurement service that decides whether trimming relieved pressure.
+- [Token meter](../../llm/token-meter/README.md) — the measurement service that prices the conversation after trimming.
 - [Generated configuration catalog](../../../docs/config-catalog.md#hackdevcodedsh-compaction-tool-result-pruner) — every accepted config field and its source declaration.
 
 -----
@@ -119,7 +119,7 @@ Each rewritten tool result has at most `thresholdChars` text code points. Prunin
 
 #### KV Cache effect
 
-Replacing an earlier result invalidates reuse from the first changed token. The pruned prefix is eligible for reuse while its route, envelope, and preceding history remain identical.
+Replacing an earlier result invalidates reuse from the first changed token, so compaction-basic calls the pruner only during overflow recovery. The pruned prefix is eligible for reuse while its route, envelope, and preceding history remain identical.
 
 ## Known Limitations and Deferred Work
 
@@ -128,7 +128,7 @@ Replacing an earlier result invalidates reuse from the first changed token. The 
 
 These limits define when trimming is a poor fit or needs special care; they are the current package constraints.
 
-- **Character budgets are not token budgets** — provider token density varies, so `ctx.tokenMeter` remains the authority for deciding whether trimming relieved request pressure.
+- **Character budgets are not token budgets** — provider token density varies, so a result within its character budget can still be large in tokens.
 - **Pruning is syntactic** — it retains the beginning and end without interpreting which middle lines are semantically important.
 - **Grapheme clusters can split** — code-point slicing protects surrogate pairs but does not perform locale-aware grapheme segmentation.
 

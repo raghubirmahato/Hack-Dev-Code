@@ -64,11 +64,11 @@ describe('desktop_element self-healing actions', () => {
 
   beforeEach(async () => {
     ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
   })
 
   afterEach(async () => {
@@ -138,7 +138,7 @@ describe('desktop_element self-healing actions', () => {
     name: string,
     args: Record<string, unknown>,
   ): Promise<{ isError: boolean; text: string }> {
-    await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+    await ctx.use({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
     const result = await executeToolFixture(ctx, {
       name,
       callId: ToolCallId('heal-test'),
@@ -220,11 +220,11 @@ describe('desktop_element self-healing actions', () => {
 
     await ctx.fiber.dispose()
     ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
 
     const setValueCase = desktop({ find: '=[2] Edit "File name" @(200,200)\n' })
     const setRes = await runTool(setValueCase.backend, 'desktop_element', {

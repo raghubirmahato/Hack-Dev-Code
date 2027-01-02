@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-Every agent has `document_render` from its first step, so it can look at PDF pages and Office files without loading a skill; after an Office skill loads, it also gains the other two tools. `document_render` returns document pages, slides, or worksheet areas as images for layout inspection, without temporary image files or a separate image read. `document_convert` produces a document in another format; `document_recalculate` refreshes workbook formulas. Both return a temporary file to copy to its destination with the shell. The tools do not modify inputs or write workspace files, and work in standard and PTC modes alike.
+Every agent has `document_render` from its first step, so it can look at PDF pages and Office files without loading a skill; after an Office skill loads, it also gains the other two tools. `document_render` returns document pages, slides, or worksheet areas as images for layout inspection, without temporary image files or a separate image read. `document_convert` produces a document in another format; `document_recalculate` refreshes workbook formulas. Both return a temporary file to copy to its destination with the shell. The tools do not modify inputs or write workspace files, and work in Agent Mode and Legacy mode alike.
 
 ## Table of Contents
 

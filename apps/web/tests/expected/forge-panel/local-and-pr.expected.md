@@ -1,22 +1,26 @@
-- complementary "Session panel":
-  - region "Environment":
-    - heading "Environment" [level=2]
-    - text: workspace {{cwd}} feat Project directory
-    - button "Local changes · 4 个文件，Added 4 行，Delete 1 行": Local changes · 4 个文件
+- complementary "会话面板":
+  - region "环境":
+    - heading "环境" [level=2]:
+      - button "环境" [expanded]
+    - text: workspace
+    - button "编辑工作区"
+    - text: workspace {{cwd}} feat 项目目录
+    - button "本地变更 · 4 个文件，新增 4 行，删除 1 行": 本地变更 · 4 个文件
     - text: +4 −1
-    - button "Local changes actions"
-  - region "Change requests":
-    - heading "Change requests" [level=2]
+    - button "本地变更操作"
+  - region "变更请求":
+    - heading "变更请求" [level=2]:
+      - button "变更请求" [expanded]
     - text: "1"
     - list:
       - listitem:
-        - button "Change requestsStatus：Needs attention Add the pull request panel":
-          - img "Change requestsStatus：Needs attention"
+        - button "变更请求状态：需要处理 Add the pull request panel":
+          - img "变更请求状态：需要处理"
           - text: Add the pull request panel
         - text: "#7"
         - button "#7 的操作"
         - 'button "收起 #7" [expanded]'
-        - button "Checks 已加载 1 项Checks，仍有More"
-        - button "Review Review required"
-        - text: Merge No conflicts
-        - 'button "查看 #7 的变更：Added 128 行，Delete 14 行"': 变更 +128 −14 1 条未Resolve thread
+        - button "检查 已加载 1 项检查，仍有更多"
+        - button "评审 等待评审"
+        - text: 合并 无冲突
+        - 'button "查看 #7 的变更：新增 128 行，删除 14 行"': 变更 +128 −14 1 条未解决讨论

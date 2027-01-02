@@ -21,7 +21,7 @@ const messages = [createUserMessage({ content: [{ type: 'text', text: 'make a pa
 
 async function contextWith(url: string, thinkingLimit: number, streamIdleTimeoutMs = 60_000): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(LlmRuntime)
+  await ctx.use(LlmRuntime)
   ctx.llm.registerAdapter(['deepseek'], new PiAiAdapter({
     profiles: () => resolveProfiles({ deepseek: { apiKeyEnv: 'PI_TEST_KEY', baseURL: url, thinkingLimit, streamIdleTimeoutMs } }),
     resolveApiKey: () => Promise.resolve('key'),

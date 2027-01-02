@@ -13,7 +13,7 @@
 import * as uiPrimitives from '@hackdevcode/dsh-client-ui-primitives/client'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import type { SelectOption } from '../src/client/contract.ts'
+import type { SelectOption } from '@hackdevcode/dsh-client-commands/client'
 import type { PopupSpec, TokenSegment } from '../src/client/popup.ts'
 import { PopupSelectController } from '../src/client/popup.ts'
 import { PopupSelectView } from '../src/client/PopupSelectView.tsx'

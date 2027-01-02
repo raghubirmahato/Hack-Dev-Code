@@ -28,10 +28,10 @@ async function sessionHost(): Promise<{ ctx: Context; liveTalk: LiveTalkService 
   const ctx = new Context()
   roots.push(ctx)
   ctx.provide('typert' as never, { register: () => () => {} } as never)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPromptService)
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPromptService)
   return { ctx, liveTalk: new LiveTalkService(ctx) }
 }
 

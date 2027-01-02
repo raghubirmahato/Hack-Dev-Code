@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-tool-web",
   "description": "Model-facing web tools (web_search, web_fetch) over the Hack Dev Code web capability seam (ctx.web)",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
@@ -37,7 +37,9 @@
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
-    "@hackdevcode/dsh-web": "workspace:*"
+    "@hackdevcode/dsh-web": "workspace:*",
+    "@hackdevcode/dsh-fs": "workspace:*",
+    "@hackdevcode/dsh-attachment": "workspace:*"
   },
   "dependencies": {
     "@hackdevcode/dsh-output-retention": "workspace:*",
@@ -71,6 +73,8 @@
     "@hackdevcode/dsh-agent-preset-registry": "workspace:*",
     "@hackdevcode/dsh-credentials": "workspace:*",
     "@hackdevcode/dsh-agent-loop-testkit": "workspace:*",
-    "@hackdevcode/dsh-session-data-persisted": "workspace:*"
+    "@hackdevcode/dsh-session-data-persisted": "workspace:*",
+    "@hackdevcode/dsh-fs": "workspace:*",
+    "@hackdevcode/dsh-attachment": "workspace:*"
   }
 }

@@ -31,7 +31,7 @@ describe.skipIf(keys.length < 2)('Gemini key pool (live)', () => {
       return response
     })
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
+    await ctx.use(LlmRuntime)
     ctx.llm.registerAdapter(['google'], new PiAiAdapter({
       profiles: () => resolveProfiles({ google: { apiKeyEnv: 'GEMINI_POOL' } }),
       resolveApiKey: () => Promise.resolve(keyPool.next('GEMINI_POOL', stored)),

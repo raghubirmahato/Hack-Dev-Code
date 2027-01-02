@@ -25,7 +25,7 @@ async function setup() {
   const ctx = new Context()
   contexts.push(ctx)
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(Storage)
+  await ctx.use(Storage)
   const backend = new MemoryStorageBackend(new MemoryMediaPool())
   ctx.effect(() => ctx.storage.backend.register('fixture', backend))
   const facility = new DomainFacility(ctx, { backend: 'fixture' })
@@ -34,18 +34,19 @@ async function setup() {
     ctx.provide('storageDomain', facility)
     return async () => { await facility.closeAll(); unmount() }
   })
-  await ctx.plugin(GoalService)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.use(GoalService)
+  await ctx.use(AgentLoop, { agents: [] })
   let registry: ReturnType<typeof applyBootResume>
-  const mount = async () => ctx.plugin({ inject: ['storageDomain'], apply: (inner: Context) => { registry = applyBootResume(inner) } })
-  const plugin = await mount()
+  const mount = () => ctx.use({ inject: ['storageDomain'], apply: (inner: Context) => { registry = applyBootResume(inner) } })
+  const plugin = mount()
+  await plugin
   /** What the next start of the Host does: the module goes, its storage closes, and it is mounted again. */
   const startAgain = async (): Promise<void> => {
     await plugin.dispose()
     await vi.waitFor(() => { expect(facility.get('goal_boot_resume')).toBeUndefined() })
     await mount()
   }
-  const agent = await ctx.agentLoop.create(brandString<SessionId>(`boot-${String(Math.random())}`), { provider: 'mock', model: 'mock' })
+  const agent = (await ctx.agents.create({ sessionId: brandString<SessionId>(`boot-${String(Math.random())}`), agentOptions: { provider: 'mock', model: 'mock' } })).agent
   const recorded = async (): Promise<string[]> => {
     const domain = await registry
     return domain === undefined ? [] : [...domain.table('sessions').entries()].map(([id]) => id)
@@ -192,7 +193,7 @@ describe('goal boot resume', () => {
     const ctx = new Context()
     contexts.push(ctx)
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(Storage)
+    await ctx.use(Storage)
     const backend = new MemoryStorageBackend(new MemoryMediaPool())
     ctx.effect(() => ctx.storage.backend.register('fixture', backend))
     const facility = new DomainFacility(ctx, { backend: 'fixture' })
@@ -201,20 +202,20 @@ describe('goal boot resume', () => {
       ctx.provide('storageDomain', facility)
       return async () => { await facility.closeAll(); unmount() }
     })
-    await ctx.plugin(GoalService)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.use(GoalService)
+    await ctx.use(AgentLoop, { agents: [] })
     const presetsBySession = new Map<string, string>()
     ctx.provide('permissionPresets', {
       set: (session: { id: string }, preset: string) => { presetsBySession.set(session.id, preset) },
     } as never)
     let registry: ReturnType<typeof applyBootResume>
-    await ctx.plugin({
+    await ctx.use({
       inject: ['storageDomain'],
       apply: (inner: Context) => { registry = applyBootResume(inner, 'unattended-safe') },
     })
 
-    const resumedAgent = await ctx.agentLoop.create(brandString<SessionId>('boot-unattended'), { provider: 'mock', model: 'mock' })
-    const interactiveAgent = await ctx.agentLoop.create(brandString<SessionId>('interactive-session'), { provider: 'mock', model: 'mock' })
+    const resumedAgent = (await ctx.agents.create({ sessionId: brandString<SessionId>('boot-unattended'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
+    const interactiveAgent = (await ctx.agents.create({ sessionId: brandString<SessionId>('interactive-session'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
     presetsBySession.set(resumedAgent.session.id, 'danger-full-access')
     presetsBySession.set(interactiveAgent.session.id, 'danger-full-access')
 

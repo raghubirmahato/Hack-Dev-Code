@@ -86,7 +86,7 @@ async function harness(directory?: McpDirectoryControl): Promise<Customize> {
   const ctx = new Context()
   contexts.push(ctx)
   if (directory !== undefined) ctx.provide('mcpDirectory', directory)
-  await ctx.plugin(Customize)
+  await ctx.use(Customize)
   return ctx.get('customize') as Customize
 }
 

@@ -18,7 +18,7 @@ const ANSWER = [
   '|---|---|',
   '| 1 | 2 |',
   '',
-  'Done. 完成。',
+  'Done. \u5b8c\u6210\u3002',
 ].join('\n')
 
 /** Stream `ANSWER` in growing prefixes, then close with the whole answer. */

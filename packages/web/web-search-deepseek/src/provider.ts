@@ -8,6 +8,7 @@
 
 import { WebError } from '@hackdevcode/dsh-web'
 import type {
+  WebImageSearchResult,
   WebSearchProvider,
   WebSearchRequest,
   WebSearchResult,
@@ -201,7 +202,7 @@ export class DeepSeekSearchProvider implements WebSearchProvider {
   readonly id = DEEPSEEK_PROVIDER_ID
   /** Picker description: what this provider suits and what it costs or cannot do. */
   readonly description: NonNullable<WebSearchProvider['description']> = {
-    en: 'Slower, and every search uses extra model tokens. Requires a DeepSeek account or API key.',
+    en: 'Slower, and every search uses extra model tokens. Does not support image search. Requires a DeepSeek account or API key.',
   }
 
   /**
@@ -321,6 +322,19 @@ export class DeepSeekSearchProvider implements WebSearchProvider {
         : `DeepSeek returned an unprocessable response body: ${String(error)}`
       throw searchEndpointError(endpoint, message, error)
     }
+  }
+
+  /**
+   * Refuse an image search: native Messages search returns web pages only.
+   * @throws {@link WebError} `WEB_IMAGE_SEARCH_UNSUPPORTED`, telling the model which provider the user can select.
+   */
+  searchImages(): Promise<WebImageSearchResult> {
+    return Promise.reject(new WebError(
+      'Image search is not available with the selected search provider, DeepSeek server-side search. Guide the user to'
+      + ' Plugins > Built-in plugin settings > Web search and fetch, and select DeepSeek Search API under Search. Only the'
+      + ' user should change the provider.',
+      'WEB_IMAGE_SEARCH_UNSUPPORTED',
+    ))
   }
 
   /**

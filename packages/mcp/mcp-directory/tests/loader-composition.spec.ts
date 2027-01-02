@@ -72,13 +72,13 @@ describe('App Control through a real Loader composition', () => {
     ].join('\n'))
 
     context = new Context()
-    await context.plugin(MemorySessionDataService)
-    await context.plugin(SessionProjectionRegistry)
-    await context.plugin(SystemPrompt)
-    await context.plugin(ToolRuntime)
-    await context.plugin(NativeToolRegistry)
+    await context.use(MemorySessionDataService)
+    await context.use(SessionProjectionRegistry)
+    await context.use(SystemPrompt)
+    await context.use(ToolRuntime)
+    await context.use(NativeToolRegistry)
     context.baseUrl = pathToFileURL(root).href + '/'
-    await context.plugin(Loader)
+    await context.use(Loader)
     context.loader.builtins.include = Include
     context.loader.internal = moduleTableLoader(new Map<string, unknown>([['@hackdevcode/dsh-mcp-directory', Directory]]))
     await context.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })

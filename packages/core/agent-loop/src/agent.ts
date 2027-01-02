@@ -15,7 +15,7 @@ import type {
   ModelSelectionProjectionState,
   InboxTarget,
   PreStepDecision,
-  RequestErrorAction,
+  RequestFinishAction,
 } from '@hackdevcode/dsh-agent'
 import { AgentModel, agentEvents, assembleContextFor } from '@hackdevcode/dsh-agent'
 import type { GenerateOptions, LlmCallConfig, Message, PreparedLlmCall } from '@hackdevcode/dsh-llm'
@@ -74,7 +74,7 @@ type PreparedStep =
     toolStep: ToolStep
   }
 
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     'agent-loop': { kind: 'agent-loop' }
   }
@@ -111,7 +111,7 @@ const TEXT_TOOL_CALL = new RegExp([
   String.raw`<\|tool_call>`,
   String.raw`<\|"\|>`,
   String.raw`<\|?tool[▁_]calls?[▁_]begin\|?>`,
-  '<｜tool▁calls?▁begin｜>',
+  '<\uff5ctool▁calls?▁begin\uff5c>',
   String.raw`^\s*\{\s*"(name|tool|function)"\s*:\s*"[\w.-]+"\s*,\s*"(arguments|parameters|args|input)"\s*:`,
 ].join('|'), 'mu')
 
@@ -252,6 +252,11 @@ export class ReactLoopAgent implements Agent {
 
   inject(input: UserMessage): void {
     this.send(input, 'next-step', false)
+  }
+
+  wake(): void {
+    if (!this.inbox.hasPending || this.lifetimeSignal.aborted) return
+    this.wakeDriver(this.phase.kind !== 'idle' && this.phase.abort.signal.aborted)
   }
 
   cancel(cause: AgentCancelCause, options: CancelOptions = {}): void {
@@ -543,7 +548,9 @@ export class ReactLoopAgent implements Agent {
         (frame) => { this.dispatch.emit('agent/assistant-stream', { frame }) },
       )
       let started = false
+      let action: RequestFinishAction
       try {
+        const startTime = Date.now()
         const stream = preparedCall?.stream(request) ?? this.loopCtx.llm.stream(request)
         signal.throwIfAborted()
         live.start()
@@ -552,9 +559,33 @@ export class ReactLoopAgent implements Agent {
           signal.throwIfAborted()
           live.push(chunk)
         }
+        const endTime = Math.max(startTime, Date.now())
+        signal.throwIfAborted()
+        const finish = live.finish
+        if (finish.kind === 'error' || finish.kind === 'aborted') {
+          live.settle(
+            'assistant/attempt',
+            () => this.session.append('assistant/attempt', { turn, step, stream: live.stream }).seq,
+          )
+        }
+        action = await this.dispatch.waterfall(
+          'agent/request-finish', {
+            turn,
+            step,
+            attemptId: live.attemptId,
+            config,
+            reason: finish,
+            ...live.usage === undefined ? {} : { usage: live.usage },
+            startTime,
+            endTime,
+            retryPolicy: preparedCall?.retryPolicy,
+            signal,
+          },
+          () => Promise.resolve<RequestFinishAction>(undefined),
+        )
         signal.throwIfAborted()
       } catch (error: unknown) {
-        if (!started) throw error
+        if (!started || live.ended) throw error
         try {
           if (signal.aborted) {
             const content = live.interruptedBlocks()
@@ -596,29 +627,20 @@ export class ReactLoopAgent implements Agent {
         throw error
       }
       try {
-        const finish = live.finish
-        if (finish.kind === 'error' || finish.kind === 'aborted') {
-          live.settle(
-            'assistant/attempt',
-            () => this.session.append('assistant/attempt', { turn, step, stream: live.stream }).seq,
-          )
-          const action = await this.dispatch.waterfall(
-            'agent/request-error', {
-              turn,
-              step,
-              provider: request.provider,
-              failure: finish.failure,
-              retryPolicy: preparedCall?.retryPolicy,
-              signal,
-            },
-            () => Promise.resolve<RequestErrorAction>(undefined),
-          )
-          signal.throwIfAborted()
-          if (action?.kind !== 'retry') {
-            throw LlmError.fromFailure(finish.failure)
+        if (action?.kind === 'retry') {
+          if (!live.ended) {
+            live.settle(
+              'assistant/attempt',
+              () => this.session.append('assistant/attempt', { turn, step, stream: live.stream }).seq,
+            )
           }
+          signal.throwIfAborted()
+          await action.beforeResend?.()
+          signal.throwIfAborted()
           continue
         }
+        const finish = live.finish
+        if (finish.kind === 'error' || finish.kind === 'aborted') throw LlmError.fromFailure(finish.failure)
 
         const message = createAssistantMessage({
           content: live.blocks(),

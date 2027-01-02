@@ -34,8 +34,6 @@
           name: '@hackdevcode/dsh-cua-macos'
           inject: [cuaEnabled]
           disabled: !!js process.platform !== 'darwin'
-          config:
-            agentPreset: ptc
         # The Windows desktop driver follows the Computer use switch.
         - id: cua-driver
           name: '@hackdevcode/dsh-computer-use-cua-driver-native'
@@ -46,8 +44,6 @@
           name: '@hackdevcode/dsh-cua-windows'
           inject: [cuaEnabled]
           disabled: true
-          config:
-            agentPreset: ptc
         - id: frame-forwarding
           name: '@hackdevcode/dsh-frame-forwarding'
           inject: [cuaEnabled]

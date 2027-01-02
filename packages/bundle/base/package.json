@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-base",
   "description": "The shared dsh core as a profile bundle: the first patch layer of base-backed profiles, inserting core rows over the empty profile root",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
@@ -73,6 +73,7 @@
     "@hackdevcode/dsh-goal-round-driver": "workspace:*",
     "@hackdevcode/dsh-hmr": "workspace:*",
     "@hackdevcode/dsh-jobs-local": "workspace:*",
+    "@hackdevcode/dsh-auxiliary-model": "workspace:*",
     "@hackdevcode/dsh-llm": "workspace:*",
     "@hackdevcode/dsh-llm-deepseek-account": "workspace:*",
     "@hackdevcode/dsh-llm-deepseek-api-key": "workspace:*",
@@ -100,6 +101,7 @@
     "@hackdevcode/dsh-self-improve": "workspace:*",
     "@hackdevcode/dsh-session-checkpoint-policy": "workspace:*",
     "@hackdevcode/dsh-session-data-persisted": "workspace:*",
+    "@hackdevcode/dsh-session-environment": "workspace:*",
     "@hackdevcode/dsh-session-log-deepseek": "workspace:*",
     "@hackdevcode/dsh-session-persistence-jsonl": "workspace:*",
     "@hackdevcode/dsh-session-persistence-sqlite": "workspace:*",
@@ -159,7 +161,8 @@
     "@hackdevcode/dsh-website-playbooks": "workspace:*",
     "@hackdevcode/dsh-workflow-ptc": "workspace:*",
     "@hackdevcode/dsh-working-directory": "workspace:*",
-    "@hackdevcode/dsh-working-directory-context": "workspace:*"
+    "@hackdevcode/dsh-working-directory-context": "workspace:*",
+    "@hackdevcode/dsh-session-search-sqlite": "workspace:*"
   },
   "peerDependencies": {
     "@hackdevcode/cordis": "workspace:~"

@@ -19,9 +19,9 @@ declare module '@hackdevcode/cordis' {
 /** A context that injects `counter`, once the service is up. */
 async function injected(): Promise<{ root: Context; child: Context }> {
   const root = new Context()
-  await root.plugin(Counter)
+  await root.use(Counter)
   let child: Context | undefined
-  await root.plugin({ inject: ['counter'], apply(ctx: Context) { child = ctx } })
+  await root.use({ inject: ['counter'], apply(ctx: Context) { child = ctx } })
   if (child === undefined) throw new Error('the injecting plugin did not start')
   return { root, child }
 }
@@ -63,7 +63,7 @@ describe('Cordis service reads', () => {
   it('still throw the error with the reader\'s stack when a service is not injected', async () => {
     const { root } = await injected()
     let caught: unknown
-    await root.plugin({
+    await root.use({
       apply(ctx: Context) {
         try {
           void ctx.counter
@@ -81,7 +81,7 @@ describe('Cordis service reads', () => {
   it('give the error to an accessor that declares it and to internal/get listeners', async () => {
     const { root, child } = await injected()
     const seen: unknown[] = []
-    root.reflect.accessor('probe', { get(_receiver, error) { seen.push(error); return 'probe value' } })
+    root[Context.services].accessor('probe', { get(_receiver, error) { seen.push(error); return 'probe value' } })
     expect(Reflect.get(child, 'probe')).toBe('probe value')
     expect(seen[0]).toBeInstanceOf(Error)
     const names: string[] = []

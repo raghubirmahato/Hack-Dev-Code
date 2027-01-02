@@ -5,8 +5,8 @@ import { Context, Service } from '@hackdevcode/cordis'
 import z from '@hackdevcode/schemastery'
 import { errorChain, type MessageSource } from '@hackdevcode/dsh-llm'
 import type {} from '@hackdevcode/dsh-client-file-upload'
-import type { SessionId } from '@hackdevcode/dsh-session'
-import type { SessionObservation } from '@hackdevcode/dsh-session-query'
+import type { Session, SessionId } from '@hackdevcode/dsh-session'
+import type { SessionObservation, SessionRecord } from '@hackdevcode/dsh-session-query'
 import { Remote, RemoteError, TypertRemoteService, principalOf } from '@hackdevcode/dsh-typert-protocol'
 import { canonicalClientTimeZone } from '@hackdevcode/dsh-util-time'
 import { assertNever } from '@hackdevcode/dsh-util-values'
@@ -43,12 +43,12 @@ import type {
   SessionProjectionFrame, SessionStateRequest, SessionState, SessionWaitRequest, SessionWaitValue,
   SessionPromptRequest,
   SessionPromptValue,
-  SessionDeleteRequest,
-  SessionDeleteValue,
   SessionRenameRequest,
   SessionRenameValue,
-  SessionSearchRequest,
-  SessionSearchValue,
+  SessionResumeQueueRequest,
+  SessionResumeQueueValue,
+  SessionSearchFrame,
+  SessionSearchStreamRequest,
   SessionSelectModelRequest,
   SessionSelectModelValue,
   SessionProjectionsRequest,
@@ -81,10 +81,16 @@ export interface Config {
    * Agent is released from memory; it resumes on its next use. `0` keeps every opened Session loaded. Defaults to `30`.
    */
   readonly releaseIdleSessionsAfterMinutes?: number
+  /** Maximum hits requested per expanded continuation window in `session/searchStream`. Defaults to 100. */
+  readonly searchExpandedLimit?: number
 }
 
 /** Deployment policy after schema defaults have been applied. */
-type ResolvedConfig = Config & { readonly listWorkSliceMs: number; readonly releaseIdleSessionsAfterMinutes: number }
+type ResolvedConfig = Config & {
+  readonly listWorkSliceMs: number
+  readonly releaseIdleSessionsAfterMinutes: number
+  readonly searchExpandedLimit: number
+}
 
 /** Host service backing the generated `ctx.remote.session` namespace. */
 export class SessionController extends TypertRemoteService {
@@ -107,6 +113,7 @@ export class SessionController extends TypertRemoteService {
     nativeOpen: z.never().description('Moved to the workspace-files plugin configuration.'),
     listWorkSliceMs: z.natural().min(1).default(16),
     releaseIdleSessionsAfterMinutes: z.natural().default(30),
+    searchExpandedLimit: z.natural().min(1).max(1_000).default(100),
   })
 
   private historyController!: HistoryController
@@ -119,7 +126,11 @@ export class SessionController extends TypertRemoteService {
   private listState!: ApiSessionList
   private readonly listWorkSliceMs: number
   private readonly releaseIdleSessionsAfterMinutes: number
+  private readonly searchExpandedLimit: number
   private readonly promotions = new Set<Promise<void>>()
+  private readonly releases = new Set<Promise<void>>()
+  /** The latest release of each Session whose stored record is being read; a deletion removes the entry. */
+  private readonly pendingReleases = new Map<SessionId, symbol>()
 
   /**
    * @param ctx - Host context containing the Session capability assembly.
@@ -130,6 +141,7 @@ export class SessionController extends TypertRemoteService {
     const resolved = SessionController.Config(config)
     this.listWorkSliceMs = resolved.listWorkSliceMs
     this.releaseIdleSessionsAfterMinutes = resolved.releaseIdleSessionsAfterMinutes
+    this.searchExpandedLimit = resolved.searchExpandedLimit
   }
 
   protected async [Service.init](): Promise<void> {
@@ -154,30 +166,47 @@ export class SessionController extends TypertRemoteService {
     ctx.effect(() => async () => {
       await Promise.allSettled([...this.promotions])
     }, 'session-controller.promotions')
+    ctx.effect(() => async () => {
+      await Promise.allSettled([...this.releases])
+    }, 'session-controller.releases')
     // Assistant-stream observation must be live before the list read yields: an Agent's
     // opening frame arriving during that await would otherwise have no listener.
     this.historyController = new HistoryController(ctx)
     this.stateController = new StateController(ctx, this.historyController)
     this.webController = new WebController(ctx, this.historyController, (observation) => { this.promote(observation) })
-    this.listState = new ApiSessionList(ctx, this.listWorkSliceMs)
+    this.listState = new ApiSessionList(ctx, this.listWorkSliceMs, this.searchExpandedLimit)
     await this.commands.initialize()
-    ctx.fiber.assertActive()
+    ctx.fiber.assertLive()
     await this.listState.initialize()
-    ctx.fiber.assertActive()
-    ctx.plugin(SessionMediaReferences)
-    ctx.plugin(SessionSkillCatalog)
+    ctx.fiber.assertLive()
+    ctx.use(SessionMediaReferences)
+    ctx.use(SessionSkillCatalog)
     // An archived Session, or a subagent descendant of one, runs no model step
     // until it is restored; what it still runs is stopped by the owners that
     // answer the Workspace registry's archive-admission events.
-    ctx.plugin(ArchivedSessionGate)
+    ctx.use(ArchivedSessionGate)
 
     ctx.on('session/created', (session) => {
       ctx.emit('api-session/added', this.listState.summaryFor(session))
     })
+    // A Session leaving the Host registry stays listed, as a cold row, while
+    // storage holds a listable record of it; otherwise clients drop it.
     ctx.on('session/disposed', (session) => {
       // Releasing an idle Session frees its memory; it is not a deletion.
       if (this.agents.isReleasing(session.id)) return
-      ctx.emit('api-session/removed', session.id)
+      const task = this.publishRelease(session)
+      this.releases.add(task)
+      void task.finally(() => { this.releases.delete(task) })
+    })
+    // A stop, for archive or deletion, releases the Agents this controller
+    // holds; a later open resumes them. Deleted members, including Sessions
+    // that were never live, leave client lists.
+    ctx.on('workspace/session-stop', ({ sessionIds }) => this.agents.release(sessionIds))
+    ctx.on('workspace/session-deleted', ({ sessionIds }) => {
+      for (const sessionId of sessionIds) {
+        this.pendingReleases.delete(sessionId)
+        ctx.emit('api-session/removed', sessionId)
+      }
     })
     const publishAgentAvailability = ({ agent }: { agent: Agent }): undefined => {
       if (ctx.sessions.get(agent.id) === agent.session) {
@@ -196,6 +225,36 @@ export class SessionController extends TypertRemoteService {
       if (event.type !== 'user/message' || event.data.source.kind !== 'user') return
       ctx.emit('api-session/activity', session.id, event.time)
     })
+  }
+
+  /**
+   * Publish the list change for a Session that left the Host registry.
+   * A stored record with a working directory is re-listed cold; a Session
+   * storage does not hold is deleted for clients. A failed storage read
+   * publishes nothing, so the unavailable row that `agent/disposed` published
+   * stays. Nothing is published either when, during the read, a deletion
+   * announced the Session, which already published `api-session/removed`, or
+   * the Session was released again, which publishes from its own read.
+   * @param session - Session that left the registry.
+   */
+  private async publishRelease(session: Session): Promise<void> {
+    const release = Symbol(session.id)
+    this.pendingReleases.set(session.id, release)
+    let current = false
+    let record: Pick<SessionRecord, 'header' | 'formatStatus'> | undefined
+    try {
+      record = await this.ctx.get('sessionPersistence')?.stat(session.id)
+    } catch (error) {
+      this.ctx.logger.warn(`session-controller: reading stored Session "${session.id}" after release failed: ${errorChain(error)}`)
+      return
+    } finally {
+      current = this.pendingReleases.get(session.id) === release
+      if (current) this.pendingReleases.delete(session.id)
+    }
+    // Teardown disposes every Session; no client listens once this scope stops.
+    if (!current || !this.ctx.fiber.isReady || this.ctx.sessions.get(session.id) !== undefined) return
+    if (record?.header.cwd === undefined) this.ctx.emit('api-session/removed', session.id)
+    else this.ctx.emit('api-session/added', this.listState.summarizeCold(record))
   }
 
   /**
@@ -237,17 +296,23 @@ export class SessionController extends TypertRemoteService {
   }
 
   /**
-   * Search visible Session content without resuming an Agent. A non-owner
-   * receives only the hits whose Session `allows()` admits; `hasMore`
-   * describes the bounded result before that filtering.
-   * @param request - literal message-content query.
-   * @param signal - cancellation for list and search reads.
-   * @returns authorized bounded Session search results.
+   * Stream ranked Session search hits as the index finds them, without resuming an Agent. A
+   * non-owner receives only the hits whose Session `allows()` admits; `hasMore` describes the
+   * bounded result before that filtering.
+   * @param request - search text, archived-Session choice, and follow-up `expanded`, `seen`, and `continuation` options.
+   * @param signal - cancellation owned by the Remote stream carrier.
+   * @returns authorized `matches` batches followed by one `done` frame.
    */
-  @Remote('search')
-  async search(request: SessionSearchRequest, signal: AbortSignal): Promise<SessionSearchValue> {
-    const result = await this.listState.search(request.query, signal)
-    return { ...result, items: result.items.filter(item => this.ctx.remoteAccess.allows({ kind: 'session', id: item.sessionId })) }
+  @Remote({ mode: 'stream' })
+  async *searchStream(request: SessionSearchStreamRequest, signal: AbortSignal): AsyncIterable<SessionSearchFrame> {
+    for await (const frame of this.listState.searchStream(request, signal)) {
+      if (frame.type === 'done') {
+        yield frame
+        continue
+      }
+      const items = frame.items.filter(item => this.ctx.remoteAccess.allows({ kind: 'session', id: item.sessionId }))
+      if (items.length > 0) yield { type: 'matches', items }
+    }
   }
 
   /**
@@ -278,16 +343,6 @@ export class SessionController extends TypertRemoteService {
   @Remote('rename')
   rename(request: SessionRenameRequest): Promise<SessionRenameValue> {
     return this.commands.rename(request)
-  }
-
-  /**
-   * Delete one Session permanently, with the subagent Sessions it started.
-   * @param request - the Session to delete.
-   * @returns the deleted Session identities, the requested Session last.
-   */
-  @Remote('delete')
-  delete(request: SessionDeleteRequest): Promise<SessionDeleteValue> {
-    return this.commands.delete(request)
   }
 
   /**
@@ -369,6 +424,16 @@ export class SessionController extends TypertRemoteService {
   @Remote('updateQueue')
   updateQueue(request: SessionUpdateQueueRequest): Promise<SessionUpdateQueueValue> {
     return this.commands.updateQueue(request)
+  }
+
+  /**
+   * Wake an idle Agent to consume its already-pending inbox in original order, resuming a cold Agent first.
+   * @param request - target Session.
+   * @returns acknowledgement that queue resumption was admitted.
+   */
+  @Remote('resumeQueue')
+  resumeQueue(request: SessionResumeQueueRequest): Promise<SessionResumeQueueValue> {
+    return this.commands.resumeQueue(request)
   }
 
   /**

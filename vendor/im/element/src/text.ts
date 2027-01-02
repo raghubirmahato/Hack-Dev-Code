@@ -76,7 +76,7 @@ function inputText(node: Node) {
 
 /** A select lists what could have been chosen, so the reader sees the options a click would have offered. */
 function selectText(node: Node) {
-  const head = node.attrs.placeholder ?? '选择'
+  const head = node.attrs.placeholder ?? '\u9009\u62e9'
   const labels = (node.children as Node[])
     .filter(child => child.type === 'option')
     .map(option => children(option) || String(option.attrs.value ?? ''))

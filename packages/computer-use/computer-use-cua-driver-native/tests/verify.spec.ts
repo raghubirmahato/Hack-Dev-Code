@@ -48,11 +48,11 @@ let ctx: Context
 
 beforeEach(async () => {
   ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
 })
 
 afterEach(async () => {
@@ -61,7 +61,7 @@ afterEach(async () => {
 })
 
 async function mount(backend: DisplayBackend): Promise<void> {
-  await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+  await ctx.use({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
 }
 
 function call(name: string, args: Record<string, unknown>) {

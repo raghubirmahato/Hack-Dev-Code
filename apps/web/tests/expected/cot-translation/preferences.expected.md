@@ -1,46 +1,53 @@
-- heading "Machine translation of reasoning" [level=3]
-- text: v{{version}} Experimental
-- paragraph: Translates expanded Think rows into your chosen language as the agent writes them, and View original switches back.
+- heading "思考过程机器翻译" [level=3]
+- text: v{{version}} 实验性
+- paragraph: 智能体输出时，把展开的“思考”行翻译成你选择的语言，点击“查看原文”可切换回原文。
 - status
-- switch "Enable Machine translation of reasoning" [checked]: Disable
-- button "Uninstall Machine translation of reasoning" [disabled]: Uninstall
-- img "An expanded Think row translated from Chinese into English, with a View original button"
-- tablist "Machine translation of reasoning":
-  - tab "Settings" [selected]
-- tabpanel "Settings":
-  - paragraph: Expanded reasoning is sent to the selected service. It may contain private code or conversation details.
-  - paragraph: Bing and Google need no translation login or API key. Their anonymous endpoints may reject or limit requests.
-  - text: Translation service
-  - combobox "Translation service":
+- switch "启用 思考过程机器翻译" [checked]: 停用插件
+- img "展开的思考行从英文翻译成中文，并显示“查看原文”按钮"
+- tablist "思考过程机器翻译":
+  - tab "设置" [selected]
+- tabpanel "设置":
+  - paragraph: 展开的思考内容会发送给所选翻译服务，可能包含私有代码或对话细节。
+  - paragraph: Bing 和 Google 翻译无需额外登录或 API key，但匿名接口可能拒绝或限制请求
+  - text: 翻译服务
+  - combobox "翻译服务":
     - option "Bing" [selected]
     - option "Google"
-  - text: Target language
-  - textbox "Target language":
+    - option "所选模型"
+  - paragraph: 将翻译服务设为“所选模型”并保存后，翻译模型设置才会生效
+  - text: 目标语言
+  - textbox "目标语言":
     - /placeholder: ""
     - text: auto
-  - paragraph: auto follows the UI language; language codes such as zh, en, and ja also work.
-  - button "Save" [disabled]
-  - heading "Components" [level=4]
-  - text: 2 total
+  - paragraph: auto 使用界面语言；也可填写语言代码，例如 zh、en、ja
+  - button "保存" [disabled]
+  - region "模型":
+    - heading "模型" [level=3]
+    - paragraph: 辅助模型在「设置 → 模型」中指定。主模型跟随当前对话，推理等级按默认主模型预览。实际模型不支持所选等级时，任务会失败。
+    - text: 翻译
+    - button "翻译": 使用辅助模型
+    - button "翻译 · 推理等级" [disabled]: 默认
+  - heading "包含的组件" [level=4]
+  - text: 共 2 个
   - list:
     - listitem:
-      - text: Translation service Translate text and reuse translations saved in the session.
+      - text: 翻译服务 提供机器翻译，并复用会话中已保存的翻译结果。
       - code: translator
       - code: "@hackdevcode/dsh-experimental-translator"
-      - text: Running
-      - switch "Enable component Translation service" [checked]
+      - text: 运行中
+      - switch "启用组件 翻译服务" [checked]
     - listitem:
-      - text: Machine translation of reasoning Display expanded reasoning in another language using machine translation.
+      - text: 思考过程机器翻译 将展开的思考内容机器翻译为其他语言。
       - code: cot-translation
       - code: "@hackdevcode/dsh-experimental-client-ui-cot-translation"
-      - text: Running
-      - switch "Enable component Machine translation of reasoning" [checked]
+      - text: 运行中
+      - switch "启用组件 思考过程机器翻译" [checked]
 - complementary:
-  - heading "Version information" [level=4]
-  - term: Current version
+  - heading "版本信息" [level=4]
+  - term: 当前版本
   - definition: {{version}}
-  - term: Code source
-  - definition: Built in
-  - term: Package name
+  - term: 代码来源
+  - definition: 内置
+  - term: 包名
   - definition:
     - code: "@hackdevcode/dsh-experimental-cot-translation-bundle"

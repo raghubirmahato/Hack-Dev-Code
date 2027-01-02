@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-experimental-session-search",
   "description": "Give agents tools to search and read earlier sessions from the current workspace.",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "icon": "./icon.svg",
   "publishConfig": {
     "access": "public"
@@ -38,12 +38,10 @@
   "license": "MIT",
   "dsh": {
     "bundle": {
-      "patch": "./cordis.patch.yml",
-      "listedByDefault": false
+      "patch": "./cordis.patch.yml"
     }
   },
   "dependencies": {
-    "@hackdevcode/dsh-session-query-sqlite": "workspace:*",
     "@hackdevcode/dsh-tool-session-query": "workspace:*"
   },
   "peerDependencies": {

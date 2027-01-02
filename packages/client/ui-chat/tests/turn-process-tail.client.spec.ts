@@ -1,7 +1,8 @@
 /** Turn-node Locations and Assistant messages across partial windows and transient retirement. */
 import { describe, expect, it } from 'vitest'
 import { brandString } from '@hackdevcode/dsh-brand'
-import { createAssistantMessage, createToolResultMessage, type LlmAttemptId, type ToolCallId } from '@hackdevcode/dsh-llm'
+import { createAssistantMessage, createToolResultMessage } from '@hackdevcode/dsh-llm/src/message.ts'
+import type { LlmAttemptId, ToolCallId } from '@hackdevcode/dsh-llm/types'
 import { AssistantStreamAccumulator } from '@hackdevcode/dsh-llm/assistant-stream'
 import { SessionSeq, type SessionEvent } from '@hackdevcode/dsh-session/types'
 import type {

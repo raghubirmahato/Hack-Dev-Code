@@ -88,7 +88,8 @@ export async function remoteDebuggingAllowed(userDataDir: string, timeoutMs = 80
  * @returns true when the browser named in the folder answered.
  */
 export async function startedBrowserAnswers(userDataDir: string, timeoutMs = 3_000): Promise<boolean> {
-  if (!await remoteDebuggingAllowed(userDataDir)) return false
+  // A browser that is only slow, as after the computer slept, may also be slow to accept the connection.
+  if (!await remoteDebuggingAllowed(userDataDir, timeoutMs)) return false
   try {
     const endpoint = new URL(await readChromeEndpoint(userDataDir))
     const response = await fetch(`http://${endpoint.host}/json/version`, { signal: AbortSignal.timeout(timeoutMs) })

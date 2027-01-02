@@ -131,11 +131,11 @@ describe('desktop_playbook tool', () => {
   beforeEach(async () => {
     playbooksDir = await mkdtemp(join(tmpdir(), 'dsh-playbooks-tool-'))
     ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
   })
 
   afterEach(async () => {
@@ -198,7 +198,7 @@ describe('desktop_playbook tool', () => {
   }
 
   async function mount(backend: DisplayBackend): Promise<void> {
-    await ctx.plugin({
+    await ctx.use({
       inject: ['tools'],
       apply: (inner: Context) => {
         registerDisplayTools(inner, backend, undefined, { playbooksDir })

@@ -7,7 +7,7 @@ import type { SessionId } from '@hackdevcode/dsh-session'
 import { defineContentToolFixture } from '@hackdevcode/dsh-tool-testkit'
 import { makeBridgeHarness, textResponse, type BridgeHarness } from './harness.ts'
 
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     'test': { kind: 'test' } & ContextFormed
   }

@@ -17,6 +17,7 @@
         # only these three also lets tinyasr transcribe English and Hindi; Whisper then only helps out.
         languageCandidates: [en, hi, ne]
     - id: speech-to-text-sensevoice
+      disabled: !!js process.platform === 'win32' && process.arch === 'arm64'
       name: '@hackdevcode/dsh-experimental-speech-to-text-sensevoice'
       config:
         dataRoot: !!js dshHomePath('speech-to-text', 'sensevoice')

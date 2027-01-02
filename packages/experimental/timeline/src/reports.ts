@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import type { Context } from '@hackdevcode/cordis'
 import type {} from '@hackdevcode/cordis-plugin-loader'
+import { AuxiliaryModel } from '@hackdevcode/dsh-auxiliary-model'
 import type { Agent } from '@hackdevcode/dsh-agent'
 import type { GenerateOptions } from '@hackdevcode/dsh-llm'
 import { newId, reportId } from './records.ts'
@@ -70,6 +71,13 @@ function rollupBatch(
  * @param owns - whether this installation owns the agent's planning tools.
  */
 export function installReports(ctx: Context, config: Config, storage: TimelineStorage, owns: OwnsAgent): void {
+  const slot = AuxiliaryModel.bindSlot(ctx, {
+    id: 'timeline-report', defaultModel: 'auxiliary', defaultEffort: 'lowest', notice: 'history',
+    label: {
+      en: 'Timeline reports', zh: '\u65f6\u95f4\u7ebf\u62a5\u544a', ja: '\u30bf\u30a4\u30e0\u30e9\u30a4\u30f3\u30ec\u30dd\u30fc\u30c8', de: 'Zeitleistenberichte',
+      es: 'Informes de cronología', fr: 'Rapports chronologiques', pt: 'Relatórios da linha do tempo', ru: '\u041e\u0442\u0447\u0451\u0442\u044b \u0445\u0440\u043e\u043d\u043e\u043b\u043e\u0433\u0438\u0438',
+    },
+  })
   const work = new Map<Agent['session']['id'], Work>()
   const pending = new Set<Promise<Outcome>>()
   const disabled = new Error('Timeline interval reports disabled')
@@ -182,6 +190,7 @@ export function installReports(ctx: Context, config: Config, storage: TimelineSt
           ctx.llm,
           {
             draft: report,
+            slot,
             request: snapshot.request,
             previous: stateOf(entry).view.reports.findLast(
               item => item.level === 0 && item.end <= report.start,
@@ -249,7 +258,6 @@ export function installReports(ctx: Context, config: Config, storage: TimelineSt
         uiLanguage: config.uiLanguage,
         levelPrompts: config.levelPrompts,
         reportMaxTokens: config.reportMaxTokens,
-        ...(config.reportReasoningEffort === undefined ? {} : { reportReasoningEffort: config.reportReasoningEffort }),
         summaryPrompt: config.summaryPrompt,
         maxResponseBytes: config.maxResponseBytes,
       }

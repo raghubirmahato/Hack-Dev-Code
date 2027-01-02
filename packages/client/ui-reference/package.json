@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-ui-reference",
   "description": "Unified Web @file and @session reference source",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
@@ -35,7 +35,7 @@
         "@hackdevcode/dsh-client-locale",
         "@hackdevcode/dsh-client-ui-conversation",
         "@hackdevcode/dsh-client-ui-renderer",
-        "@hackdevcode/dsh-client-ui-input-trigger",
+        "@hackdevcode/dsh-client-input-trigger",
         "@hackdevcode/dsh-client-ui-sidebar-right",
         "@hackdevcode/dsh-client-ui-context-menu"
       ],
@@ -60,7 +60,7 @@
     "@hackdevcode/dsh-client-test-runtime": "workspace:*",
     "@hackdevcode/dsh-client-ui-conversation": "workspace:*",
     "react": "^19.3.1",
-    "@hackdevcode/dsh-client-ui-input-trigger": "workspace:*",
+    "@hackdevcode/dsh-client-input-trigger": "workspace:*",
     "@hackdevcode/dsh-client-ui-primitives": "workspace:*",
     "@hackdevcode/dsh-client-ui-renderer": "workspace:*",
     "@hackdevcode/dsh-client-ui-slots": "workspace:*",
@@ -70,6 +70,7 @@
     "@hackdevcode/dsh-session-reference": "workspace:*",
     "@hackdevcode/dsh-typert-protocol": "workspace:*",
     "@hackdevcode/dsh-util-workspace-path": "workspace:*",
+    "@hackdevcode/dsh-working-directory": "workspace:*",
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-client-ui-sidebar-right": "workspace:*",
     "@hackdevcode/dsh-client-ui-context-menu": "workspace:*"

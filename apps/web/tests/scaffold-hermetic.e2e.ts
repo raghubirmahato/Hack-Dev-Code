@@ -80,10 +80,10 @@ it('requires a fixed browser clock for snapshots of visible Forge review comment
   const browser = await chromium.launch()
   try {
     const page = await browser.newPage()
-    await page.setContent('<main>Written 2 h ago<article data-forge-thread-comment hidden>刚刚</article></main>')
+    await page.setContent('<main>Written 2 h ago<article data-forge-thread-comment hidden>\u521a\u521a</article></main>')
     await expect(captureStableAria(page, 'main', '/workspace')).resolves.toContain('Written 2 h ago')
 
-    await page.setContent('<main><article data-forge-thread-comment>刚刚</article></main>')
+    await page.setContent('<main><article data-forge-thread-comment>\u521a\u521a</article></main>')
     for (const selector of ['main', 'article']) {
       await expect(captureStableAria(page, selector, '/workspace')).rejects.toThrow('visible Forge review comments')
     }
@@ -92,8 +92,8 @@ it('requires a fixed browser clock for snapshots of visible Forge review comment
     await page.clock.setFixedTime(WEB_FIXTURE_TIME + 60_000)
     await expect(captureStableAria(page, 'main', '/workspace', options)).rejects.toThrow('page.clock.setFixedTime')
     await page.clock.setFixedTime(WEB_FIXTURE_TIME)
-    await page.setContent('<main><article data-forge-thread-comment>1 个月前</article></main>')
-    await expect(captureStableAria(page, 'main', '/workspace', options)).resolves.toContain('1 个月前')
+    await page.setContent('<main><article data-forge-thread-comment>1 \u4e2a\u6708\u524d</article></main>')
+    await expect(captureStableAria(page, 'main', '/workspace', options)).resolves.toContain('1 \u4e2a\u6708\u524d')
   } finally {
     await browser.close()
   }

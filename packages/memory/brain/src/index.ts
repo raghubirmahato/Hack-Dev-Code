@@ -41,7 +41,7 @@ declare module '@hackdevcode/cordis' {
   }
 }
 
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     /**
      * What a request brought to mind: passages of studied sources, facts and playbooks.

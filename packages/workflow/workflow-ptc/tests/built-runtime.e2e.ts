@@ -34,12 +34,12 @@ import { createLiveSession, MemorySessionDataService, registerTestAgent } from '
 const ctx = new Context()
 try {
   for (const name of ['session-store', 'session-projection', 'agent', 'system-prompt', 'fs-local', 'working-directory', 'subprocess-local', 'sandbox-local']) {
-    await ctx.plugin((await import('@hackdevcode/dsh-' + name)).default, {})
+    await ctx.use((await import('@hackdevcode/dsh-' + name)).default, {})
   }
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin((await import('@hackdevcode/dsh-sandbox-policy')).default, { mode: 'read-only', workspaceRoot: process.argv[2] })
-  await ctx.plugin((await import('@hackdevcode/dsh-ptc-runtime-node')).default, {})
-  await ctx.plugin((await import('@hackdevcode/dsh-subagent')).default, {})
+  await ctx.use(MemorySessionDataService)
+  await ctx.use((await import('@hackdevcode/dsh-sandbox-policy')).default, { mode: 'read-only', workspaceRoot: process.argv[2] })
+  await ctx.use((await import('@hackdevcode/dsh-ptc-runtime-node')).default, {})
+  await ctx.use((await import('@hackdevcode/dsh-subagent')).default, {})
   let selectedStarts = 0
   ctx.subagents.registerProvider({
     name: 'built-selected',
@@ -54,7 +54,7 @@ try {
       }
     },
   })
-  await ctx.plugin(PtcWorkflowEngine, { provider: 'must-not-be-used' })
+  await ctx.use(PtcWorkflowEngine, { provider: 'must-not-be-used' })
   const session = await createLiveSession(ctx, { id: 'built-workflow-parent', meta: { cwd: process.argv[2] } })
   const parent = { id: session.id, ctx, session, options: {}, status: 'idle' }
   await registerTestAgent(ctx, parent)

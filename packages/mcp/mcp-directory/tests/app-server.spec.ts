@@ -625,12 +625,12 @@ describe('App Control lifecycle, races, and typed tool errors', () => {
     onTestFinished(() => rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }))
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(SkillRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(SkillRegistry)
     const state: { apps: Record<string, AppEntry> } = { apps: { ...options.apps } }
     let failPatch = options.failPatch === true
     class Settings extends Service {
@@ -642,13 +642,13 @@ describe('App Control lifecycle, races, and typed tool errors', () => {
         return Promise.resolve()
       }
     }
-    await ctx.plugin(Settings)
+    await ctx.use(Settings)
     const approvals: { reason: string }[] = []
     class Policy extends Service {
       constructor(inner: Context) { super(inner, 'sandboxPolicy') }
       resolve() { return { mode: 'read-only' } }
     }
-    await ctx.plugin(Policy)
+    await ctx.use(Policy)
     class Approval extends Service {
       constructor(inner: Context) { super(inner, 'approval') }
       request(req: { reason: string }) {
@@ -656,11 +656,11 @@ describe('App Control lifecycle, races, and typed tool errors', () => {
         return Promise.resolve('allowed-once')
       }
     }
-    await ctx.plugin(Approval)
+    await ctx.use(Approval)
     let changedEvents = 0
     ctx.on('mcp-directory/changed', () => { changedEvents += 1 })
     const none = { get: () => ({}) }
-    const fiber = ctx.plugin({
+    const fiber = ctx.use({
       name: 'mcp-directory-lifecycle-test',
       inject: Directory.inject,
       apply: (inner: Context) => {
@@ -836,15 +836,15 @@ describe('App Control lifecycle, races, and typed tool errors', () => {
   it.skipIf(process.platform !== 'win32')('reports actionable discovery failure instead of raw JSON SyntaxError', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     const home = await mkdtemp(join(tmpdir(), 'hdc-win-disc-'))
     onTestFinished(() => rm(home, { recursive: true, force: true, maxRetries: 3 }))
     const none = { get: () => ({}) }
-    const fiber = ctx.plugin({
+    const fiber = ctx.use({
       name: 'mcp-directory-win-fail-test',
       inject: Directory.inject,
       apply: (inner: Context) => Directory.apply(inner, {

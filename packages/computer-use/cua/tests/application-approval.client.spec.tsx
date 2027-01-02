@@ -105,7 +105,7 @@ it('shows the mouse interruption and expiry with only session approval and refus
   const display = {
     question: { en: 'Move pointer?', zh: '\u5141\u8bb8\u79fb\u52a8\u9f20\u6807\u6307\u9488\u5417\uff1f' },
     detail: { en: 'Until restart', zh: '\u91cd\u542f\u540e\u5931\u6548' },
-    approve: { en: 'Allow for this session', zh: '\u672c\u4f1a\u8bdd\u5141\u8bb8' },
+    approve: { en: 'Allow for this session', zh: 'Allow for this session' },
   }
   const pending = new PendingQuestion('s1' as SessionId, [{ id: 'cua-system-input', question: display.question.en,
     detail: display.detail.en, intent: { kind: 'approval', approve: display.approve.en, reject: 'Deny', display } }])

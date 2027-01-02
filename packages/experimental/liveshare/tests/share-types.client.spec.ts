@@ -56,13 +56,13 @@ describe('viewer endpoint catalog', () => {
     expect(readOfferedPlugins([{
       plugin: 'ui-chat',
       endpoints: ['ui-chat/send'],
-      titles: { zh: '\u804a\u5929', en: '' },
-      descriptions: { 'ui-chat/send': '\u53d1\u9001\u6d88\u606f', 'ui-chat/empty': '' },
+      titles: { zh: 'Chat', en: '' },
+      descriptions: { 'ui-chat/send': 'Send message', 'ui-chat/empty': '' },
     }])).toEqual([{
       plugin: 'ui-chat',
       endpoints: ['ui-chat/send'],
-      titles: { zh: '\u804a\u5929' },
-      descriptions: { 'ui-chat/send': '\u53d1\u9001\u6d88\u606f' },
+      titles: { zh: 'Chat' },
+      descriptions: { 'ui-chat/send': 'Send message' },
     }])
     expect(readOfferedPlugins([{
       plugin: 'plain', endpoints: ['plain/send'], titles: ['bad'], descriptions: { only: '' },

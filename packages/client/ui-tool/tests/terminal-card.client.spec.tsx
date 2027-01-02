@@ -19,7 +19,7 @@ import { BashRow } from '../src/client/tool/toolviews/bash-sample.tsx'
 import { en } from '@hackdevcode/dsh-client-ui-conversation/src/client/locales.ts'
 import { PartialArguments } from '@hackdevcode/dsh-util-values'
 import { brandString } from '@hackdevcode/dsh-brand'
-import type { SpillLocator } from '@hackdevcode/dsh-spill'
+import type { SpillLocator } from '@hackdevcode/dsh-spill/types'
 import { formatSpillNotice } from '@hackdevcode/dsh-spill-policy/notice'
 
 type BashRowProps = Parameters<typeof BashRow>[0]

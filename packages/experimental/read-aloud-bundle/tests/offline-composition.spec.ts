@@ -47,8 +47,8 @@ describe('read-aloud-bundle offline Cordis composition', () => {
     ctx.provide('sessionPersistence' as never, { stat: () => Promise.resolve(undefined) } as never)
 
     const defaultProvider = typeof ttsEntry?.config?.defaultProvider === 'string' ? ttsEntry.config.defaultProvider : ''
-    await ctx.plugin(TextToSpeech, { defaultProvider })
-    const kokoroFiber = ctx.plugin({
+    await ctx.use(TextToSpeech, { defaultProvider })
+    const kokoroFiber = ctx.use({
       name: 'kokoro-bundle-offline-test',
       inject: KokoroTts.inject,
       apply: (inner) => {
@@ -63,8 +63,8 @@ describe('read-aloud-bundle offline Cordis composition', () => {
         })
       },
     })
-    await kokoroFiber.await()
-    await ctx.plugin(ReadAloudController)
+    await kokoroFiber
+    await ctx.use(ReadAloudController)
 
     // ReadAloudController.follow() immediately reports ready (never sign-in-required) with Kokoro's 24 kHz voices.
     const followCtrl = new AbortController()

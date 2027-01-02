@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-brain",
   "description": "Long-term knowledge: studies books, pages and videos, links their concepts, and recalls what a request brings to mind",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },

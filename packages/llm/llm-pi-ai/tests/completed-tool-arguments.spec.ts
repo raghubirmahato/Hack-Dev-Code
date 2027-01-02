@@ -78,7 +78,7 @@ async function collect(api: Api, events: WireEvent[]) {
   const server = await mockServer([{ events }])
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(LlmRuntime)
+  await ctx.use(LlmRuntime)
   registerAdapter(ctx, api, server.url)
   const chunks: StreamChunk[] = []
   const assembler = new BlockAssembler()

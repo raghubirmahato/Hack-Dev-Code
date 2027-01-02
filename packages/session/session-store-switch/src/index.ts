@@ -199,10 +199,10 @@ export async function exportSessionsToJsonl(options: ExportOptions): Promise<Ses
   const source = new Context()
   const target = new Context()
   try {
-    await source.plugin(SessionStore)
-    await source.plugin(Sqlite, { root: options.root, compression, recovery: 'report' })
-    await target.plugin(SessionStore)
-    await target.plugin(Jsonl, { root: options.target, compression })
+    await source.use(SessionStore)
+    await source.use(Sqlite, { root: options.root, compression, recovery: 'report' })
+    await target.use(SessionStore)
+    await target.use(Jsonl, { root: options.target, compression })
     return await copySessions(source.sessionPersistence, target.sessionPersistence, options.signal)
   } finally {
     const results = await Promise.allSettled([source.fiber.dispose(), target.fiber.dispose()])

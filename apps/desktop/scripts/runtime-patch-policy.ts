@@ -9,7 +9,7 @@ export type DesktopRuntimePatch =
 /** Every workspace patch requires an explicit Desktop decision; runtime-only entries may add or replace a patch. */
 export const DESKTOP_RUNTIME_PATCHES: Readonly<Record<string, DesktopRuntimePatch>> = {
   '@botiverse/oar@0.67.0': { scope: 'workspace-only', reason: 'Patched OAR adapters are embedded in the provider bundle.' },
-  '@earendil-works/pi-ai@1.10.0': { scope: 'shared', reason: 'Runtime providers need Gemini tool-call signatures replayed over Chat Completions.' },
+  '@earendil-works/pi-ai@1.12.0': { scope: 'shared', reason: 'Runtime providers need Gemini tool-call signatures replayed over Chat Completions.' },
   '@electron/osx-sign@1.3.3': { scope: 'workspace-only', reason: 'Signing executes on the build host.' },
   '@fortune-sheet/core@1.0.4': { scope: 'workspace-only', reason: 'Patched spreadsheet code is embedded in the client bundle.' },
   '@fortune-sheet/react@1.0.4': { scope: 'workspace-only', reason: 'Patched spreadsheet code is embedded in the client bundle.' },
@@ -17,7 +17,7 @@ export const DESKTOP_RUNTIME_PATCHES: Readonly<Record<string, DesktopRuntimePatc
   'app-builder-lib@26.17.0': { scope: 'workspace-only', reason: 'DMG format validation executes on the build host.' },
   'chrome-devtools-mcp@1.9.0': { scope: 'shared', reason: 'The browser server runs from the runtime and signs in, reads requests and works in the background only when patched.' },
   'exceljs@4.4.0': { scope: 'workspace-only', reason: 'The patched parser is embedded in the client bundle and worker.' },
-  'lexical@0.49.0': { scope: 'workspace-only', reason: 'The patched editor is embedded in the client bundle.' },
+  'lexical@0.54.0': { scope: 'workspace-only', reason: 'The patched editor is embedded in the client bundle.' },
   'mdast-util-gfm-autolink-literal@2.0.1': {
     scope: 'shared',
     reason: 'The client bundle embeds the patched Markdown parser, and Host read-aloud parses Markdown with the same rules.',
@@ -35,8 +35,8 @@ export const DESKTOP_RUNTIME_PATCHES: Readonly<Record<string, DesktopRuntimePatc
 
 /** Reviewed Desktop dependency constraints, independent of patch selection. */
 export const DESKTOP_RUNTIME_DEPENDENCY_OVERRIDES: Readonly<Record<string, string>> = {
-  // The provider declares ^1.10.0; its patch is qualified against 1.10.0.
-  '@earendil-works/pi-ai@^1.10.0': '1.10.0',
+  // The provider declares ^1.12.0; its patch is qualified against 1.12.0.
+  '@earendil-works/pi-ai@^1.12.0': '1.12.0',
   // mdast-util-gfm and micromark-extension-gfm declare ^2.0.0; their patches are qualified against these versions.
   'mdast-util-gfm-autolink-literal@^2.0.0': '2.0.1',
   'micromark-extension-gfm-autolink-literal@^2.0.0': '2.1.0',

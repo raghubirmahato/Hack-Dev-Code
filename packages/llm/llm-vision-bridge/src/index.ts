@@ -31,7 +31,7 @@ export { imageHandle, VisionDescriber } from './describer.ts'
 export type { VisionAnswer, VisionQuestion, VisionRoute } from './describer.ts'
 export { COMPARE_FOCUS_VALUES, FOCUS_PROMPTS, FOCUS_VALUES } from './tools.ts'
 
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface LlmRequestPurposeMap {
     /** A vision model describing one image for a text-only model. */
     'image-description': true

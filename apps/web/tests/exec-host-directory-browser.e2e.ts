@@ -19,6 +19,7 @@ import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed, onTestFinished } from 'vitest'
 import { stringifyEntryYaml, type PatchOptions } from '@hackdevcode/cordis-plugin-include'
 import { ToolCallId } from '@hackdevcode/dsh-llm'
+import type { EnvironmentId } from '@hackdevcode/dsh-workspace'
 import { compareOrRefreshGolden, launchWebScaffold, watchConsole, webSnapshotMode, type WebScaffold } from './scaffold.ts'
 import { newEnglishPage, saveFailureShot } from './support.ts'
 
@@ -50,14 +51,14 @@ interface Copy {
 }
 
 const ENGLISH: Copy = {
-  add: 'Add workspace', browser: 'Select Workspace Directory', cancel: 'Cancel',
+  add: 'Add workspace', browser: 'Select folder', cancel: 'Cancel',
   hosts: 'Add a folder on another machine',
   hostBrowser: host => `Select a folder on ${host}`,
 }
 const CHINESE: Copy = {
-  add: '添加工作区', browser: '选择工作区目录', cancel: '取消',
-  hosts: '添加其他机器上的文件夹',
-  hostBrowser: host => `选择 ${host} 上的文件夹`,
+  add: 'Add workspace', browser: 'Select folder', cancel: 'Cancel',
+  hosts: 'Add a folder on another machine',
+  hostBrowser: host => `\u9009\u62e9 ${host} \u4e0a\u7684\u6587\u4ef6\u5939`,
 }
 
 /** A folder whose name is wider than the workspace control above the composer may be. */
@@ -238,6 +239,9 @@ describe('web e2e: workspaces of folders on execution hosts, alongside the adapt
   let workspace: string
   let stagedHome: string
   let scaffold: WebScaffold
+  /** The directory a workspace's new Sessions start in. */
+  const mainDirectoryOf = (entry: { readonly defaultEnvironmentId: EnvironmentId }): string =>
+    scaffold.ctx.workspaceRegistry.environments.mainDirectory(entry.defaultEnvironmentId)
   let browser: Browser
   let page: Page
 
@@ -313,7 +317,7 @@ describe('web e2e: workspaces of folders on execution hosts, alongside the adapt
     expect(await page.getByRole('dialog', { name: ENGLISH.hosts, exact: true }).count()).toBe(0)
     await local.getByRole('button', { name: ENGLISH.cancel, exact: true }).click()
     await local.waitFor({ state: 'detached' })
-    expect(scaffold.ctx.workspaceRegistry.list().map(entry => entry.path)).not.toContain(workspace)
+    expect(scaffold.ctx.workspaceRegistry.list().map(mainDirectoryOf)).not.toContain(workspace)
 
     // The workspace control of the New Session page has no workspace to list yet, so it opens the folder picker at
     // once, as it does without the bundle. A Session on this machine leaves the control its own name and no mark.
@@ -373,22 +377,21 @@ describe('web e2e: workspaces of folders on execution hosts, alongside the adapt
     // The workspace is a directory of the configured store, named after the folder alone, as a local workspace is.
     const store = await realpath(join(world!, 'workspaces'))
     const titled = (name: string) => scaffold.ctx.workspaceRegistry.list()
-      .find(entry => entry.path.startsWith(store) && basename(entry.path) === name)
+      .find(entry => mainDirectoryOf(entry).startsWith(store) && basename(mainDirectoryOf(entry)) === name)
     await expect.poll(() => titled('workspace') !== undefined, { timeout: 15_000 }).toBe(true)
     const added = titled('workspace')!
     expect(added.title).toBe('workspace')
     await page.getByRole('treeitem').filter({ hasText: /^workspace/u }).first().waitFor({ timeout: 15_000 })
 
-    // Adding a workspace opens a blank Session in it, which may use the host alone and runs in the chosen folder.
-    const started = () => scaffold.ctx.agents.list().find(agent => agent.session.header.cwd === added.path)
-    await expect.poll(() => started() !== undefined, { timeout: 15_000 }).toBe(true)
-    const owner = started()!
+    // The registry lists the Agent before host selection finishes. The workspace mark reflects the recorded host.
+    const control = page.getByRole('button', { name: `Runs on ${EXEC_HOST} Choose workspace`, exact: true })
+    await control.waitFor({ timeout: 15_000 })
+    const owner = scaffold.ctx.agents.list().find(agent => agent.session.header.cwd === mainDirectoryOf(added))
+    if (!owner) throw new Error('The execution host workspace has no live Agent')
     expect(scaffold.ctx.execHostPolicy.allowedHosts(owner.session)).toEqual([{ kind: 'exec-host', id: 'build', cwd: workspace }])
     expect(scaffold.ctx.workingDirectory.host(owner.session)).toEqual({ id: 'build', cwd: workspace })
     // The workspace control above the composer marks the host before the workspace's title, in one button whose name
     // starts with a statement of the host. Nothing of the bundle stands beside the workspace and preset controls.
-    const control = page.getByRole('button', { name: `Runs on ${EXEC_HOST} Choose workspace`, exact: true })
-    await control.waitFor({ timeout: 15_000 })
     expect(await control.locator('[data-exec-host-mark] > [aria-hidden="true"]').textContent()).toBe(EXEC_HOST)
     expect(await control.locator(':scope > span').last().textContent()).toBe('workspace')
     expect(await control.locator('button, [tabindex]').count()).toBe(0)
@@ -438,7 +441,7 @@ describe('web e2e: workspaces of folders on execution hosts, alongside the adapt
       signal: AbortSignal.timeout(30_000), agent: owner,
     })
     expect(results[0]?.result.content.map(block => block.type === 'text' ? block.text : '').join('')).toContain('on the execution host')
-    expect(await readdir(added.path)).toEqual([])
+    expect(await readdir(mainDirectoryOf(added))).toEqual([])
 
     // A Session on this machine has the workspace control it has without the bundle, also with a title too long for
     // the row: no mark, its own name, and a width the row does not shorten below the control's own limit.
@@ -468,15 +471,15 @@ describe('web e2e: workspaces of folders on execution hosts, alongside the adapt
     const hosts = chinesePage.getByRole('dialog', { name: CHINESE.hosts, exact: true })
     await hosts.getByRole('button', { name: SSH_EXEC_HOST, exact: true }).click()
     // The host cannot be opened, so its connection dialog says why instead of its folders.
-    const failed = chinesePage.getByRole('dialog', { name: `无法连接到 ${SSH_EXEC_HOST}`, exact: true })
+    const failed = chinesePage.getByRole('dialog', { name: `\u65e0\u6cd5\u8fde\u63a5\u5230 ${SSH_EXEC_HOST}`, exact: true })
     const notice = failed.getByRole('alert')
-    await notice.getByText(/未找到 Node\.js/u).waitFor({ timeout: 15_000 })
+    await notice.getByText(/\u672a\u627e\u5230 Node\.js/u).waitFor({ timeout: 15_000 })
     await compareOrRefreshGolden(FAILURE_EXPECTED, await notice.ariaSnapshot(), webSnapshotMode())
     // The failure replaces the stage and its bar; the diagnostic log stays, in the shared code card.
     expect(await failed.getByRole('progressbar').count()).toBe(0)
-    expect(await failed.textContent()).toContain('连接日志')
+    expect(await failed.textContent()).toContain('Connection log')
     expect(await failed.locator('pre').textContent()).toContain('missing-node')
-    expect(await failed.getByRole('button', { name: '复制', exact: true }).isVisible()).toBe(true)
+    expect(await failed.getByRole('button', { name: 'Copy', exact: true }).isVisible()).toBe(true)
     expect(await chinesePage.getByRole('dialog', { name: CHINESE.hostBrowser(SSH_EXEC_HOST), exact: true }).count()).toBe(0)
     // Cancel returns to the hosts, with the focus on the host that was left and no reason above the list.
     await failed.getByRole('button', { name: CHINESE.cancel, exact: true }).click()

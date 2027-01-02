@@ -8,7 +8,7 @@
 import type { CdpRelay, ChromeRefusal } from './relay.ts'
 
 /** How long an allowed connection waits for the provider to be loaded again. */
-const KEEP_MS = 5_000
+const KEEP_MS = 60_000
 
 /** One shared relay and who uses it. */
 interface SharedRelay {
@@ -23,8 +23,12 @@ export interface HeldRelay {
   readonly relay: CdpRelay
   /** Where this process's MCP servers connect. */
   readonly endpoint: Promise<string>
-  /** Let go of it; the last holder's leaving closes it, an allowed connection a moment later. */
-  release(): void
+  /**
+   * Let go of it; the last holder's leaving closes it, an allowed connection or an open question a minute later.
+   * @param now - close at once, because the whole process ends.
+   * @returns resolves once it is closed, when it is closed at once.
+   */
+  release(now?: boolean): Promise<void>
 }
 
 const relays = new Map<string, SharedRelay>()
@@ -56,20 +60,20 @@ export function holdRelay(userDataDir: string, create: (refusal: ChromeRefusal) 
   return {
     relay: held.relay,
     endpoint: held.endpoint,
-    release() {
+    async release(now = false) {
       if (released) return
       released = true
       held.holders -= 1
       if (held.holders > 0) return
-      const close = (): void => {
+      const close = (): Promise<void> => {
         if (relays.get(userDataDir) === held) relays.delete(userDataDir)
-        void held.relay.close()
+        return held.relay.close()
       }
-      if (held.relay.connected || held.relay.connecting) {
-        held.timer = setTimeout(close, keepMs)
+      if (!now && (held.relay.connected || held.relay.connecting || held.relay.allowed)) {
+        held.timer = setTimeout(() => { void close() }, keepMs)
         // A process that is ending does not wait for it.
         held.timer.unref()
-      } else close()
+      } else await close()
     },
   }
 }

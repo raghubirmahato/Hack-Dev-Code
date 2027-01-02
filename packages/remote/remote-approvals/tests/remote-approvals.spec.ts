@@ -70,7 +70,7 @@ describe('remote-approvals service', () => {
     const home = await makeTempHome()
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(RemoteApprovalsService, { home })
+    await ctx.use(RemoteApprovalsService, { home })
 
     expect(ctx.remoteApprovals.enabled).toBe(false)
     expectThrowCode(() => ctx.remoteApprovals.createPairingCode(), 'REMOTE_APPROVAL_DISABLED')
@@ -107,7 +107,7 @@ describe('remote-approvals service', () => {
     const home = await makeTempHome()
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(RemoteApprovalsService, {
+    await ctx.use(RemoteApprovalsService, {
       enabled: true,
       home,
       publicBaseUrl: 'https://devbox.example.ts.net',
@@ -190,7 +190,7 @@ describe('remote-approvals service', () => {
     const home = await makeTempHome()
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(RemoteApprovalsService, { enabled: true, home })
+    await ctx.use(RemoteApprovalsService, { enabled: true, home })
 
     const code1 = ctx.remoteApprovals.createPairingCode()
     const paired = await ctx.remoteApprovals.completePairing({ code: code1.code, deviceName: 'Tablet' })
@@ -250,7 +250,7 @@ describe('remote-approvals service', () => {
     const home = await makeTempHome()
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(RemoteApprovalsService, {
+    await ctx.use(RemoteApprovalsService, {
       enabled: true,
       home,
       allowlist: ['dev_preexisting_only'],
@@ -317,7 +317,7 @@ describe('remote-approvals service', () => {
     const home = await makeTempHome()
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(RemoteApprovalsService, {
+    await ctx.use(RemoteApprovalsService, {
       enabled: true,
       home,
       maxRemoteRiskTier: 'medium',
@@ -401,7 +401,7 @@ describe('remote-approvals service', () => {
     const home = await makeTempHome()
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(RemoteApprovalsService, {
+    await ctx.use(RemoteApprovalsService, {
       enabled: true,
       home,
       maxDecisionsPerMinute: 2,
@@ -477,7 +477,7 @@ describe('remote-approvals service', () => {
     const home = await makeTempHome()
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(RemoteApprovalsService, {
+    await ctx.use(RemoteApprovalsService, {
       enabled: true,
       home,
       maxAuthFailuresPerMinute: 2,
@@ -553,7 +553,7 @@ describe('remote-approvals service', () => {
     const home = await makeTempHome()
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(RemoteApprovalsService, { enabled: true, home })
+    await ctx.use(RemoteApprovalsService, { enabled: true, home })
 
     const code = ctx.remoteApprovals.createPairingCode()
     const device = await ctx.remoteApprovals.completePairing({
@@ -594,7 +594,7 @@ describe('remote-approvals service', () => {
     // Kill switch state persists across restart.
     const ctx2 = new Context()
     contexts.push(ctx2)
-    await ctx2.plugin(RemoteApprovalsService, { enabled: true, home })
+    await ctx2.use(RemoteApprovalsService, { enabled: true, home })
     expect(ctx2.remoteApprovals.isKillSwitchActive()).toBe(true)
     expect(ctx2.remoteApprovals.listDevices()).toHaveLength(1)
 
@@ -607,7 +607,7 @@ describe('remote-approvals service', () => {
     const home = await makeTempHome()
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(RemoteApprovalsService, { enabled: true, home })
+    await ctx.use(RemoteApprovalsService, { enabled: true, home })
 
     await expectRejectCode(
       ctx.remoteApprovals.requestApproval({
@@ -639,8 +639,8 @@ describe('remote-approvals service', () => {
     const home = await makeTempHome()
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 })
-    await ctx.plugin(RemoteApprovalsService, {
+    await ctx.use(WebServer, { host: '127.0.0.1', port: 0 })
+    await ctx.use(RemoteApprovalsService, {
       enabled: true,
       home,
       publicBaseUrl: 'http://127.0.0.1:3080',
@@ -706,8 +706,8 @@ describe('remote-approvals service', () => {
     const home = await makeTempHome()
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 })
-    await ctx.plugin(RemoteApprovalsService, {
+    await ctx.use(WebServer, { host: '127.0.0.1', port: 0 })
+    await ctx.use(RemoteApprovalsService, {
       enabled: true,
       home,
       publicBaseUrl: 'http://127.0.0.1:3080',
@@ -770,8 +770,8 @@ describe('remote-approvals service', () => {
     const home = await makeTempHome()
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 })
-    await ctx.plugin(RemoteApprovalsService, {
+    await ctx.use(WebServer, { host: '127.0.0.1', port: 0 })
+    await ctx.use(RemoteApprovalsService, {
       enabled: true,
       home,
       publicBaseUrl: 'https://host.example.ts.net',
@@ -996,7 +996,7 @@ describe('remote-approvals in the approval flow', () => {
     const home = await makeTempHome()
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(RemoteApprovalsService, { enabled: true, home, maxRemoteRiskTier: 'high', mountHttpRoutes: false })
+    await ctx.use(RemoteApprovalsService, { enabled: true, home, maxRemoteRiskTier: 'high', mountHttpRoutes: false })
     const pushes: WebPushRequest[] = []
     ctx.remoteApprovals.setTransport(async (request) => {
       pushes.push(request)
@@ -1046,7 +1046,7 @@ describe('remote-approvals in the approval flow', () => {
     const home = await makeTempHome()
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(RemoteApprovalsService, { enabled: true, home, mountHttpRoutes: false })
+    await ctx.use(RemoteApprovalsService, { enabled: true, home, mountHttpRoutes: false })
     expect(await ctx.waterfall('approval/request', { agent, toolName: 'bash' }, async () => 'unavailable' as const)).toBe('unavailable')
     expect(ctx.remoteApprovals.listPendingApprovals()).toHaveLength(0)
   })
@@ -1055,8 +1055,8 @@ describe('remote-approvals in the approval flow', () => {
     const home = await makeTempHome()
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 })
-    await ctx.plugin(RemoteApprovalsService, { enabled: true, home })
+    await ctx.use(WebServer, { host: '127.0.0.1', port: 0 })
+    await ctx.use(RemoteApprovalsService, { enabled: true, home })
     const origin = ctx.webServer.getOrigin()
 
     const page = await fetch(`${origin}/remote-approvals/app`)

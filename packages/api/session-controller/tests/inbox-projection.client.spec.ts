@@ -1,7 +1,7 @@
 /** Inbox projection delivery and queue-operation transport. */
 
 import { describe, expect, onTestFinished } from 'vitest'
-import { createUserMessage } from '@hackdevcode/dsh-llm'
+import { createUserMessage } from '@hackdevcode/dsh-llm/src/message.ts'
 import type { InboxState } from '@hackdevcode/dsh-agent/types'
 import type { SessionControlFrame } from '@hackdevcode/dsh-api-session-controller/types'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
@@ -167,6 +167,19 @@ describe('queue operation transport', () => {
       itemId: pending.id,
       action: { kind: 'edit', content: text('after') },
     })
+    expect(session.projections.faceOf('inbox').getSnapshot()).toBe(initial)
+  })
+
+  it('forwards resumeQueue to the Host without mutating local projections', async ({ remote }) => {
+    remote.session.resumeQueue.mockResolvedValue(ok({ accepted: true }))
+    const manager = makeManager(remote)
+    const pending = message('pending', 'preserved')
+    const initial = { 'next-turn': [pending], 'next-step': [] }
+    manager.handleControlFrame(inboxFrame(initial))
+    const session = manager.get(SID)
+
+    await expect(session.resumeQueue()).resolves.toEqual({ ok: true, value: { accepted: true } })
+    expect(remote.session.resumeQueue).toHaveBeenCalledExactlyOnceWith({ sessionId: SID })
     expect(session.projections.faceOf('inbox').getSnapshot()).toBe(initial)
   })
 })

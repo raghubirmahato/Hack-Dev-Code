@@ -1,5 +1,5 @@
 import type { SessionId } from '@hackdevcode/dsh-session/types'
-import type { AttachmentId } from '@hackdevcode/dsh-attachment'
+import type { AttachmentId } from '@hackdevcode/dsh-attachment/types'
 // @vitest-environment jsdom
 import { contextMenuHook } from '@hackdevcode/dsh-client-test-runtime'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -8,15 +8,14 @@ import { cleanup, fireEvent, render } from '@testing-library/react'
 
 import type { StartedToolCall, ToolResultNode } from '@hackdevcode/dsh-client-ui-chat/client'
 import { makeTranslate } from '@hackdevcode/dsh-client-test-runtime'
-
-import { localizeAutoReviewDenial, normalizeAutoReviewReason } from '../src/client/tool/models/auto-review-denial.ts'
+import { en as commonZh } from '@hackdevcode/dsh-client-locale/src/locales/en.ts'
+import { localizeAutoReviewDenial, normalizeAutoReviewReason, normalizeStoppedReason } from '../src/client/tool/models/auto-review-denial.ts'
 import {
   classifyTool, formatToolBody, resultText, toolRowModel,
 } from '../src/client/tool/models/tool-call-model.ts'
 import { ToolRow } from '../src/client/tool/components/ToolRow.tsx'
 import { GenericToolCard, type GenericToolCardProps } from '../src/client/tool/toolviews/GenericToolCard.tsx'
 import { en } from '@hackdevcode/dsh-client-ui-conversation/src/client/locales.ts'
-import { en as commonEn } from '@hackdevcode/dsh-client-locale/src/locales/en.ts'
 import { PartialArguments } from '@hackdevcode/dsh-util-values'
 import { brandString } from '@hackdevcode/dsh-brand'
 
@@ -25,7 +24,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-const t: GenericToolCardProps['t'] = makeTranslate(en, commonEn)
+const t: GenericToolCardProps['t'] = makeTranslate(en, commonZh)
 
 const running = (over?: Partial<StartedToolCall>): StartedToolCall => {
   const argsRaw = over?.argsRaw ?? '{"command":"ls -la","description":"List files"}'
@@ -153,6 +152,17 @@ describe('tool-call-model', () => {
       name: 'web_search',
       argsRaw: '{"queries":["first query","second\\nquery"]}',
     })).summary).toBe('first query, second')
+  })
+
+  it('names a web search by an image address by its host, and leaves an image of the conversation to the search row', () => {
+    const summary = (source: string) =>
+      toolRowModel('web_search', running({ name: 'web_search', argsRaw: JSON.stringify({ image: { source } }) })).summary
+    expect(summary('https://img.example.com/a/b.png')).toBe('img.example.com')
+    expect(summary(' https://img.example.com/a/b.png ')).toBe('img.example.com')
+    expect(summary('https://')).toBe('https://')
+    const digest = 'ab'.repeat(32)
+    // The call names such an image by a content id or a read-only path; neither is shown.
+    for (const source of [`sha256:${digest}`, digest, `/store/objects/ab/${digest}`, '/store/objects/b9/b970cd']) expect(summary(source)).toBe('')
   })
 
   it('exposes filePath for path/file_path args and skips URL-only reads', () => {
@@ -299,15 +309,27 @@ describe('tool-call-model', () => {
       isError: true,
       error: { name: 'AutoReviewDeniedError', code: 'AUTO_REVIEW_DENIED', reason: ' raw\nreason ' },
     })
-    expect(toolRowModel('bash', denied).autoReviewDenial).toEqual({ reason: ' raw\nreason ' })
+    expect(toolRowModel('bash', denied).autoReviewDenial).toEqual({ kind: 'denied', reason: ' raw\nreason ' })
     expect(toolRowModel('bash', result({
       isError: true,
       error: { name: 'AutoReviewDeniedError', code: 'AUTO_REVIEW_DENIED' },
-    })).autoReviewDenial).toEqual({ reason: null })
+    })).autoReviewDenial).toEqual({ kind: 'denied', reason: null })
     expect(toolRowModel('bash', result({
       isError: true,
       error: { name: 'AutoReviewDeniedError', code: 'AUTO_REVIEW_DENIED', reason: 42 },
-    } as never)).autoReviewDenial).toEqual({ reason: null })
+    } as never)).autoReviewDenial).toEqual({ kind: 'denied', reason: null })
+    for (const [name, code, kind] of [
+      ['AutoReviewStoppedError', 'AUTO_REVIEW_STOPPED', 'stopped'],
+      ['AutoReviewUserRejectedError', 'AUTO_REVIEW_USER_REJECTED', 'user-rejected'],
+      ['AutoReviewFailedError', 'AUTO_REVIEW_FAILED', 'failed'],
+    ] as const) {
+      expect(toolRowModel('bash', result({ isError: true, error: { name, code, reason: 'why' } })).autoReviewDenial)
+        .toEqual({ kind, reason: 'why' })
+    }
+    expect(toolRowModel('bash', result({
+      isError: true,
+      error: { name: 'AutoReviewStoppedError', code: 'AUTO_REVIEW_DENIED' },
+    })).autoReviewDenial).toBeNull()
     expect(toolRowModel('bash', result({
       isError: true,
       error: { name: 'AutoReviewDeniedError', code: 'OTHER' },
@@ -327,10 +349,32 @@ describe('tool-call-model', () => {
     expect(normalizeAutoReviewReason('  first\r\n\nsecond\u2028\u2029third  ')).toBe('first second third')
     expect(normalizeAutoReviewReason(' \r\n\u2028 ')).toBeNull()
     expect(normalizeAutoReviewReason(null)).toBeNull()
-    expect(localizeAutoReviewDenial({ reason: null }, t)).toEqual({
-      summary: 'Rejected by Auto review',
-      output: 'Tool was not executed. Reason: Auto review did not authorize this action',
+    expect(normalizeStoppedReason('Call 1: a\r\nmore\nCall 2: b\n')).toBe('a more; b')
+    expect(normalizeStoppedReason('Call 2: r2\nCall 3: \nCall 5: r5')).toBe('r2; r5')
+    expect(normalizeStoppedReason('Call 3: ')).toBeNull()
+    expect(normalizeStoppedReason(null)).toBeNull()
+    expect(localizeAutoReviewDenial({ kind: 'denied', reason: null }, t)).toEqual({
+      output: 'Tool was not executed. Reason: Auto mode did not authorize this action',
+      state: 'error',
     })
+    expect(localizeAutoReviewDenial({ kind: 'stopped', reason: 'Call 1: a\nCall 2: b' }, t)).toEqual({
+      output: 'Auto mode allowed this call but rejected another call in the same response, so the tool was not executed. a; b',
+      state: 'stopped',
+    })
+    expect(localizeAutoReviewDenial({ kind: 'stopped', reason: null }, t).output)
+      .toBe('Auto mode allowed this call but rejected another call in the same response, so the tool was not executed.')
+    expect(localizeAutoReviewDenial({ kind: 'stopped', reason: 'Call 2: ' }, t).output)
+      .toBe('Auto mode allowed this call but rejected another call in the same response, so the tool was not executed.')
+    expect(localizeAutoReviewDenial({ kind: 'user-rejected', reason: 'rate limited' }, t)).toEqual({
+      output: 'Auto authorization couldn\'t run and the user rejected this call, so the tool was not executed. Cause: rate limited',
+      state: 'error',
+    })
+    expect(localizeAutoReviewDenial({ kind: 'user-rejected', reason: null }, t).output).toContain('Unknown cause')
+    expect(localizeAutoReviewDenial({ kind: 'failed', reason: 'rate limited' }, t)).toEqual({
+      output: 'Auto authorization couldn\'t check this call, so the tool was not executed. Cause: rate limited',
+      state: 'error',
+    })
+    expect(localizeAutoReviewDenial({ kind: 'failed', reason: ' ' }, t).output).toContain('Unknown cause')
   })
 
   it('gives Cordis lifecycle tools action titles over their generic variants', () => {
@@ -428,7 +472,7 @@ describe('ToolRow', () => {
     expect(view.getAllByText('end')).toHaveLength(1)
     expect(view.getByText('old', { exact: true })).toBeTruthy()
     expect(view.getByText('new', { exact: true })).toBeTruthy()
-    expect(view.queryByRole('button', { name: /^Expand/ })).toBeNull()
+    expect(view.queryByRole('button', { name: /\u5c55\u5f00\u5176\u4f59/ })).toBeNull()
   })
 
   it('formats the argument body only while expanding it', () => {
@@ -503,7 +547,7 @@ describe('ToolRow', () => {
 
   it('a file path without onOpenFile renders a plain summary on an expandable row', () => {
     const view = render(
-      <ToolRow {...rowProps} variant="write" title="Write" summary="report.md" filePath="report.md" />,
+      <ToolRow {...rowProps} variant="write" title="Write" summary="\u4f5c\u6587.md" filePath="\u4f5c\u6587.md" />,
     )
     expect(view.container.querySelector('button')).toBeNull()
     const row = view.getByRole('button')
@@ -584,6 +628,7 @@ describe('ToolRow', () => {
     expect(view.queryByText('Inspect')).toBeNull()
     fireEvent.click(view.getByRole('button', { name: /Bash/ }))
     const pill = view.getByText('Inspect')
+    expect(pill.closest('[data-inspect-scope]')).not.toBeNull()
     fireEvent.click(pill)
     expect(inspect).toHaveBeenCalledTimes(1)
     // The pill click must not collapse the row (body is a .row sibling).
@@ -606,7 +651,7 @@ describe('ToolRow', () => {
     const inputOnly = render(<ToolRow {...rowProps} />)
     fireEvent.click(inputOnly.getByRole('button'))
     expect(inputOnly.getByText('IN')).toBeTruthy()
-    expect(inputOnly.queryByText('OUT')).toBeNull()
+    expect(inputOnly.queryByText('Output')).toBeNull()
     cleanup()
     const outputOnly = render(<ToolRow {...rowProps} bodyRaw={null} output="only out" />)
     fireEvent.click(outputOnly.getByRole('button'))
@@ -745,7 +790,7 @@ describe('GenericToolCard', () => {
     })
     const view = render(<GenericToolCard {...props('mystery', denied)}
       getFileTriggerProps={() => ({})} />)
-    expect(view.getByText('Rejected by Auto review')).toBeTruthy()
+    expect(view.container.querySelector('[data-state="error"]')).not.toBeNull()
     fireEvent.click(view.getByRole('button'))
     expect(view.getByText('Tool was not executed. Reason: scope was not authorized')).toBeTruthy()
     expect(view.queryByText('IN')).toBeNull()

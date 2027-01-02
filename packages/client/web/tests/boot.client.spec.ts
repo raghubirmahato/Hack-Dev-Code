@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { Context } from '@hackdevcode/cordis'
+import { Context } from '@hackdevcode/cordis'
 import * as modulesClient from '@hackdevcode/dsh-client-modules/client'
 import type {
   ClientBundleRegistration, ClientModuleCreateOptions, ClientModuleLoaderTarget, DshWindow,
@@ -131,7 +131,7 @@ describe('bootstrap failure rendering', () => {
         target.load({ id: 'broken', factory: () => ({ apply() { throw new Error('plugin activation failed') } }) })
         target.load({
           id: 'renderer',
-          factory: () => ({ apply: (ctx: Context) => { ctx.reflect.provide('uiRenderer', { mount: mounted }) } }),
+          factory: () => ({ apply: (ctx: Context) => { ctx[Context.services].provide('uiRenderer', { mount: mounted }) } }),
         })
       },
     })
@@ -266,7 +266,7 @@ describe('plugin activation', () => {
         id: 'renderer',
         factory: () => ({
           apply: (ctx: Context) => {
-            ctx.reflect.provide('uiRenderer', { mount: () => () => {} })
+            ctx[Context.services].provide('uiRenderer', { mount: () => () => {} })
           },
         }),
       },
@@ -322,7 +322,7 @@ describe('plugin activation', () => {
         id: 'renderer',
         factory: () => ({
           apply: (ctx: Context) => {
-            ctx.reflect.provide('uiRenderer', {
+            ctx[Context.services].provide('uiRenderer', {
               mount: (element: HTMLElement) => {
                 events.push('mount')
                 element.textContent = 'mounted'

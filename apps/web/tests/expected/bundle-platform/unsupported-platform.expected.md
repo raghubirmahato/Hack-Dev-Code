@@ -1,1 +1,1 @@
-- status: "Reason: This plugin only supports freebsd."
+- status: 此插件不支持当前操作系统，仅支持 freebsd

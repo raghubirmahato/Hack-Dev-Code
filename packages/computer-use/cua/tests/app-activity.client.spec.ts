@@ -13,7 +13,7 @@ const APP_B = 'b'.repeat(64) as CuaApplicationId
 const APP_C = 'c'.repeat(64) as CuaApplicationId
 const SESSION = 'session-apps' as SessionId
 const EN = { active: 'Active', idle: 'Idle', finished: 'Finished' }
-const ZH = { active: '操作中', idle: '空闲', finished: '已结束' }
+const ZH = { active: 'Active', idle: 'Idle', finished: 'Finished' }
 
 it('sorts newest-first, maps status text and trailing values, and includes icon only when resolved', () => {
   const input: readonly CuaSessionApp[] = [
@@ -114,9 +114,9 @@ it('observes session apps, per-app icon resources, and locale changes with memoi
   expect(observed.getSnapshot()).toEqual([
     {
       id: String(APP_B), status: 'running', text: 'Safari', icon: 'data:image/png;base64,BBBB',
-      time: '操作中', details: { statusText: '操作中' },
+      time: 'Active', details: { statusText: 'Active' },
     },
-    { id: String(APP_A), status: 'done', text: 'Notes', time: 1000, details: { statusText: '空闲' } },
+    { id: String(APP_A), status: 'done', text: 'Notes', time: 1000, details: { statusText: 'Idle' } },
   ])
 
   // Removing APP_A releases its icon subscription while keeping APP_B's subscription alive.

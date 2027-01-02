@@ -3,7 +3,7 @@
 import type { Context as ClientContext } from '@hackdevcode/cordis'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import type {} from '@hackdevcode/dsh-client-locale/client'
-import type {} from '@hackdevcode/dsh-client-ui-commands/client'
+import type {} from '@hackdevcode/dsh-client-commands/client'
 import type {} from '@hackdevcode/dsh-client-ui-renderer/client'
 import type {} from '@hackdevcode/dsh-client-ui-message-feedback/client'
 import { createSnapshotStore } from '@hackdevcode/dsh-client-store'

@@ -4,7 +4,7 @@ import type {
   ConversationLocation, ConversationNodeDefinition,
 } from '@hackdevcode/dsh-client-ui-conversation/client'
 import type {} from '@hackdevcode/dsh-compaction/types'
-import type {} from '@hackdevcode/dsh-tools'
+import type {} from '@hackdevcode/dsh-tools/types'
 
 import type {} from '@hackdevcode/dsh-user-approval/types'
 import type { SessionEventMap } from '@hackdevcode/dsh-session/types'

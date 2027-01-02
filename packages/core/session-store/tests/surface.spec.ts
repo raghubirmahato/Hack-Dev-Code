@@ -28,7 +28,7 @@ import {
 } from '@hackdevcode/dsh-llm'
 import type { ContextFormed, MessageSource } from '@hackdevcode/dsh-llm'
 
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     'test': { kind: 'test' } & ContextFormed
     'watcher': { kind: 'watcher' } & ContextFormed

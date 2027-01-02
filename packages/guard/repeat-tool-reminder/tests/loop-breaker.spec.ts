@@ -20,8 +20,8 @@ async function run(config: Config, responses: ReturnType<typeof toolCallResponse
   onTestFinished(async () => { await ctx.fiber.dispose() })
   await mountAgentLoopTestDependencies(ctx)
   if (preset !== undefined) ctx.provide('permissionPresets' as never, { current: () => preset } as never)
-  await ctx.plugin(AgentLoop, { agents: [] })
-  await ctx.plugin(RepeatToolGuard, config)
+  await ctx.use(AgentLoop, { agents: [] })
+  await ctx.use(RepeatToolGuard, config)
   const calls: string[] = []
   for (const name of ['edit', 'write']) {
     ctx.tools.register(defineContentToolFixture({
@@ -42,7 +42,7 @@ async function run(config: Config, responses: ReturnType<typeof toolCallResponse
   }))
   const adapter = new MockAdapter([...responses, textResponse('done')])
   ctx.llm.registerAdapter(['mock'], adapter)
-  const agent = await ctx.agentLoop.create(brandString<SessionId>('loop'), { provider: 'mock', model: 'mock' })
+  const agent = (await ctx.agents.create({ sessionId: brandString<SessionId>('loop'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
   const idle = new Promise<void>((resolve) => {
     const off = ctx.on('agent/status', ({ agent: which, status }) => {
       if (which === agent && status === 'idle') { off(); resolve() }
@@ -136,7 +136,7 @@ describe('identical calls', () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
     await mountAgentLoopTestDependencies(ctx)
-    await expect(ctx.plugin(RepeatToolGuard, { stopAt: 3 })).rejects.toThrow('invalid stopAt 3')
-    await expect(ctx.plugin(RepeatToolGuard, { editRevert: { remind: 3, stop: 2 } })).rejects.toThrow('invalid editRevert.stop 2')
+    await expect(ctx.use(RepeatToolGuard, { stopAt: 3 })).rejects.toThrow('invalid stopAt 3')
+    await expect(ctx.use(RepeatToolGuard, { editRevert: { remind: 3, stop: 2 } })).rejects.toThrow('invalid editRevert.stop 2')
   })
 })

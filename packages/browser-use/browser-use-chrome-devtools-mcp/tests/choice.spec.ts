@@ -1,10 +1,10 @@
 import { EventEmitter } from 'node:events'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { BrowserChoice, otherChromium, remoteDebuggingRemembered, type BrowserChoiceOptions } from '../src/choice.ts'
+import { appProfile, BrowserChoice, otherChromium, remoteDebuggingRemembered, type BrowserChoiceOptions } from '../src/choice.ts'
 
 const cleanups: Array<() => void> = []
 afterEach(() => { for (const cleanup of cleanups.splice(0).reverse()) cleanup() })
@@ -32,41 +32,61 @@ async function chromeFolder() {
 /** A started program that opens its debugging port in the folder it was given. */
 function starter(open: (folder: string) => void) {
   const kill = vi.fn()
+  const children: Array<EventEmitter & { signalCode: string | null }> = []
   const start = vi.fn((_executable: string, args: readonly string[]) => {
     const folder = args.find(arg => arg.startsWith('--user-data-dir='))?.slice('--user-data-dir='.length)
     if (folder !== undefined) open(folder)
-    return Object.assign(new EventEmitter(), { kill, unref: () => {}, exitCode: null })
+    const child = Object.assign(new EventEmitter(), {
+      unref: () => {}, exitCode: null, signalCode: null as string | null,
+      // As a real program: one that ended already reports no second end.
+      kill: () => {
+        kill()
+        if (child.signalCode !== null) return
+        child.signalCode = 'SIGKILL'
+        setImmediate(() => { child.emit('exit', null, 'SIGKILL') })
+      },
+    })
+    children.push(child)
+    return child
   })
-  return { start: start as unknown as NonNullable<BrowserChoiceOptions['start']>, calls: start.mock.calls, kill }
+  return { start: start as unknown as NonNullable<BrowserChoiceOptions['start']>, calls: start.mock.calls, kill, children }
 }
 
 describe('browser choice', () => {
-  it('takes the person\'s own Chrome when it allows remote debugging, and another one after they declined', async () => {
+  it('names the person\'s own Chrome when it allows remote debugging, and beside it a lasting browser', async () => {
     const { root, own, allow } = await chromeFolder()
     const program = starter((folder) => { allow(folder, 'started') })
     const choice = new BrowserChoice({
-      userDataDir: own, unattended: false, site: async () => undefined, start: program.start,
+      userDataDir: own, unattended: false, site: async () => undefined, start: program.start, running: () => true,
       fallback: { headless: true, executablePath: 'chrome', isolated: false, userDataDir: join(root, 'profile'), viewport: '1200x800' },
     })
+    expect(await choice.own()).toBeUndefined()
     const url = allow(own, 'own')
-    const refusal: { by: string | undefined } = { by: undefined }
-    expect(await choice.endpoint(refusal)).toBe(url)
-    expect(choice.browser).toBe('own')
-    expect(choice.describe(refusal)).toContain('the person\'s own Chrome')
-    refusal.by = url
-    expect(await choice.ownReady(refusal)).toBe(false)
-    expect(await choice.endpoint(refusal)).toMatch(/\/started$/u)
+    expect(await choice.own()).toBe(url)
+    expect(choice.describe({ own: true, question: 'allowed' })).toContain('the person\'s own Chrome')
+    expect(await choice.other()).toMatch(/\/started$/u)
     expect(choice.browser).toBe('started')
-    expect(choice.describe(refusal)).toContain('do not ask for it again')
-    expect(program.calls[0]?.[1]).toEqual(expect.arrayContaining(['--remote-debugging-port=0', '--headless=new', '--window-size=1200,800']))
+    const waiting = choice.describe({ own: false, question: 'open' })
+    expect(waiting).toContain('Hack Dev Code\'s own browser')
+    expect(waiting).toContain('have not answered')
+    expect(waiting).toContain('stays signed in for later tasks')
+    expect(waiting).toContain('neither wait nor ask')
+    expect(choice.describe({ own: false, question: 'refused' })).toContain('do not ask for it again')
+    expect(choice.describe({ own: false, question: 'allowed' })).toContain('a later task moves there')
+    expect(choice.describe({ own: false, question: 'unusable' })).toContain('could not be connected to')
+    expect(choice.brief(false)).toContain('sign-ins stay')
+    expect(program.calls[0]?.[1]).toEqual(expect.arrayContaining([
+      '--remote-debugging-port=0', '--headless=new', '--window-size=1200,800', '--disable-background-timer-throttling',
+    ]))
     // The browser that is open already serves the next connection too.
-    expect(await choice.endpoint(refusal)).toMatch(/\/started$/u)
+    expect(await choice.other()).toMatch(/\/started$/u)
     expect(program.calls).toHaveLength(1)
-    choice.close()
+    await choice.close()
+    await choice.close()
     expect(program.kill).toHaveBeenCalledOnce()
   })
 
-  it('prefers a signed-in website browser to starting one, and says how to use the person\'s own', async () => {
+  it('prefers a signed-in website browser to starting one, and says how the person can offer their own', async () => {
     const { own } = await chromeFolder()
     const program = starter(() => {})
     let running = false
@@ -74,26 +94,76 @@ describe('browser choice', () => {
       userDataDir: own, unattended: false, site: async () => 'ws://127.0.0.1:1/devtools/browser/site', start: program.start, fallback: { headless: true },
       running: () => running,
     })
-    expect(await choice.endpoint({ by: undefined })).toBe('ws://127.0.0.1:1/devtools/browser/site')
+    expect(await choice.other()).toBe('ws://127.0.0.1:1/devtools/browser/site')
     expect(choice.browser).toBe('site')
+    expect(choice.describe({ own: false, question: undefined })).toContain('signed in to the website')
+    expect(choice.brief(false)).toContain('website')
+    expect(choice.brief(true)).toContain('the person\'s own')
     expect(program.calls).toHaveLength(0)
     choice.browser = 'started'
-    expect(choice.describe({ by: undefined })).toContain('ask them to open Chrome')
+    expect(choice.describe({ own: false, question: undefined })).toContain('theirs is not open')
     running = true
-    expect(choice.describe({ by: undefined })).toContain('ask them to switch it on')
+    expect(choice.describe({ own: false, question: undefined })).toContain('chrome://inspect/#remote-debugging')
   })
 
   it('leaves the person\'s Chrome alone when nobody is there to allow the connection', async () => {
     const { own, allow } = await chromeFolder()
     allow(own, 'own')
     const choice = new BrowserChoice({
-      userDataDir: own, unattended: true, site: async () => 'ws://127.0.0.1:1/devtools/browser/site', fallback: { headless: true },
+      userDataDir: own, unattended: true, site: async () => undefined, fallback: { headless: true },
     })
-    expect(await choice.ownReady({ by: undefined })).toBe(false)
-    expect(await choice.endpoint({ by: undefined })).toBe('ws://127.0.0.1:1/devtools/browser/site')
+    expect(await choice.own()).toBeUndefined()
     choice.browser = 'started'
-    expect(choice.describe({ by: undefined })).toContain('nobody is there')
-    choice.close()
+    expect(choice.describe({ own: false, question: undefined })).toContain('nobody is there')
+    await choice.close()
+  })
+
+  it.skipIf(process.platform === 'linux')('opens a closed Chrome that allowed it before once, and never one the person closed', async () => {
+    const { own, allow } = await chromeFolder()
+    writeFileSync(join(own, 'Local State'), JSON.stringify({ devtools: { remote_debugging: { 'user-enabled': true } } }))
+    const start = vi.fn(() => {
+      allow(own, 'opened')
+      return Object.assign(new EventEmitter(), { kill: vi.fn(), unref: () => {}, exitCode: null, signalCode: null })
+    })
+    const choice = new BrowserChoice({
+      userDataDir: own, unattended: false, site: async () => undefined, running: () => false, ownExecutable: 'person-chrome',
+      start: start as unknown as NonNullable<BrowserChoiceOptions['start']>, fallback: { headless: true },
+    })
+    // Two conversations at once open it once.
+    for (const url of await Promise.all([choice.own(), choice.own()])) expect(url).toMatch(/\/opened$/u)
+    rmSync(join(own, 'DevToolsActivePort'))
+    expect(await choice.own()).toBeUndefined()
+    expect(start).toHaveBeenCalledOnce()
+    await choice.close()
+  })
+
+  it('says when sign-ins do not stay, and goes back to the lasting profile when that can be used again', async () => {
+    const { root, own, allow } = await chromeFolder()
+    const profile = join(root, 'profile')
+    let locked = true
+    const program = starter((folder) => { if (folder !== profile || !locked) allow(folder, `run${String(program.calls.length)}`) })
+    const choice = new BrowserChoice({
+      userDataDir: own, unattended: false, site: async () => undefined, start: program.start, startMs: 400,
+      fallback: { headless: true, executablePath: 'chrome', isolated: false, userDataDir: profile },
+    })
+    await choice.other()
+    expect(choice.keepsSignIns).toBe(false)
+    expect(choice.describe({ own: false, question: 'open' })).toContain('do NOT stay')
+    locked = false
+    await choice.other()
+    expect(choice.keepsSignIns).toBe(true)
+    await choice.close()
+  })
+
+  it('keeps the profile in a folder of its own, unless an earlier version left sign-ins elsewhere', async () => {
+    const { root } = await chromeFolder()
+    const home = join(root, 'home'), shared = join(root, 'shared')
+    expect(appProfile('stable', home, shared)).toBe(join(home, 'browser', 'profile'))
+    mkdirSync(shared)
+    expect(appProfile('stable', home, shared)).toBe(shared)
+    expect(appProfile('beta', home, shared)).toBe(join(home, 'browser', 'profile-beta'))
+    mkdirSync(join(home, 'browser', 'profile'), { recursive: true })
+    expect(appProfile('stable', home, shared)).toBe(join(home, 'browser', 'profile'))
   })
 
   it('starts a browser when the one left behind hangs or its port belongs to another program', async () => {
@@ -111,9 +181,9 @@ describe('browser choice', () => {
         userDataDir: own, unattended: false, site: async () => undefined, start: program.start,
         fallback: { headless: true, executablePath: 'chrome', isolated: false, userDataDir: profile },
       })
-      expect(await choice.endpoint({ by: undefined })).toMatch(/\/new$/u)
+      expect(await choice.other()).toMatch(/\/new$/u)
       expect(program.calls).toHaveLength(1)
-      choice.close()
+      await choice.close()
     }
   })
 
@@ -124,20 +194,35 @@ describe('browser choice', () => {
       userDataDir: own, unattended: false, site: async () => undefined, start: program.start,
       fallback: { headless: true, executablePath: 'chrome', isolated: false, userDataDir: join(root, 'profile') },
     })
-    expect(await choice.stillAnswers()).toBe(true)
-    const first = await choice.endpoint({ by: undefined })
-    expect(await choice.stillAnswers()).toBe(true)
+    const first = await choice.other()
     // Its port now answers for another browser, as after a crash.
     allow(root, 'somebody-else')
-    expect(await choice.stillAnswers()).toBe(false)
-    expect(program.kill).not.toHaveBeenCalled()
-    expect(await choice.endpoint({ by: undefined })).not.toBe(first)
+    expect(await choice.other()).not.toBe(first)
     expect(program.kill).toHaveBeenCalledOnce()
-    choice.close()
+    await choice.close()
     expect(program.kill).toHaveBeenCalledTimes(2)
     allow(root, 'nothing-left')
-    await expect(choice.endpoint({ by: undefined })).rejects.toThrow('Chrome relay closed')
+    await expect(choice.other()).rejects.toThrow('Chrome relay closed')
     expect(program.calls).toHaveLength(2)
+  })
+
+  it('leaves no temporary profile behind, also of a browser that was ended from outside', async () => {
+    for (const crashed of [false, true]) {
+      const { own, allow } = await chromeFolder()
+      const program = starter((folder) => { allow(folder, 'temporary') })
+      const choice = new BrowserChoice({
+        userDataDir: own, unattended: true, site: async () => undefined, start: program.start, fallback: { headless: true, executablePath: 'chrome' },
+      })
+      await choice.other()
+      const folder = program.calls[0]![1].find(arg => arg.startsWith('--user-data-dir='))!.slice('--user-data-dir='.length)
+      expect(existsSync(folder)).toBe(true)
+      if (crashed) {
+        program.children[0]!.signalCode = 'SIGSEGV'
+        program.children[0]!.emit('exit', null, 'SIGSEGV')
+      }
+      await choice.close()
+      expect(existsSync(folder)).toBe(false)
+    }
   })
 
   it('reports a browser that does not start', async () => {
@@ -146,8 +231,8 @@ describe('browser choice', () => {
     const choice = new BrowserChoice({
       userDataDir: own, unattended: true, site: async () => undefined, start: program.start, startMs: 50, fallback: { headless: true, executablePath: 'broken' },
     })
-    await expect(choice.endpoint({ by: undefined })).rejects.toThrow('the browser did not start: broken')
-    choice.close()
+    await expect(choice.other()).rejects.toThrow('the browser did not start: broken')
+    await choice.close()
   })
 
   it('knows whether the person switched remote debugging on in a Chrome that is closed', async () => {

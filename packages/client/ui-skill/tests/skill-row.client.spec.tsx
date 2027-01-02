@@ -5,15 +5,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { StartedToolCall, ToolResultNode } from '@hackdevcode/dsh-client-ui-chat/client'
 import type { ToolCallOwnerProps } from '@hackdevcode/dsh-client-ui-tool/client'
 import { makeTranslate } from '@hackdevcode/dsh-client-test-runtime'
-import { en as commonEn } from '@hackdevcode/dsh-client-locale/src/locales/en.ts'
-
+import { DisclosureAccessoryProvider } from '@hackdevcode/dsh-client-ui-primitives/client'
+import { en as commonZh } from '@hackdevcode/dsh-client-locale/src/locales/en.ts'
 import { PartialArguments } from '@hackdevcode/dsh-util-values'
 import { SkillRow } from '../src/client/SkillRow.tsx'
 import { en } from '../src/client/locales.ts'
 
 type SkillRowProps = Parameters<typeof SkillRow>[0]
 
-const t: SkillRowProps['t'] = makeTranslate(en, commonEn)
+const t: SkillRowProps['t'] = makeTranslate(en, commonZh)
 
 afterEach(cleanup)
 
@@ -65,6 +65,20 @@ describe('SkillRow', () => {
     expect(view.container.querySelector('pre')).toBeNull()
   })
 
+  it('shows accessory content from its call after the summary line, outside the disclosure target', () => {
+    render(
+      <DisclosureAccessoryProvider accessory={<span data-testid="mark">Reviewed</span>}>
+        <SkillRow {...props(settled())} />
+      </DisclosureAccessoryProvider>,
+    )
+    const row = screen.getByRole('button', { name: 'Skilldsh-manage-issues' })
+    const mark = screen.getByTestId('mark')
+    expect(mark.closest('[role="button"]')).toBeNull()
+    expect(mark.closest('[data-disclosure-accessory]')?.previousElementSibling).toBe(row)
+    fireEvent.click(mark)
+    expect(row.getAttribute('aria-expanded')).toBe('false')
+  })
+
   it('renders a compact Bash-shaped summary and discloses the exact instructions', () => {
     const inspect = vi.fn()
     const view = render(<SkillRow {...props(settled(), inspect)} />)
@@ -76,9 +90,12 @@ describe('SkillRow', () => {
 
     fireEvent.click(row)
     expect(row.getAttribute('aria-expanded')).toBe('true')
+    expect(row.querySelector('svg[data-icon="dsw-icon-chevron-up-outline-regular"]')).not.toBeNull()
+    expect(row.querySelector('svg[data-icon="dsw-icon-chevron-down-outline-regular"]')).toBeNull()
     const card = screen.getByLabelText('Instructions')
     expect(card.textContent).toBe('InstructionsFollow the issue workflow.\nKeep project fields in sync.')
     expect(view.container.textContent).not.toContain('{"name":"dsh-manage-issues"}')
+    expect(screen.getByRole('button', { name: 'Inspect' }).closest('[data-inspect-scope]')).not.toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Inspect' }))
     expect(inspect).toHaveBeenCalledTimes(1)
 
@@ -113,6 +130,7 @@ describe('SkillRow', () => {
       error: { name: 'SkillError', code: 'missing' },
     }))} />)
     const row = screen.getByRole('button', { name: 'SkillSkillError: missing resource' })
+    expect(view.container.textContent).toContain('Skill load failed')
     expect(view.container.querySelector('[data-tool="skill"]')?.getAttribute('data-state')).toBe('error')
     expect(view.container.querySelector('[data-tool="skill"] [role="button"] svg')).not.toBeNull()
     expect(view.container.querySelector('[data-tool="skill"] [data-state]')).toBeNull()

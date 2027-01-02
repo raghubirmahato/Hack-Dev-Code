@@ -128,7 +128,7 @@ const PLAYBOOK_RETIRE_MARGIN = 2
 /** System prompt section name of the fixed learning guidance. */
 export const MEMORY_GUIDANCE_SECTION = 'memory:learning-guidance'
 
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     /** A note offering to save a Live talk task that succeeded as a playbook. */
     'memory-playbook-offer': { kind: 'memory-playbook-offer' }

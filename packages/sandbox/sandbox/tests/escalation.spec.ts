@@ -207,8 +207,8 @@ describe('approveEscalation', () => {
 
 describe('escalationDisplayReason', () => {
   // Characters a template or a translation could mangle, which every locale must keep as the model and the provider wrote them.
-  const justification = 'rebuild `$TARGET` under ~/.cache — 缓存 & "quotes"'
-  const host = { name: 'GPU box (eu-1)', directory: '/srv/工作 dir' }
+  const justification = 'rebuild `$TARGET` under ~/.cache — \u7f13\u5b58 & "quotes"'
+  const host = { name: 'GPU box (eu-1)', directory: '/srv/\u5de5\u4f5c dir' }
 
   it('translates the prompt of a call on this host into every locale, keeping the justification verbatim', () => {
     const texts = escalationDisplayReason('workspace-write', justification)

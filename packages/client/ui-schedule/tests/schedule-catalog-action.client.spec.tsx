@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeTranslate } from '@hackdevcode/dsh-client-test-runtime'
-import type { SessionSnapshot } from '@hackdevcode/dsh-api-session-controller/client'
+import { EMPTY_INBOX_DISPLAY, type SessionSnapshot } from '@hackdevcode/dsh-api-session-controller/client'
 import type { ScheduleRecord, ScheduleCatalogEntry, ScheduleId } from '@hackdevcode/dsh-schedule/client'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import {
@@ -110,7 +110,7 @@ function entry(id: string, scheduledAt: number, options: { prompt?: string; titl
 function sessionSnapshot(openState: SessionSnapshot['openState']): SessionSnapshot {
   return {
     sessionId: SESSION,
-    pendingSubmissions: [],
+    inbox: EMPTY_INBOX_DISPLAY,
     running: false,
     subagent: null,
     removed: false,

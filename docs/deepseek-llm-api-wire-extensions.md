@@ -30,7 +30,7 @@ The [`DeepSeekLlmApiExtensionRegistry`](../packages/llm/deepseek-llm-api-extensi
 
 Credential failure happens before anonymous-user-id resolution, so an unauthorized request neither sends these headers nor creates the identity file. A direct request without a Session omits `x-hack-dev-code-session-id`. Session-title requests have no additional purpose header; the ordinary Session-id rule still applies when one carries a `sessionId`.
 
-The two subagent headers are registered by [`@hackdevcode/dsh-session-log-deepseek`](../packages/session/session-log-deepseek/README.md) through the request-extension registry. Root, forked, side, and stale Sessions, and direct requests without a live Session, send neither. The plugin's `enabled` option controls only `dsh_session_log`, so these headers are sent even while upload is disabled (the default). The registry omits a parent id that HTTP cannot carry verbatim and keeps the session-type header.
+Credential failure happens before anonymous-user-id resolution, so an unauthorized request neither sends these headers nor creates the identity file. A direct request without a Session omits `x-hack-dev-code-session-id`. Session-title and auto authorization requests have no additional purpose header; the ordinary Session-id rule still applies when one carries a `sessionId`.
 
 ## Body-extension transaction
 

@@ -2,10 +2,12 @@
 
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { Context } from '@hackdevcode/cordis'
+import { Context } from '@hackdevcode/cordis'
 import Schema from '@hackdevcode/schemastery'
 import { resolveDshHome } from '@hackdevcode/dsh-home-paths'
+import type { Agent } from '@hackdevcode/dsh-agent'
 import { extractTextContent } from '@hackdevcode/dsh-llm/message'
+import { BrowserSessionError } from '@hackdevcode/dsh-browser-use-runtime'
 import { mountSessionMcp, validateBrowserMcpConfig } from '@hackdevcode/dsh-browser-use-runtime/mcp'
 import type { BrowserFileArguments, BrowserMcpAttachConfig, BrowserMcpLaunchConfig } from '@hackdevcode/dsh-browser-use-runtime/mcp'
 // Type-only: the optional website-session directory resolved through `ctx.get`.
@@ -14,6 +16,7 @@ import type {} from '@hackdevcode/dsh-working-directory'
 import { chromeExecutable, openRemoteDebuggingPage, shouldAskForRemoteDebugging } from './chrome-access.ts'
 import { BrowserChoice, type BrowserChoiceOptions } from './choice.ts'
 import { CdpRelay, chromeUserDataDir, readChromeEndpoint } from './relay.ts'
+import { askedSaveFolder } from './save-folder.ts'
 
 /** Cordis identity for the Chrome DevTools MCP browser provider. */
 export const name = 'browser-use-chrome-devtools-mcp'
@@ -23,7 +26,7 @@ export const inject = ['browserUse', 'agents', 'tools', 'systemPrompt', 'working
 
 /** Chrome release channel whose installation and profile are used. */
 export type { ChromeChannel } from './relay.ts'
-import type { ChromeChannel, ChromeRefusal } from './relay.ts'
+import type { ChromeChannel } from './relay.ts'
 import { holdRelay, type HeldRelay } from './shared-relay.ts'
 
 /** Capabilities shared by every Chrome connection mode. */
@@ -91,7 +94,7 @@ export interface ChromeSiteConfig extends ChromeCapabilities {
    * when attaching to a website session.
    */
   isolated?: boolean
-  /** Persistent profile directory for the fallback launch when `isolated` is false. */
+  /** Persistent profile directory for the fallback launch when `isolated` is false; omission uses one of Hack Dev Code's own. */
   userDataDir?: string
   /** Chrome channel for the fallback launch; omission uses stable. */
   channel?: ChromeChannel
@@ -118,7 +121,7 @@ const channel = Schema.union(['stable', 'beta', 'dev', 'canary'] as const)
 /** The on-demand group holding the Chrome tools. */
 export const CHROME_GROUP = {
   name: 'chrome',
-  description: 'control Google Chrome, the person\'s own signed-in Chrome when it allows remote debugging: open, read and switch tabs, click, fill forms, sign in with saved accounts, run page scripts, take pictures of pages, read the console, requests and responses, block ads. Use it, not desktop control, for anything on a website.',
+  description: 'control Google Chrome, the person\'s own signed-in Chrome when it allows remote debugging: open, read and switch tabs, click, fill forms, sign in with saved accounts, download files also from behind a sign-in, run page scripts, take pictures of pages, read the console, requests and responses, block ads. Use it, not desktop control, for anything on a website.',
   hint: 'Everything here works in tabs behind the one the person looks at; show them a tab with select_page and bringToFront only when they need it. '
     + 'Open the page to work on with new_page: one opened with desktop_open may be in another browser that these tools do not see. '
     + 'Use navigate_page only in a tab you opened; a tab the person opened may hold unsaved work, so work there only when the task is about it, after select_page. '
@@ -130,6 +133,9 @@ export const CHROME_GROUP = {
     + 'Every action answers with what it changed on the page, with the uids of what is new, so go on from that answer; take another take_snapshot only when it is not enough. '
     + 'When something lies over the page (a cookie banner, a pop-up), call tidy_page; it can also block ads. '
     + 'What a page shows usually came in a response: search_requests finds it by text, and with wait_ms waits for one after a click; get_network_request reads it. '
+    + 'To get a file use download_file with its address or the uid of its link or button; for a PDF or picture that is open, call it without either. Pass saveAs with the folder or file name the task needs, such as the project folder; any folder you may write to works, and a new one is made. The answer names the saved path. '
+    + 'For a large file call downloads with wait_ms, and do not click again while it runs. Any other action can start a download too, and its answer then says so. '
+    + 'Never open or run a downloaded file unless the person asked for that. '
     + 'A check that a human is present belongs to the person; never try to pass or avoid it. '
     + 'upload_file takes the path of any file you can read. Pass filePath to a tool only when a file is wanted, in the working folder or the temp folder; a picture that came back as a path is opened with read_image. '
     + 'close_page cannot close the last tab: when that one is to be closed, close its window once with desktop_window, and try nothing else.',
@@ -153,7 +159,7 @@ export const CHROME_DEVTOOLS_GROUP = {
 const CHROME_FILES: BrowserFileArguments = {
   folderOption: '--workspace',
   upload: { tool: 'upload_file', argument: 'filePaths' },
-  writes: ['filePath', 'requestFilePath', 'responseFilePath', 'outputDirPath'],
+  writes: ['filePath', 'requestFilePath', 'responseFilePath', 'outputDirPath', 'saveAs'],
 }
 
 /** Accepted input: a launch may leave `headless` out, which means true. */
@@ -275,22 +281,31 @@ export function apply(ctx: Context, config: Config): void | Promise<void> {
   // Chrome asks the person to allow every new remote-debugging connection, so all Sessions share one through a
   // local relay that connects on first use and stays connected while this provider is loaded.
   const directory = chromeUserDataDir(config.channel)
-  const relay = new CdpRelay(() => readChromeEndpoint(directory))
+  const relay = new CdpRelay(() => readChromeEndpoint(directory), undefined, { saveFolder: () => askedSaveFolder(directory) })
   // Registered before listening, so a provider unloaded while the relay starts still closes it.
   ctx.effect(() => () => { void relay.close() }, 'chrome.relay')
-  return relay.start().then((endpoint) => { mount(ctx, config, endpoint) })
+  return relay.start().then((endpoint) => { mount(ctx, config, endpoint, relay) })
 }
 
 /** Mount one MCP server per live Session with the arguments for this configuration. */
-function mount(ctx: Context, config: Config, relay?: string): void {
+function mount(ctx: Context, config: Config, endpoint?: string, relay?: CdpRelay): void {
   const cli = fileURLToPath(import.meta.resolve('chrome-devtools-mcp/build/src/bin/chrome-devtools-mcp.js'))
   mountSessionMcp(ctx, {
     name: 'chrome-devtools-mcp',
     // Direct attachment is exclusive to one Session; launch uses its own browser and connect isolates Sessions via the relay.
     exclusive: config.mode === 'attach',
     command: process.execPath,
-    args: [cli, ...chromeArgs(config, relay)],
+    args: [cli, ...chromeArgs(config, endpoint)],
     files: CHROME_FILES,
+    // This mode means the person's Chrome and no other, so a call waits for them or says that it does.
+    ...relay === undefined ? {} : {
+      whyUnreachable: () => relay.failure,
+      beforeCall: async (_agent, _tool, signal) => {
+        await relay.ready(undefined, signal)
+        return undefined
+      },
+      reconnect: true,
+    },
     ...config.onDemand === false ? {} : { toolGroup: { ...CHROME_GROUP, further: [CHROME_DEVTOOLS_GROUP] } },
     ...config.toolCallTimeoutMs === undefined ? {} : { toolCallTimeoutMs: config.toolCallTimeoutMs },
   })
@@ -320,11 +335,14 @@ function mountSite(ctx: Context, config: ChromeSiteConfig): void {
     ...shared === undefined ? {} : {
       whyUnreachable: () => shared.held.relay.failure,
       beforeCall: shared.beforeCall,
+      released: shared.released,
       // The browser lives outside the server, so a server that ended or hangs is simply started again.
       reconnect: true,
     },
-    resolveArgs: async () => {
-      if (shared !== undefined) return [cli, ...chromeArgs({ ...capabilitiesOf(config), mode: 'connect' }, await shared.held.endpoint)]
+    resolveArgs: async (agent) => {
+      if (shared !== undefined) {
+        return [cli, ...chromeArgs({ ...capabilitiesOf(config), mode: 'connect' }, `${await shared.held.endpoint}?client=${keyOf(agent)}`)]
+      }
       const websocket = await siteWebSocketUrl(ctx, config)
       if (websocket === undefined) return [cli, ...chromeArgs(launchConfigFromSite(config))]
       return [cli, ...chromeArgs(attachConfigFromSite(config, websocket))]
@@ -337,16 +355,54 @@ function mountSite(ctx: Context, config: ChromeSiteConfig): void {
 /** Tools that begin work in the browser, where another browser can take over without losing any. */
 const BEGINNING = new Set(['new_page', 'list_pages'])
 
+/** How long after its last browser call the work of an Agent that is not running counts as open. */
+const WORK_REST_MS = 10 * 60_000
+
+/** What one Agent does in the shared browser. */
+interface Work {
+  /** The connection it was told about last. */
+  connection: number
+  /** When it last called a browser tool. */
+  at: number
+  /** The connection in which it did more than look at the list of tabs. */
+  began: number
+  /** Set while it has not seen the tabs since the browser changed: the addresses it had open. */
+  adrift: readonly string[] | undefined
+  /** Whether it was told that the person's Chrome is ready now. */
+  toldReady: boolean
+}
+
+/** What each shared connection chooses with, and who works in it; a relay outlives a provider that is loaded again. */
+const choices = new WeakMap<CdpRelay, { readonly choice: BrowserChoice; readonly work: Map<Agent, Work> }>()
+
+/** A name for each Agent's server towards the relay, the same when the server is started again. */
+const keys = new WeakMap<Agent, string>()
+let nextKey = 1
+
+function keyOf(agent: Agent): string {
+  let key = keys.get(agent)
+  if (key === undefined) keys.set(agent, key = `a${String(nextKey++)}`)
+  return key
+}
+
+/** What a changed browser means for an Agent: its pages are gone, and where it was. */
+function changed(about: string, addresses: readonly string[]): string {
+  return `The connection to the browser is a new one: page numbers and uids from before no longer apply. ${about}${addresses.length === 0
+    ? ''
+    : ` You had these pages open: ${addresses.slice(0, 10).join(' , ')}. Open the ones you still need again with new_page; what was not sent or saved there is lost, and an address that repeats an action should not be opened again.`}`
+}
+
 /**
  * Hold the one connection every Session uses, which chooses its browser when a tool needs it.
  * @param ctx - provider context.
  * @param config - site mode settings.
  * @param userDataDir - Chrome's user data folder.
- * @returns the connection, and what runs before each browser call.
+ * @returns the connection, what runs before each browser call, and what runs when an Agent ended.
  */
 function sharedBrowser(ctx: Context, config: ChromeSiteConfig, userDataDir: string): {
   held: HeldRelay
-  beforeCall: (agent: object, tool: string, signal: AbortSignal) => Promise<string | undefined>
+  beforeCall: (agent: Agent, tool: string, signal: AbortSignal) => Promise<string | undefined>
+  released: (agent: Agent) => void
 } {
   const settings: BrowserChoiceOptions = {
     userDataDir,
@@ -367,45 +423,84 @@ function sharedBrowser(ctx: Context, config: ChromeSiteConfig, userDataDir: stri
   }
   const held = holdRelay(userDataDir, (refusal) => {
     const choice = new BrowserChoice(settings)
-    const relay = new CdpRelay(() => choice.endpoint(refusal), undefined, {
-      isolateContexts: false, afterRefusal: 'ask-again', asksPerson: () => choice.browser === 'own', onClose: () => { choice.close() },
+    const relay = new CdpRelay(() => choice.other(), undefined, {
+      isolateContexts: false, own: () => choice.own(), closesTabs: () => choice.browser === 'started', onClose: () => choice.close(),
+      saveFolder: own => choice.saveFolder(own),
     }, refusal)
-    choices.set(relay, { choice, refusal })
+    choices.set(relay, { choice, work: new Map() })
     return relay
   })
+  const { relay } = held
+  const chosen = choices.get(relay)
+  /* v8 ignore next -- every relay held here was made above */
+  if (chosen === undefined) throw new BrowserSessionError('the shared browser connection has no browser choice', 'BROWSER_UNAVAILABLE')
+  const { choice, work } = chosen
   // A connection that outlived the last provider goes on with the settings of this one.
-  choices.get(held.relay)?.choice.configure(settings)
-  ctx.effect(() => () => { held.release() }, 'chrome.running-relay')
-  const told = new WeakMap<object, number>()
-  /** Agents with work in the browser that is connected now. */
-  let busy: { connection: number; agents: Set<object> } = { connection: 0, agents: new Set() }
+  choice.configure(settings)
+  // Waited for when the whole Host ends: the browser started here then closes by itself and keeps its new sign-ins.
+  ctx.effect(() => () => held.release(!ctx[Context.root].fiber.isLive), 'chrome.running-relay')
+
+  /** Whether moving to another browser now would take work away from somebody else. */
+  const othersAtWork = (caller: Agent): boolean => {
+    const rested = Date.now() - WORK_REST_MS
+    return relay.downloading > 0 || [...work].some(([agent, { began, at }]) =>
+      agent !== caller && began === relay.connections && (agent.status === 'running' || at > rested))
+  }
+  const settle = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, SETTLE_MS) })
+
   return {
     held,
+    released(agent) {
+      work.delete(agent)
+      relay.retire(keyOf(agent))
+    },
     async beforeCall(agent, tool, signal) {
-      const { relay } = held
-      const chosen = choices.get(relay)
-      /* v8 ignore next -- every relay held here was made above */
-      if (chosen === undefined) return undefined
-      const { choice, refusal } = chosen
-      // The person opened or allowed their Chrome meanwhile: begin there, unless somebody is at work in the other one.
-      const free = busy.connection !== relay.connections || [...busy.agents].every(other => other === agent && tool === 'new_page')
-      if (BEGINNING.has(tool) && relay.connected && choice.browser !== 'own' && free && await choice.ownReady(refusal)) {
-        relay.disconnect()
-        await new Promise(resolve => setTimeout(resolve, SETTLE_MS))
+      const key = keyOf(agent)
+      if (relay.connected && !await relay.alive()) {
+        relay.setAside()
+        await settle()
       }
-      if (relay.connected && !await choice.stillAnswers()) {
-        relay.drop()
-        await new Promise(resolve => setTimeout(resolve, SETTLE_MS))
+      let ready: string | undefined
+      if (BEGINNING.has(tool) && relay.connected && !relay.inOwn) {
+        // The person may have opened their Chrome meanwhile. Nothing waits for the answer.
+        relay.askPerson().catch((error: unknown) => { ctx.logger.warn(`browser-use: the person's Chrome could not be asked: ${errorMessage(error)}`) })
+        if (relay.questionState === 'allowed' && !othersAtWork(agent)) {
+          // Its own pages keep an Agent where it is; it can close them when it wants to move.
+          if (relay.openPages(key) === 0) {
+            if (await relay.moveToOwn(() => !othersAtWork(agent) && relay.openPages(key) === 0)) await settle()
+          } else ready = 'The person has allowed their own Chrome meanwhile. Your pages here stay as they are; to move there, close them all with close_page and then call new_page.'
+        }
       }
       await relay.ready(undefined, signal)
-      if (busy.connection !== relay.connections) busy = { connection: relay.connections, agents: new Set() }
-      if (tool !== 'list_pages') busy.agents.add(agent)
-      if (told.get(agent) === relay.connections) return undefined
-      const again = told.has(agent)
-      told.set(agent, relay.connections)
-      return again
-        ? `The connection to the browser is a new one: page numbers and uids from before no longer apply. ${choice.describe(refusal)}`
-        : choice.describe(refusal)
+      let mine = work.get(agent)
+      const first = mine === undefined
+      if (mine === undefined) {
+        mine = { connection: relay.connections, at: 0, began: 0, adrift: undefined, toldReady: false }
+        work.set(agent, mine)
+      }
+      mine.at = Date.now()
+      const about = (): string => choice.describe({ own: relay.inOwn, question: relay.questionState })
+      const moved = mine.connection !== relay.connections
+      if (moved) {
+        mine.connection = relay.connections
+        mine.adrift = relay.takeLost(key)
+      }
+      const { adrift } = mine
+      if (adrift !== undefined) {
+        // Nothing may act before the Agent has seen where it is: an old page number could be a tab of the person now.
+        if (BEGINNING.has(tool)) mine.adrift = undefined
+        else if (tool !== 'downloads') {
+          throw new BrowserSessionError(`Nothing was done. ${changed(about(), adrift)} Begin with new_page or list_pages.`, 'BROWSER_CLOSED')
+        }
+      }
+      if (tool !== 'list_pages' && tool !== 'downloads') mine.began = relay.connections
+      if (first) return about()
+      if (moved) return changed(about(), adrift ?? [])
+      if (ready !== undefined && !mine.toldReady) {
+        mine.toldReady = true
+        return ready
+      }
+      return tool === 'list_pages' ? choice.brief(relay.inOwn) : undefined
     },
   }
 }
@@ -413,15 +508,13 @@ function sharedBrowser(ctx: Context, config: ChromeSiteConfig, userDataDir: stri
 /** How long the MCP servers get to notice that the browser they used is gone. */
 const SETTLE_MS = 150
 
-/** What each shared connection chooses with; a relay outlives a provider that is loaded again. */
-const choices = new WeakMap<CdpRelay, { choice: BrowserChoice; refusal: ChromeRefusal }>()
-
 /** What people say when something is to be done in their browser; narrow, since a wrong guess adds the tools to other work. */
 const BROWSER_WORK = [
   /\b(?:in|on|with|using|use|open|start|launch) (?:(?:my|the|google|real|own|this)\s+){0,3}(?:chrome|browser)\b/iu,
   /\b(?:(?:log|sign) ?in (?:to|at|on)|(?:log|sign) into) (?:my |the )?[\w.-]*\s?(?:account|website|site|page|portal)\b/iu,
   /\b(?:(?:log|sign) ?in (?:to|at|on)|(?:log|sign) into) [\w-]+\.[a-z]{2,}/iu,
   /\b(?:go to|visit|open) (?:https?:\/\/|www\.)\S+/iu,
+  /\bdownload\b.{0,80}\b(?:from|at|on) (?:(?:my|the) )?(?:https?:\/\/\S+|[\w-]+\.[a-z]{2,}\b|[\w.-]*\s?(?:account|website|portal)\b)/iu,
   /\b(?:the|my) (?:page|tab|website) (?:that is|that's|i have) open\b/iu,
 ]
 

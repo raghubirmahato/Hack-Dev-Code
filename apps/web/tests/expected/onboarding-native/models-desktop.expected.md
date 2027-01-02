@@ -1,32 +1,37 @@
-- dialog "Settings":
-  - text: Settings
+- dialog "设置":
+  - text: 设置
   - navigation:
-    - button "General"
+    - button "通用设置"
     - button "模型"
-    - button "Plugins"
-    - button "Agent presets"
-  - button "Open configuration file"
+    - button "会话模式"
+  - button "打开配置文件"
   - button "关闭"
   - heading "模型" [level=2]
-  - paragraph: Enter your API keys to use models from the following providers.
+  - paragraph: 填入各提供商的 API 密钥即可使用其模型。
   - list:
     - listitem:
-      - text: DeepSeek API deepseek-official API key
-      - button "Authentication details": "?"
-      - textbox "API key":
-        - /placeholder: 留空使用EnvironmentAuthentication（DEEPSEEK_API_KEY）
-      - paragraph: 未检测到Environment variables。请填写 API key，或SettingsEnvironment variables DEEPSEEK_API_KEY。
+      - text: DeepSeek API deepseek-official API 密钥
+      - button "认证说明": "?"
+      - textbox "API 密钥":
+        - /placeholder: 留空使用环境认证（DEEPSEEK_API_KEY）
+      - paragraph: 未检测到环境变量。请填写 API 密钥，或设置环境变量 DEEPSEEK_API_KEY。
       - region "模型":
         - button "模型" [expanded]
         - text: deepseek-flash DeepSeek-V4.1-Flash
-        - button "Model options 1"
-        - button "Delete model 1"
+        - button "模型选项 1"
+        - button "删除模型 1"
         - text: deepseek-v4-pro DeepSeek-V4-Pro
-        - button "Model options 2"
-        - button "Delete model 2"
-        - button "Add model"
-      - region "Advanced settings":
-        - button "Advanced settings"
+        - button "模型选项 2"
+        - button "删除模型 2"
+        - button "添加模型"
+      - region "高级设置":
+        - button "高级设置"
       - button "取消"
       - button "保存"
-  - button "Add model provider"
+  - button "添加模型提供商"
+  - region "辅助模型":
+    - heading "辅助模型" [level=3]
+    - paragraph: 辅助模型用于生成会话标题、自动审查等任务。你可以在对应插件的设置里为某项任务单独选模型。
+    - text: 默认辅助模型
+    - button "默认辅助模型": 自动
+    - button "默认辅助模型 · 推理等级" [disabled]: 默认

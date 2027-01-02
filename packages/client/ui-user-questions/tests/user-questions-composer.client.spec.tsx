@@ -4,9 +4,10 @@ import type { GlobalStandardProps } from '@hackdevcode/dsh-client-ui-slots/clien
 import { useSyncExternalStore } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { EMPTY_INBOX_DISPLAY } from '@hackdevcode/dsh-api-session-controller/client'
 import { allowAllAccess } from '@hackdevcode/dsh-client-test-runtime'
 import { brandString } from '@hackdevcode/dsh-brand'
-import type { ToolCallId } from '@hackdevcode/dsh-llm'
+import type { ToolCallId } from '@hackdevcode/dsh-llm/types'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import type { AskUserQuestionAnswerItem } from '@hackdevcode/dsh-user-questions/types'
 import { createWaterfallRequest, PendingQuestion, type QuestionCardSnapshot, type QuestionComposerProps } from '../src/client/contract/slots.ts'
@@ -42,7 +43,7 @@ type AttentionState = Parameters<Parameters<QuestionComposerProps['useSessionSta
 
 const sessionState: SessionState = {
   sessionId: SID,
-  pendingSubmissions: [],
+  inbox: EMPTY_INBOX_DISPLAY,
   running: false,
   subagent: null,
   removed: false,
@@ -67,6 +68,8 @@ const workspaceState = {
   items: [],
   archivedSessionIds: [],
   pinnedSessionIds: [],
+  deletingSessionIds: [],
+  capabilities: { sessionDelete: false },
   state: 'idle' as const,
   phase: 'ready' as const,
   error: null,

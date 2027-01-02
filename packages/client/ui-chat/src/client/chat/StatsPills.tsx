@@ -57,7 +57,7 @@ type Translate = ChatViewSlotProps['t']
 /** Hooks and locale shared by composer statistics. */
 export interface StatPillProps extends InjectFace<PerformanceUsageInjected> {
   useProjection: UseProjection
-  /** Optional reactive revision bumped when `remote.llmUsage` mounts or unmounts. */
+  /** Optional reactive revision bumped when `remote:llmUsage` mounts or unmounts. */
   useLlmUsageRevision?: SnapshotSelectorHook<number> | undefined
   /** Optional Host ledger lookup for the viewed Session's cost (including subagent roll-ups). */
   loadSessionUsage?: (() => Promise<LlmSessionUsage | undefined>) | undefined

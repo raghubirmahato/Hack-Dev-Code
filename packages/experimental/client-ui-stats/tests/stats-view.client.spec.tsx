@@ -1047,7 +1047,7 @@ describe('turn rows', () => {
   it('names the sending agent on team-message triggers', () => {
     mount({
       turns: [turn({
-        prompt: 'Team message from hfai-deploy: P1 \u5df2 rebase \u5b8c\u6210',
+        prompt: 'Team message from hfai-deploy: P1  rebase Done',
         promptSource: 'team-message',
         promptSender: 'hfai-deploy',
       })],
@@ -1055,9 +1055,9 @@ describe('turn rows', () => {
     })
     const cell = cellsOf(rowWithPrefix(say('turn.label', { turn: 1 })))[1] as HTMLTableCellElement
     expect(cell.textContent).toContain(`${say('trigger.team-message')} · hfai-deploy`)
-    expect(cell.textContent).toContain('P1 \u5df2 rebase \u5b8c\u6210')
+    expect(cell.textContent).toContain('P1  rebase Done')
     expect(cell.textContent).not.toContain('Team message from')
-    expect(cell.getAttribute('title')).toBe('Team message from hfai-deploy: P1 \u5df2 rebase \u5b8c\u6210')
+    expect(cell.getAttribute('title')).toBe('Team message from hfai-deploy: P1  rebase Done')
   })
 
   it('shows the frame label and body without opaque session ids', () => {
@@ -1073,7 +1073,7 @@ describe('turn rows', () => {
           prompt: 'Background subagent 10a0dbaa-08dd-4e3f-838d-d6f84b36babe finished and will do no further work.',
           promptSource: 'subagent-settled',
         }),
-        turn({ turn: 3, prompt: 'Team message from stack-rebase: P2 \u5df2\u5408\u5e76', promptSource: 'team-message', promptSender: 'stack-rebase' }),
+        turn({ turn: 3, prompt: 'Team message from stack-rebase: P2 Merged', promptSource: 'team-message', promptSender: 'stack-rebase' }),
       ],
       stepCount: 3,
     })
@@ -1087,7 +1087,7 @@ describe('turn rows', () => {
     expect(second.textContent).toContain('and will do no further work.')
     const third = cellsOf(rowWithPrefix(say('turn.label', { turn: 3 })))[1] as HTMLTableCellElement
     expect(third.textContent).toContain(`${say('trigger.team-message')} · stack-rebase`)
-    expect(third.textContent).toContain('P2 \u5df2\u5408\u5e76')
+    expect(third.textContent).toContain('P2 Merged')
     expect(third.textContent).not.toContain('Team message from')
   })
 
@@ -1399,7 +1399,7 @@ describe('turn rows', () => {
     expect(screen.getByText(say('event.system.detail', {
       action: say('event.system.clear'), chars: formatChars(0),
     }))).toBeTruthy()
-    expect(screen.getAllByText(/\u65b0\u589e read|added read/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/Added read|added read/).length).toBeGreaterThan(0)
     expect(screen.getByText(say('event.prune.detail', { tokens: formatTokens(4_000) }))).toBeTruthy()
     expect(screen.getAllByText(say('event.request-context'))).toHaveLength(3)
     expect(screen.getByText(say('event.context.detail', { provider: 'p', model: 'm', mode: 'in-history' }))).toBeTruthy()

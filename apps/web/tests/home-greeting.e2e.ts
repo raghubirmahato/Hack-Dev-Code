@@ -11,7 +11,7 @@ import {
 } from './scaffold.ts'
 import { ZH_BROWSER_LOCALE } from './support.ts'
 
-const PROFILE_NAME = '小鲸'
+const PROFILE_NAME = '\u5c0f\u9cb8'
 const HEADLINE_SLOT = '[data-slot="conversation.hero.headline"]'
 /** Where the headline slot forwards the default headline; a greeting replaces it. */
 const DEFAULT_HEADLINE_OUTLET = '[data-slot-children="conversation.hero.headline"]'

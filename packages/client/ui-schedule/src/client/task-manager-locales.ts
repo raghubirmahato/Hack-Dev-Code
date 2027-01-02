@@ -27,6 +27,7 @@ export const en = {
   'host.project': 'Workspace',
   'host.defaultProject': 'Default workspace',
   'host.ungrouped': 'Ungrouped',
+  'host.projectMissing': 'Deleted workspace',
   'host.interval': 'Interval',
   'host.monthDay': 'Day of the month',
   'host.customRule': 'Customize',

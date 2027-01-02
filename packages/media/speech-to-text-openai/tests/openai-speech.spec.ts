@@ -184,14 +184,14 @@ describe('speech-to-text-openai', () => {
 
     const ctx = new Context()
     cleanup.push(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(MemoryCredentials, { GROQ_API_KEY: 'test-groq-key-value' })
-    await ctx.plugin(SpeechToText, { defaultProvider: 'openai-compatible-speech' })
-    const fiber = ctx.plugin(OpenAiSpeech, {
+    await ctx.use(MemoryCredentials, { GROQ_API_KEY: 'test-groq-key-value' })
+    await ctx.use(SpeechToText, { defaultProvider: 'openai-compatible-speech' })
+    const fiber = ctx.use(OpenAiSpeech, {
       llmProvider: 'groq',
       model: 'whisper-large-v3-turbo',
       baseURL,
     })
-    await fiber.await()
+    await fiber
     await new Promise<void>((r) => { setTimeout(r, 20) })
 
     const view = ctx.speechToText.snapshot().providers.find(p => p.id === 'openai-compatible-speech')
@@ -253,9 +253,9 @@ describe('speech-to-text-openai', () => {
 
     const ctx = new Context()
     cleanup.push(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(MemoryCredentials, { OPENAI_API_KEY: 'test-openai-key' })
-    await ctx.plugin(SpeechToText, { defaultProvider: 'openai-compatible-speech' })
-    await ctx.plugin(OpenAiSpeech, { llmProvider: 'openai', model: 'gpt-4o-transcribe', baseURL, timeoutMs: 1_000 })
+    await ctx.use(MemoryCredentials, { OPENAI_API_KEY: 'test-openai-key' })
+    await ctx.use(SpeechToText, { defaultProvider: 'openai-compatible-speech' })
+    await ctx.use(OpenAiSpeech, { llmProvider: 'openai', model: 'gpt-4o-transcribe', baseURL, timeoutMs: 1_000 })
 
     const runOne = async (): Promise<string> => {
       const spec = ctx.speechToText.resolve({
@@ -301,9 +301,9 @@ describe('speech-to-text-openai', () => {
   it('falls back to whisper-local in automatic mode when cloud credentials are unconfigured and wakes when a key is added', async () => {
     const ctx = new Context()
     cleanup.push(async () => { await ctx.fiber.dispose() })
-    const creds = await ctx.plugin(MemoryCredentials)
+    const creds = await ctx.use(MemoryCredentials)
     void creds
-    await ctx.plugin(SpeechToText, {
+    await ctx.use(SpeechToText, {
       defaultProvider: 'auto',
       autoOrder: ['openai-compatible-speech', 'whisper-local'],
     })
@@ -311,7 +311,7 @@ describe('speech-to-text-openai', () => {
       info: { id: 'whisper-local' as SpeechProviderId, name: 'Whisper', location: 'host-local', languages: ['auto', 'en', 'ne', 'hi'] },
       transcribe: async () => ({ text: 'local fallback', audioSeconds: 0.2, inferenceSeconds: 0.01, language: 'en' }),
     })
-    await ctx.plugin(OpenAiSpeech, { llmProvider: 'openai', model: 'gpt-4o-transcribe' })
+    await ctx.use(OpenAiSpeech, { llmProvider: 'openai', model: 'gpt-4o-transcribe' })
     await new Promise<void>((r) => { setTimeout(r, 20) })
 
     // Without OPENAI_API_KEY, cloud provider reports unavailable -> auto selects whisper-local!

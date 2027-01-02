@@ -23,7 +23,7 @@ async function tempFile(): Promise<string> {
 
 async function boot(path: string): Promise<Context> {
   const ctx = new Context()
-  const fiber = ctx.plugin(LocalCredentialProvider, { path, watch: false, encryptAtRest: true })
+  const fiber = ctx.use(LocalCredentialProvider, { path, watch: false, encryptAtRest: true })
   cleanups.push(async () => { await fiber.dispose() })
   await fiber
   return ctx

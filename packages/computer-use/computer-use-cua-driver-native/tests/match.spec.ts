@@ -165,11 +165,11 @@ describe('desktop_element scored matching integration', () => {
 
   beforeEach(async () => {
     ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
   })
 
   afterEach(async () => {
@@ -214,7 +214,7 @@ describe('desktop_element scored matching integration', () => {
   }
 
   async function call(backend: DisplayBackend, args: Record<string, unknown>): Promise<{ isError: boolean; text: string }> {
-    await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+    await ctx.use({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
     const result = await executeToolFixture(ctx, {
       name: 'desktop_element',
       callId: ToolCallId('match-test'),
@@ -259,11 +259,11 @@ describe('desktop_element scored matching integration', () => {
       }
       await ctx.fiber.dispose()
       ctx = new Context()
-      await ctx.plugin(MemorySessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
-      await ctx.plugin(SystemPrompt)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(NativeToolRegistry)
+      await ctx.use(MemorySessionDataService)
+      await ctx.use(SessionProjectionRegistry)
+      await ctx.use(SystemPrompt)
+      await ctx.use(ToolRuntime)
+      await ctx.use(NativeToolRegistry)
     }
   })
 

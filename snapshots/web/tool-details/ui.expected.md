@@ -327,29 +327,25 @@
               - listitem:
                 - text: Result In progress
                 - term: Content
-                - definition: ImplementationCompact详情
+                - definition: 实现紧凑详情
   - listitem:
     - group:
       - text: Surrounding events
       - list:
         - listitem:
-          - paragraph: "Before: - seq 4 | assistant/message | {{timestamp}} Update to-do list。 After: - seq 6 | tool/result | {{timestamp}} Updated todo list: 0 completed, 1 in progress, 0 pending."
+          - paragraph: "Before: - seq 4 | assistant/message | {{timestamp}} 更新任务清单。 After: - seq 6 | tool/result | {{timestamp}} Updated todo list: 0 completed, 1 in progress, 0 pending."
 - button "Inspect"
 - button "Search events 2 matches" [expanded]
 - text: Recorded result
 - list:
   - listitem:
-    - text: "重新设计任务清单工具卡片。 user/message · #1"
+    - text: "重新设计任务清单工具卡片。 prompt · #1"
     - term: Time
     - definition: Sep 10, 2026, 4:00 PM
-    - term: Record status
-    - definition: current
   - listitem:
-    - text: "工具卡片Now按Added、修改和Delete显示。 assistant/message · #12"
+    - text: "工具卡片现在按新增、修改和删除显示。 response · #12"
     - term: Time
     - definition: Sep 10, 2026, 4:01 PM
-    - term: Record status
-    - definition: current
 - button "Inspect"
 - button "Trace event 任务清单变化示例" [expanded]
 - text: Recorded result
@@ -370,7 +366,7 @@
     - definition: None
 - button "Inspect"
 - button "Search sessions 2 matches" [expanded]
-- text: Recorded result
+- text: Some session history is not searchable
 - list:
   - listitem:
     - text: 任务清单变化示例 todo-diff-demo
@@ -379,21 +375,17 @@
     - definition: Sep 10, 2026, 4:00 PM
     - term: Parent
     - definition: root
-    - term: Availability
-    - definition: persisted
-    - term: Best match
-    - definition: seq 1 | user/message | current | {{timestamp}}
+    - term: Match
+    - definition: seq 1 | prompt | {{timestamp}}
   - listitem:
     - text: Tool card details demo tool-details-demo
-    - paragraph: Show a goal, a to-do list, and reminders.
+    - paragraph: 工具卡片显示目标、待办与提醒。
     - term: Time
     - definition: Sep 10, 2026, 3:00 PM
     - term: Parent
     - definition: root
-    - term: Availability
-    - definition: persisted
-    - term: Best match
-    - definition: seq 1 | user/message | current | {{timestamp}}
+    - term: Match
+    - definition: seq 3 | response | {{timestamp}}
 - button "Inspect"
 - button "Trace session 任务清单变化示例" [expanded]
 - text: Recorded result
@@ -423,7 +415,7 @@
     - text: deepseek/deepseek-reasoner
     - paragraph: DeepSeek Reasoner
 - button "Inspect"
-- button "Create subagent Checks工具卡片布局，并列出三个最值得改进的地方。" [expanded]
+- button "Create subagent 检查工具卡片布局，并列出三个最值得改进的地方。" [expanded]
 - text: Recorded result
 - list:
   - listitem:
@@ -434,21 +426,21 @@
       - text: Task
       - list:
         - listitem:
-          - paragraph: Checks工具卡片布局，并列出三个最值得改进的地方。
+          - paragraph: 检查工具卡片布局，并列出三个最值得改进的地方。
 - button "Inspect"
-- button "List subagents 3 agents" [expanded]
+- button "List agents 3 agents" [expanded]
 - text: Recorded result
 - list:
-  - listitem: Checks工具卡片布局 Running agent-demo-review
+  - listitem: 检查工具卡片布局 Running agent-demo-review
   - listitem: 整理工具展示清单 Idle agent-demo-docs
-  - listitem: ChecksStatus图标 Ready agent-demo-icons
+  - listitem: 检查状态图标 Ready agent-demo-icons
 - button "Inspect"
 - button "Send message agent-demo-review" [expanded]
 - text: Recorded result
 - list:
   - listitem:
     - text: agent-demo-review Message delivered
-    - paragraph: 请优先Checks窄屏下的任务差异列表。
+    - paragraph: 请优先检查窄屏下的任务差异列表。
 - button "Inspect"
 - button "Interrupt agent agent-demo-review" [expanded]
 - text: Recorded result
@@ -485,7 +477,7 @@
 - list:
   - listitem:
     - text: job-demo-preview Cancellation requested
-    - paragraph: 演示Checks已经结束
+    - paragraph: 演示检查已经结束
 - button "Inspect"
 - button "Open terminal preview" [expanded]
 - text: Recorded result
@@ -594,7 +586,7 @@
 - list:
   - listitem:
     - text: ui-review Running
-    - paragraph: Checks工具卡片的可读性
+    - paragraph: 检查工具卡片的可读性
     - term: ID
     - definition: agent-demo-review
     - term: Role
@@ -604,7 +596,7 @@
     - term: Context
     - definition: fresh
 - button "Inspect"
-- button "List subagents 3 agents" [expanded]
+- button "List agents 2 subagents" [expanded]
 - text: Recorded result
 - list:
   - listitem:
@@ -614,7 +606,7 @@
     - term: Role
     - definition: lead
   - listitem:
-    - text: Checks工具卡片的可读性 Running ui-review
+    - text: 检查工具卡片的可读性 Running ui-review
     - term: ID
     - definition: agent-demo-review
     - term: Role
@@ -639,14 +631,14 @@
 - list:
   - listitem:
     - text: ui-review Message delivered
-    - paragraph: 请先ChecksAdded、Delete和Status changed的区分是否清楚。
+    - paragraph: 请先检查新增、删除和状态变化的区分是否清楚。
 - button "Inspect"
-- button "Create team task Checks工具卡片的窄屏布局" [expanded]
+- button "Create team task 检查工具卡片的窄屏布局" [expanded]
 - text: Recorded result
 - list:
   - listitem:
-    - text: Checks工具卡片的窄屏布局 Pending
-    - paragraph: Checks 360px 宽度下的换行、详情按钮和Status图标。
+    - text: 检查工具卡片的窄屏布局 Pending
+    - paragraph: 检查 360px 宽度下的换行、详情按钮和状态图标。
     - term: ID
     - definition: task-demo-1
     - term: Revision
@@ -659,12 +651,12 @@
         - listitem:
           - paragraph: packages/client/ui-tool/src/client/tool/
 - button "Inspect"
-- button "Read team task Checks工具卡片的窄屏布局" [expanded]
+- button "Read team task 检查工具卡片的窄屏布局" [expanded]
 - text: Recorded result
 - list:
   - listitem:
-    - text: Checks工具卡片的窄屏布局 Pending
-    - paragraph: Checks 360px 宽度下的换行、详情按钮和Status图标。
+    - text: 检查工具卡片的窄屏布局 Pending
+    - paragraph: 检查 360px 宽度下的换行、详情按钮和状态图标。
     - term: ID
     - definition: task-demo-1
     - term: Revision
@@ -677,12 +669,12 @@
         - listitem:
           - paragraph: packages/client/ui-tool/src/client/tool/
 - button "Inspect"
-- button "Update team task Checks工具卡片的窄屏布局" [expanded]
+- button "Update team task 检查工具卡片的窄屏布局" [expanded]
 - text: Recorded result
 - list:
   - listitem:
-    - text: Checks工具卡片的窄屏布局 In progress
-    - paragraph: Checks 360px 宽度下的换行、详情按钮和Status图标。
+    - text: 检查工具卡片的窄屏布局 In progress
+    - paragraph: 检查 360px 宽度下的换行、详情按钮和状态图标。
     - term: ID
     - definition: task-demo-1
     - term: Revision
@@ -701,8 +693,8 @@
 - text: Recorded result
 - list:
   - listitem:
-    - text: Checks工具卡片的窄屏布局 In progress
-    - paragraph: Checks 360px 宽度下的换行、详情按钮和Status图标。
+    - text: 检查工具卡片的窄屏布局 In progress
+    - paragraph: 检查 360px 宽度下的换行、详情按钮和状态图标。
     - term: ID
     - definition: task-demo-1
     - term: Revision
@@ -717,8 +709,8 @@
         - listitem:
           - paragraph: packages/client/ui-tool/src/client/tool/
   - listitem:
-    - text: 整理Checks结论 Pending
-    - paragraph: Checks 360px 宽度下的换行、详情按钮和Status图标。
+    - text: 整理检查结论 Pending
+    - paragraph: 检查 360px 宽度下的换行、详情按钮和状态图标。
     - term: ID
     - definition: task-demo-2
     - term: Revision

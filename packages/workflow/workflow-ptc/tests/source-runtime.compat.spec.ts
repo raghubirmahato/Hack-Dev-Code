@@ -9,18 +9,18 @@ import type { SandboxMode } from '@hackdevcode/dsh-sandbox'
 import PtcWorkflowEngine from '../src/index.ts'
 import { fakeParent, mountPtcRuntime } from './setup.ts'
 
-async function setup(mode: SandboxMode, executionMode: 'per-call' | 'persistent-in-memory' = 'per-call') {
+async function setup(mode: SandboxMode) {
   const ctx = new Context()
-  const files = await mountPtcRuntime(ctx, mode, executionMode)
+  const files = await mountPtcRuntime(ctx, mode)
   provideWorkingDirectoryFixture(ctx)
-  await ctx.plugin(SubagentRuntime)
+  await ctx.use(SubagentRuntime)
   ctx.subagents.registerProvider({
     name: 'spawn',
     capabilities: { agentOptions: true, agentPreset: false, outputSchema: true, depthLimit: true },
     inheritsParentContext: false,
     start: () => Promise.reject(new Error('source runtime smoke must not start a child')),
   })
-  await ctx.plugin(PtcWorkflowEngine, {})
+  await ctx.use(PtcWorkflowEngine, {})
   return { ctx, parent: await fakeParent(ctx), ...files }
 }
 
@@ -38,9 +38,9 @@ it('runs the default workflow config through the source PTC runtime', async () =
   } finally { await run.dispose() }
 })
 
-it.each(['per-call', 'persistent-in-memory'] as const)('enforces workspace writes in %s workflows', async (executionMode) => {
+it('enforces workspace writes in workflows', async () => {
   const mode = 'workspace-write'
-  const { ctx, parent, root, cwd } = await setup(mode, executionMode)
+  const { ctx, parent, root, cwd } = await setup(mode)
   const outside = join(root, 'outside.txt')
   const inside = join(cwd, 'inside.txt')
   await writeFile(outside, 'unchanged')

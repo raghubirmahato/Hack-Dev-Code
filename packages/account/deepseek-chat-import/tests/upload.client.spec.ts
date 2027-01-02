@@ -320,7 +320,7 @@ describe('uploadArchive through the page transport carrier', () => {
 })
 
 describe('importFromAccount', () => {
-  const CLIENT = { version: '1.2.3', locale: 'zh', timezoneOffsetSeconds: 28_800 }
+  const CLIENT = { version: '1.2.3', locale: 'en', timezoneOffsetSeconds: 28_800 }
   const ANSWER = [
     '{"type":"export","state":"requesting"}', '{"type":"export","state":"waiting"}',
     '{"type":"download","received":2,"total":null}', '{"type":"download","received":4,"total":4}',

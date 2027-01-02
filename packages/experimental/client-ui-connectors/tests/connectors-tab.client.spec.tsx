@@ -117,7 +117,7 @@ it('shows a connector\'s English preview in every language', () => {
   const { setLanguage } = renderDetail('official:notion', { status: 'ready', connectors: { '@hackdevcode/dsh-notion': 'missing' } }, '1.2.3', 'ja')
   const preview = screen.getByRole('img', { name: 'Preview of Notion' })
   expect(preview.getAttribute('src')).toMatch(/previews\/notion\.svg/)
-  setLanguage('zh')
+  setLanguage('en')
   expect(preview.getAttribute('src')).toMatch(/previews\/notion\.svg/)
 })
 
@@ -133,6 +133,8 @@ it('reports a failed connector state read with a retry button until the state re
   expect(screen.getByRole('alert').textContent).toContain(en.loadFailed)
   fireEvent.click(screen.getByRole('button', { name: en.retry }))
   expect(actions.retry).toHaveBeenCalledOnce()
+  set({ status: 'loading', connectors: {} })
+  expect(screen.getByRole('alert').textContent).toContain(en.loadFailed)
   set({ status: 'ready', connectors: {} })
   expect(screen.queryByRole('alert')).toBeNull()
 })

@@ -81,7 +81,7 @@ interface TurnState {
   /** Canonical paths of that directory, resolved by the turn's baseline; undefined until then. */
   paths: Paths | undefined
   /**
-   * The turn-start snapshot once it exists. `null` means no repository or no git, so the turn summarizes file-tool
+   * The turn-start snapshot once it exists. `null` means no usable snapshot, so the turn summarizes file-tool
    * captures only; `'failed'` means the repository exists but its snapshot failed, so the turn records nothing.
    */
   baseline: Baseline | null | 'failed'
@@ -129,7 +129,7 @@ export class TurnRecorder {
   private host: Pick<Paths, 'home' | 'temporaryRoots'> | undefined
   /** Located repositories by canonical Session directory, reused across turns; an absent entry keeps retrying each turn. */
   private readonly repositories = new Map<string, Repository>()
-  /** Temporary directory holding this Session's snapshot objects, scratch indexes, and captured copies. */
+  /** Temporary directory holding this Session's snapshot objects, private indexes, and captured copies. */
   private scratch: Promise<string> | undefined
   /** Records by the sequence of the event that announced them. */
   private readonly records = new Map<number, TurnRecord>()
@@ -139,6 +139,8 @@ export class TurnRecorder {
     private readonly session: Session,
     private cwd: string,
     private readonly env: RecorderEnvironment,
+    /** The Session's first directory, which its checkpoints are found by, wherever it works later. */
+    private readonly storeCwd: string = cwd,
   ) {}
 
   /**
@@ -165,8 +167,8 @@ export class TurnRecorder {
         state.paths = { cwd: await realpath(cwd), ...this.host }
         const repository = await this.locate(state.paths.cwd, signal)
         if (repository === null) return
-        const tree = await snapshotTree(repository.git, repository.workspace, signal)
-        state.baseline = { ...repository, tree }
+        const tree = await this.snapshot(repository, signal)
+        if (tree !== null) state.baseline = { ...repository, tree }
       } catch (error: unknown) {
         // A repository whose snapshot failed must not be summarized as if it had none.
         state.baseline = 'failed'
@@ -296,7 +298,7 @@ export class TurnRecorder {
   /** Where snapshot objects go: the durable checkpoint directory when configured, else the temporary directory. */
   private storeDir(): Promise<string> {
     const root = this.env.storeRoot
-    return root === undefined ? this.scratchDir() : checkpointDir(root, this.cwd)
+    return root === undefined ? this.scratchDir() : checkpointDir(root, this.storeCwd)
   }
 
   /** This Session's temporary directory, created on first use. */
@@ -313,7 +315,11 @@ export class TurnRecorder {
     if (git === null) return null
     const workspace = await locateGitWorkspace(git, cwd, () => this.storeDir(), signal)
     if (workspace === null) return null
-    const repository = { git, workspace }
+    // Directories of one worktree share its private index; a moved worktree keeps gitDir but changes root.
+    const known = [...this.repositories.values()].find(
+      ({ workspace: { root, gitDir } }) => root === workspace.root && gitDir === workspace.gitDir,
+    )
+    const repository = known ?? { git, workspace }
     this.repositories.set(cwd, repository)
     return repository
   }
@@ -333,17 +339,23 @@ export class TurnRecorder {
     }
   }
 
+  private async snapshot(repository: Repository, signal: AbortSignal): Promise<string | null> {
+    const tree = await snapshotTree(repository.git, repository.workspace, signal)
+    if (tree === null) this.env.warn('workspace-changes: cannot apply snapshot policy for Git filters, summarizing file-tool edits only')
+    return tree
+  }
+
   private async record(state: TurnState, signal: AbortSignal): Promise<void> {
-    const { paths } = state
-    const { baseline } = state
-    if (paths === undefined || baseline === 'failed' || state.lastToolResultSeq < 0) return
+    const { paths, baseline: before } = state
+    if (paths === undefined || before === 'failed' || state.lastToolResultSeq < 0) return
     state.attemptedAfterSeq = state.lastToolResultSeq
+    const after = before && await this.snapshot(before, signal)
+    const baseline = after === null ? null : before
     // Without a snapshot the working directory itself bounds the workspace.
     const root = baseline?.workspace.root ?? paths.cwd
     const listed = new Map<string, Listed>()
     let snapshot: WorkspaceChangesSummary['snapshot']
-    if (baseline !== null) {
-      const after = await snapshotTree(baseline.git, baseline.workspace, signal)
+    if (baseline !== null && after !== null) {
       snapshot = { before: baseline.tree, after }
       const repository: Repository = { git: baseline.git, workspace: baseline.workspace }
       for (const entry of await diffTrees(baseline.git, baseline.workspace, baseline.tree, after, signal)) {
@@ -404,15 +416,15 @@ export class TurnRecorder {
     state.recordedAfterSeq = event.seq
     if (this.env.storeRoot === undefined) return
     if (snapshot !== undefined) {
-      await appendCheckpoint(await this.storeDir(), this.session.id, { seq: event.seq, turn: state.turn, ...snapshot })
+      await appendCheckpoint(await this.storeDir(), this.session.id, { seq: event.seq, turn: state.turn, ...snapshot, cwd: state.cwd })
     } else if (undoable.length > 0) {
-      await this.keepFiles(paths.cwd, event.seq, state.turn, undoable)
+      await this.keepFiles(paths.cwd, state.cwd, event.seq, state.turn, undoable)
     }
   }
 
   /** Keep durable copies of the earlier content of files changed outside a repository and index them for an undo. */
   private async keepFiles(
-    cwd: string, seq: number, turn: number, undoable: readonly { absolute: string; before: Capture }[],
+    cwd: string, place: string, seq: number, turn: number, undoable: readonly { absolute: string; before: Capture }[],
   ): Promise<void> {
     const directory = await this.storeDir()
     const files: FilesCheckpoint['files'] = []
@@ -422,7 +434,7 @@ export class TurnRecorder {
       else if (before.kind === 'oversized') files.push({ path, before: OVERSIZED_BEFORE })
       else files.push({ path, before: await keepFileCopy(directory, before.file) })
     }
-    await appendCheckpoint(directory, this.session.id, { seq, turn, kind: 'files', files })
+    await appendCheckpoint(directory, this.session.id, { seq, turn, kind: 'files', files, cwd: place })
   }
 
   /**

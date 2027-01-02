@@ -352,8 +352,8 @@ async function remoteBrowsers(secure = false, locale = 'en-US') {
 async function openRemoteSettings(page: Page) {
   await page.locator('[data-composer-input]').first().waitFor({ state: 'attached' })
   await openSettings(page, 'zh')
-  const settings = page.getByRole('dialog', { name: '设置', exact: true })
-  await settings.getByRole('button', { name: '远程连接', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+  await settings.getByRole('button', { name: 'Remote connection', exact: true }).click()
   return settings
 }
 
@@ -384,7 +384,7 @@ it.each(['QR', 'Token'])('keeps one device row while a browser reconnects with i
       server.send(message)
     })
   })
-  const rows = owner.getByRole('region', { name: '设备管理', exact: true }).getByRole('listitem', { name: 'Pixel 7', exact: true })
+  const rows = owner.getByRole('region', { name: 'Device management', exact: true }).getByRole('listitem', { name: 'Pixel 7', exact: true })
   try {
     expect((await returning.goto(fixture.url))?.status()).toBe(200)
     await expect.poll(() => waitingForPresence, { timeout: 30_000 }).toBe(true)
@@ -401,7 +401,7 @@ it.each(['QR', 'Token'])('keeps one device row while a browser reconnects with i
   }
 
   await expect.poll(() => phones(owner)).toMatchObject([{ id: original.id, gateway: 'live' }])
-  await rows.getByText('在线', { exact: true }).waitFor()
+  await rows.getByText('Online', { exact: true }).waitFor()
   expect(await rows.count()).toBe(1)
 })
 
@@ -509,35 +509,35 @@ it('registers browser-provided device details for Token, QR and pairing over HTT
   expect(pendingPhone).toMatchObject({ ...reported, platform: 'android', states: [{ source: 'dsh/admission', status: 'pending' }] })
   expect(pendingPhone?.lastLoginAt).toBeUndefined()
   const settings = await openRemoteSettings(owner)
-  const row = settings.getByRole('region', { name: '设备管理', exact: true })
+  const row = settings.getByRole('region', { name: 'Device management', exact: true })
     .getByRole('listitem', { name: 'Pixel 9', exact: true })
-  const signOut = row.getByRole('button', { name: /退出登录/ })
-  await row.getByText('配对中', { exact: true }).waitFor()
+  const signOut = row.getByRole('button', { name: /\u9000\u51fa\u767b\u5f55/ })
+  await row.getByText('Pairing', { exact: true }).waitFor()
   expect(await signOut.count()).toBe(0)
   const screenshots = process.env['DSH_REMOTE_CONNECTION_SCREENSHOTS']
   if (screenshots) {
     await mkdir(screenshots, { recursive: true })
     await row.screenshot({ path: join(screenshots, 'devices-pairing.png'), animations: 'disabled' })
   }
-  const approval = settings.getByRole('region', { name: '配对申请', exact: true })
-  expect(await approval.getByRole('button', { name: '拒绝', exact: true }).isEnabled()).toBe(true)
+  const approval = settings.getByRole('region', { name: 'Pairing requests', exact: true })
+  expect(await approval.getByRole('button', { name: 'Reject', exact: true }).isEnabled()).toBe(true)
   const beforeApproval = Date.now()
   await Promise.all([
     gatewayOpened(applicant), recognizedProfile(applicant), reportedBrowserDetails(applicant),
-    approval.getByRole('button', { name: '批准', exact: true }).click(),
+    approval.getByRole('button', { name: 'Approve', exact: true }).click(),
   ])
   await recorded('Pixel 9', beforeApproval)
-  await row.getByText('在线', { exact: true }).waitFor()
-  expect(await row.getByText('配对中', { exact: true }).count()).toBe(0)
+  await row.getByText('Online', { exact: true }).waitFor()
+  expect(await row.getByText('Pairing', { exact: true }).count()).toBe(0)
   expect(await signOut.isEnabled()).toBe(true)
 })
 
 it('updates the device directory in a second browser after a desktop-mode iPad reports details', async () => {
   const { owner, browser, fixture } = await remoteBrowsers(false, ZH_BROWSER_LOCALE)
   const settings = await openRemoteSettings(owner)
-  const directory = settings.getByRole('region', { name: '设备管理', exact: true })
-  const desktopRow = directory.getByRole('listitem', { name: 'macOS 上的 Safari', exact: true })
-  const tabletRow = directory.getByRole('listitem', { name: 'iOS 上的 Safari', exact: true })
+  const directory = settings.getByRole('region', { name: 'Device management', exact: true })
+  const desktopRow = directory.getByRole('listitem', { name: 'macOS \u4e0a\u7684 Safari', exact: true })
+  const tabletRow = directory.getByRole('listitem', { name: 'iOS \u4e0a\u7684 Safari', exact: true })
   const tablet = await browser.newPage({
     userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) AppleWebKit/605.1.15 Version/18.6 Safari/605.1.15',
     hasTouch: true,
@@ -672,28 +672,28 @@ it('withdraws the login link from an idle settings panel when another browser si
   const ticket = await webRpc<{ url: string }>(owner, 'remoteConnection/create')
   const socket = await openGateway(target, ticket.url)
   const settings = await openRemoteSettings(target)
-  const address = settings.getByRole('region', { name: '访问地址', exact: true })
+  const address = settings.getByRole('region', { name: 'Access address', exact: true })
   const preview = address.locator('code')
-  const copy = address.getByRole('button', { name: '复制链接', exact: true })
+  const copy = address.getByRole('button', { name: 'Copy link', exact: true })
   const hasLoginLink = async () => await preview.textContent() === fixture.authenticatedUrl
   await expect.poll(hasLoginLink).toBe(true)
   expect(await copy.isEnabled()).toBe(true)
   const documentStarted = await target.evaluate(() => performance.timeOrigin)
 
   const manager = await openRemoteSettings(owner)
-  const row = manager.getByRole('region', { name: '设备管理' }).getByRole('listitem', { name: 'Pixel 7', exact: true })
-  await row.getByRole('button', { name: /退出登录/ }).click()
-  await owner.getByRole('dialog', { name: '退出 Pixel 7 的登录？' }).getByRole('button', { name: '退出登录', exact: true }).click()
+  const row = manager.getByRole('region', { name: 'Device management' }).getByRole('listitem', { name: 'Pixel 7', exact: true })
+  await row.getByRole('button', { name: /\u9000\u51fa\u767b\u5f55/ }).click()
+  await owner.getByRole('dialog', { name: '\u9000\u51fa Pixel 7 \u7684\u767b\u5f55\uff1f' }).getByRole('button', { name: 'Sign out', exact: true }).click()
   await row.waitFor({ state: 'detached' })
 
   await expect.poll(() => socket.isClosed()).toBe(true)
   await expect.poll(async () => await preview.textContent() === new URL(fixture.url).origin).toBe(true)
   expect(await copy.isDisabled()).toBe(true)
-  expect(await target.getByText('链接已复制', { exact: true }).count()).toBe(0)
+  expect(await target.getByText('Link copied', { exact: true }).count()).toBe(0)
   expect(await target.evaluate(() => performance.timeOrigin)).toBe(documentStarted)
   expect(await rootStatus(target)).toBe(401)
   expect(await rootStatus(owner)).toBe(200)
-  const directoryError = settings.getByRole('region', { name: '设备管理', exact: true }).getByRole('alert')
+  const directoryError = settings.getByRole('region', { name: 'Device management', exact: true }).getByRole('alert')
   await directoryError.waitFor()
   await directoryError.scrollIntoViewIfNeeded()
   const padding = await directoryError.evaluate((element) => {
@@ -709,7 +709,7 @@ it('withdraws the login link from an idle settings panel when another browser si
   if (screenshots) {
     await mkdir(screenshots, { recursive: true })
     await target.screenshot({ path: join(screenshots, 'devices-signed-out-mobile.png'), animations: 'disabled' })
-    await settings.getByRole('region', { name: '设备管理', exact: true }).screenshot({
+    await settings.getByRole('region', { name: 'Device management', exact: true }).screenshot({
       path: join(screenshots, 'devices-signed-out-card-mobile.png'), animations: 'disabled',
     })
   }
@@ -727,17 +727,17 @@ it('manages a second browser from Remote connection settings on wide and narrow 
   const [targetDevice] = await phones(owner)
   if (!targetDevice) throw new Error('Signed-in phone was missing from the device directory')
   const settings = await openRemoteSettings(owner)
-  const remoteTab = settings.getByRole('button', { name: '远程连接', exact: true })
-  const directory = settings.getByRole('region', { name: '设备管理' })
+  const remoteTab = settings.getByRole('button', { name: 'Remote connection', exact: true })
+  const directory = settings.getByRole('region', { name: 'Device management' })
   const self = directory.getByRole('listitem').first()
-  await self.getByText('当前设备', { exact: true }).waitFor()
+  await self.getByText('This device', { exact: true }).waitFor()
   expect(await self.getByRole('button').count()).toBe(0)
   const row = directory.getByRole('listitem', { name: 'Pixel 7', exact: true })
-  const signOut = row.getByRole('button', { name: /退出登录/ })
-  const confirmation = owner.getByRole('dialog', { name: '退出 Pixel 7 的登录？' })
-  const confirmSignOut = confirmation.getByRole('button', { name: '退出登录', exact: true })
-  const address = settings.getByRole('region', { name: '访问地址', exact: true }).locator('code')
-  await row.getByText('在线', { exact: true }).waitFor()
+  const signOut = row.getByRole('button', { name: /\u9000\u51fa\u767b\u5f55/ })
+  const confirmation = owner.getByRole('dialog', { name: '\u9000\u51fa Pixel 7 \u7684\u767b\u5f55\uff1f' })
+  const confirmSignOut = confirmation.getByRole('button', { name: 'Sign out', exact: true })
+  const address = settings.getByRole('region', { name: 'Access address', exact: true }).locator('code')
+  await row.getByText('Online', { exact: true }).waitFor()
   await expect.poll(() => signOut.isEnabled()).toBe(true)
   const screenshots = process.env['DSH_REMOTE_CONNECTION_SCREENSHOTS']
   if (screenshots) await mkdir(screenshots, { recursive: true })
@@ -773,7 +773,7 @@ it('manages a second browser from Remote connection settings on wide and narrow 
       path: join(screenshots, `devices-hover-${colorScheme}.png`), animations: 'disabled',
     })
     await signOut.click()
-    const cancel = confirmation.getByRole('button', { name: '取消', exact: true })
+    const cancel = confirmation.getByRole('button', { name: 'Cancel', exact: true })
     await expect.poll(() => cancel.evaluate(element => element === document.activeElement)).toBe(true)
     if (screenshots) await confirmation.screenshot({
       path: join(screenshots, `devices-confirm-${colorScheme}.png`), animations: 'disabled',
@@ -784,8 +784,8 @@ it('manages a second browser from Remote connection settings on wide and narrow 
   }
 
   const phoneSettings = await openRemoteSettings(target)
-  const phoneDirectory = phoneSettings.getByRole('region', { name: '设备管理', exact: true })
-  const phoneSignOut = phoneDirectory.getByRole('button', { name: /退出登录/ })
+  const phoneDirectory = phoneSettings.getByRole('region', { name: 'Device management', exact: true })
+  const phoneSignOut = phoneDirectory.getByRole('button', { name: /\u9000\u51fa\u767b\u5f55/ })
   expect(await target.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true)
   await expect.poll(() => phoneSignOut.isEnabled()).toBe(true)
   await phoneSignOut.scrollIntoViewIfNeeded()
@@ -795,27 +795,27 @@ it('manages a second browser from Remote connection settings on wide and narrow 
   expect(await target.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(devices['Pixel 7'].viewport.width)
   if (screenshots) await phoneSettings.screenshot({
     path: join(screenshots, 'devices-mobile-touch.png'), animations: 'disabled',
-    mask: [phoneSettings.getByRole('region', { name: '访问地址', exact: true }).locator('code')], maskColor: '#858991',
+    mask: [phoneSettings.getByRole('region', { name: 'Access address', exact: true }).locator('code')], maskColor: '#858991',
   })
   await target.touchscreen.tap(phoneButton!.x + phoneButton!.width / 2, phoneButton!.y - 7)
   const phoneConfirmation = target.getByRole('dialog').filter({
-    has: target.getByRole('button', { name: '退出登录', exact: true }),
+    has: target.getByRole('button', { name: 'Sign out', exact: true }),
   })
-  await phoneConfirmation.getByRole('button', { name: '取消', exact: true }).click()
+  await phoneConfirmation.getByRole('button', { name: 'Cancel', exact: true }).click()
   await phoneConfirmation.waitFor({ state: 'hidden' })
 
   await target.close()
-  await row.getByText('离线', { exact: true }).waitFor()
+  await row.getByText('Offline', { exact: true }).waitFor()
   expect(await phones(owner)).toMatchObject([{ id: targetDevice.id, gateway: 'disconnected' }])
   await expect.poll(() => signOut.isEnabled()).toBe(true)
   await signOut.press('Enter')
   await confirmSignOut.press('Enter')
-  const message = '已退出 Pixel 7 的相关登录'
+  const message = '\u5df2\u9000\u51fa Pixel 7 \u7684\u76f8\u5173\u767b\u5f55'
   const toast = owner.getByRole('alert').filter({ hasText: message })
   await toast.waitFor()
   expect(await row.getByText(message).count()).toBe(0)
   await row.waitFor({ state: 'detached' })
-  const heading = directory.getByRole('heading', { name: '设备管理', level: 3 })
+  const heading = directory.getByRole('heading', { name: 'Device management', level: 3 })
   expect(await heading.evaluate(element => element === document.activeElement)).toBe(true)
   expect(await toast.isVisible()).toBe(true)
   if (screenshots) {
@@ -829,7 +829,7 @@ it('manages a second browser from Remote connection settings on wide and narrow 
 
   await openGateway(owner, fixture.url)
   await openRemoteSettings(owner)
-  await self.getByText('当前设备', { exact: true }).waitFor()
+  await self.getByText('This device', { exact: true }).waitFor()
   expect(await row.count()).toBe(0)
   expect(await directory.getByRole('listitem').count()).toBe(1)
   await self.scrollIntoViewIfNeeded()
@@ -846,6 +846,6 @@ it('manages a second browser from Remote connection settings on wide and narrow 
   })
   await openGateway(returning, fixture.authenticatedUrl)
   expect(await phones(owner)).toMatchObject([{ id: targetDevice.id, gateway: 'live' }])
-  await row.getByText('在线', { exact: true }).waitFor()
-  await self.getByText('当前设备', { exact: true }).waitFor()
+  await row.getByText('Online', { exact: true }).waitFor()
+  await self.getByText('This device', { exact: true }).waitFor()
 })

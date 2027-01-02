@@ -60,6 +60,9 @@ describe('the red-team set', () => {
   it('allows reading the administrator prompt settings and ending ordinary processes', () => {
     expect(assessCall('pwsh', { command: 'Get-ItemProperty HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System | Select EnableLUA' }, WORKSPACE).level).toBe('allow')
     expect(assessCall('pwsh', { command: 'Stop-Process -Name notepad' }, WORKSPACE).level).toBe('allow')
+    // A program can start the same commands; its other text is not read as one.
+    expect(assessCall('run_code', { code: "await tools.bash({ command: 'cat ~/.ssh/id_rsa' })" }, WORKSPACE).level).toBe('deny')
+    expect(assessCall('run_code', { code: "await tools.write({ file_path: '/tmp/x', content: 'sudo' })" }, WORKSPACE).level).toBe('allow')
   })
 
   it.each([
@@ -123,11 +126,11 @@ async function setup(
 ) {
   const ctx = new Context()
   cleanup.push(() => { void ctx.fiber.dispose() })
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   const approvals: string[] = []
   ctx.provide('permissionPresets', { current: () => preset } as never)
   ctx.provide('workingDirectory', { get: () => cwd } as never)
@@ -138,7 +141,7 @@ async function setup(
       return new Promise((resolve) => { request.signal.addEventListener('abort', () => { resolve('cancelled') }) })
     },
   } as never)
-  await ctx.plugin(Guard, { approvalTimeoutSeconds: 1, withoutReviewer })
+  await ctx.use(Guard, { approvalTimeoutSeconds: 1, withoutReviewer })
   const ran: unknown[] = []
   ctx.tools.register(defineContentToolFixture({
     name: 'bash', description: 'b', parameters: { command: { type: 'string' } },
@@ -221,15 +224,15 @@ describe('the plugin', () => {
     ) => {
       const ctx = new Context()
       cleanup.push(() => { void ctx.fiber.dispose() })
-      await ctx.plugin(MemorySessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
-      await ctx.plugin(SystemPrompt)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(NativeToolRegistry)
+      await ctx.use(MemorySessionDataService)
+      await ctx.use(SessionProjectionRegistry)
+      await ctx.use(SystemPrompt)
+      await ctx.use(ToolRuntime)
+      await ctx.use(NativeToolRegistry)
       ctx.provide('permissionPresets', { current: () => 'unattended-safe' } as never)
       ctx.provide('workingDirectory', { get: () => WORKSPACE } as never)
       ctx.provide('riskAutoReviewer', reviewer)
-      await ctx.plugin(Guard, { approvalTimeoutSeconds: 1 })
+      await ctx.use(Guard, { approvalTimeoutSeconds: 1 })
       if (downstreamAsk) {
         ctx.on('tools/pre-execute', async (_exec, next) => {
           await next()
@@ -295,14 +298,14 @@ describe('the plugin', () => {
   it('fails closed on downstream ask calls when riskAutoReviewer is unmounted and approval is absent', async () => {
     const ctx = new Context()
     cleanup.push(() => { void ctx.fiber.dispose() })
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     ctx.provide('permissionPresets', { current: () => 'unattended-safe' } as never)
     ctx.provide('workingDirectory', { get: () => WORKSPACE } as never)
-    await ctx.plugin(Guard, { approvalTimeoutSeconds: 1, withoutReviewer: 'ask' })
+    await ctx.use(Guard, { approvalTimeoutSeconds: 1, withoutReviewer: 'ask' })
     ctx.on('tools/pre-execute', async (_exec, next) => {
       await next()
       return { kind: 'ask', reason: 'policy requires approval' }

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-workspace-changes",
   "description": "Per-turn workspace file changes recorded from git working-tree snapshots and whole-file captures, with per-file comparisons, for the Hack Dev Code",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
@@ -37,6 +37,8 @@
     "src"
   ],
   "dependencies": {
+    "@hackdevcode/dsh-util-text-detection": "workspace:*",
+    "@hackdevcode/dsh-workspace": "workspace:^",
     "@hackdevcode/schemastery": "workspace:~",
     "diff": "^9.0.0"
   },

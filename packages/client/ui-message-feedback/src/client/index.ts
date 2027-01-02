@@ -14,8 +14,7 @@ import type { SessionId } from '@hackdevcode/dsh-session/types'
 import type {} from '@hackdevcode/dsh-api-remotes/client'
 // Type-only: pulls the ui-conversation SlotMap merge (the assistant-actions and overlay entries).
 import type {} from '@hackdevcode/dsh-client-ui-conversation/client'
-// Type-only: pulls the command UI's Context merge (ctx.commandUi).
-import type {} from '@hackdevcode/dsh-client-ui-commands/client'
+import type {} from '@hackdevcode/dsh-client-commands/client'
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
 import type {} from '@hackdevcode/dsh-client-locale/client'
 // Type-only: pulls the SlotRegistry service merge (ctx.slots).
@@ -57,7 +56,7 @@ declare module '@hackdevcode/cordis' {
 const NS = 'feedback'
 
 /** Required services: the slot registry, the two Remote namespaces, and the copy. */
-export const inject = ['slots', 'sessions', 'remote', 'remote.messageFeedback', 'remote.sessionFeedback', 'locale']
+export const inject = ['slots', 'sessions', 'remote', 'remote:messageFeedback', 'remote:sessionFeedback', 'locale']
 
 /**
  * Client plugin body: the per-message feedback entry, the Session's dialog

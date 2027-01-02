@@ -336,7 +336,7 @@ describe('staged data mutations and durable live file journal', () => {
     onTestFinished(async () => {
       await ctx.fiber.dispose()
     })
-    await ctx.plugin(SelfImproveService, { repoRoot })
+    await ctx.use(SelfImproveService, { repoRoot })
     expect(await readFile(join(repoRoot, 'playbooks/a.json'), 'utf8')).toBe('{"v":"old-a"}\n')
     expect(await readFile(join(repoRoot, 'playbooks/b.json'), 'utf8')).toBe('{"v":"old-b"}\n')
     await expect(access(join(repoRoot, 'playbooks/c.json'))).rejects.toThrow()
@@ -375,7 +375,7 @@ describe('staged data mutations and durable live file journal', () => {
     onTestFinished(async () => {
       await corruptCtx.fiber.dispose()
     })
-    await expect(corruptCtx.plugin(SelfImproveService, { repoRoot })).rejects.toMatchObject({
+    await expect(corruptCtx.use(SelfImproveService, { repoRoot })).rejects.toMatchObject({
       name: 'SelfImproveError',
       code: 'SELF_IMPROVE_ROLLBACK_FAILED',
     })
@@ -392,7 +392,7 @@ describe('staged data mutations and durable live file journal', () => {
     onTestFinished(async () => {
       await malformedCtx.fiber.dispose()
     })
-    await expect(malformedCtx.plugin(SelfImproveService, { repoRoot: malformedRoot })).rejects.toMatchObject({
+    await expect(malformedCtx.use(SelfImproveService, { repoRoot: malformedRoot })).rejects.toMatchObject({
       name: 'SelfImproveError',
       code: 'SELF_IMPROVE_RECOVERY_FAILED',
     })
@@ -432,7 +432,7 @@ describe('staged data mutations and durable live file journal', () => {
     onTestFinished(async () => {
       await ctx.fiber.dispose()
     })
-    await ctx.plugin(SelfImproveService, { repoRoot })
+    await ctx.use(SelfImproveService, { repoRoot })
     expect(await readFile(join(repoRoot, 'playbooks/site.json'), 'utf8')).toBe(original)
     expect(await journalEntries(repoRoot)).toEqual([])
 
@@ -488,7 +488,7 @@ describe('staged data mutations and durable live file journal', () => {
           return Promise.resolve(PASSING_EVAL)
         },
       )
-      service = Promise.resolve(serviceCtx.plugin(SelfImproveService, { repoRoot })).then(() => { serviceStarted = true })
+      service = Promise.resolve(serviceCtx.use(SelfImproveService, { repoRoot })).then(() => { serviceStarted = true })
       await new Promise<void>(resolveDelay => setTimeout(resolveDelay, 75))
 
       expect(secondEvalStarted).toBe(false)

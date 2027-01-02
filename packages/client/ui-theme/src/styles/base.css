@@ -17,12 +17,17 @@
   --ds-transition-duration: 0.2s;
   --ds-transition-duration-fast: 0.12s;
   --ds-transition-duration-slow: 0.32s;
-  --dsw-radius-xs: 6px;
-  --dsw-radius-sm: 10px;
-  --dsw-radius-md: 14px;
-  --dsw-radius-lg: 18px;
-  --dsw-radius-xl: 22px;
-  --dsw-radius-panel: 28px;
+  /* Radius tokens are the ordinary circular corner sizes. Engines that render
+   * corner-shape raise --dsw-corner-radius-scale in corner-shape.css so the
+   * superellipse keeps the visible size of the written circular radius;
+   * everywhere else the scale stays 1. */
+  --dsw-corner-radius-scale: 1;
+  --dsw-radius-xs: calc(6px * var(--dsw-corner-radius-scale));
+  --dsw-radius-sm: calc(10px * var(--dsw-corner-radius-scale));
+  --dsw-radius-md: calc(14px * var(--dsw-corner-radius-scale));
+  --dsw-radius-lg: calc(18px * var(--dsw-corner-radius-scale));
+  --dsw-radius-xl: calc(22px * var(--dsw-corner-radius-scale));
+  --dsw-radius-panel: calc(28px * var(--dsw-corner-radius-scale));
 }
 
 /* User font lists (--dsh-font-family-text/-code, written on body by the theme

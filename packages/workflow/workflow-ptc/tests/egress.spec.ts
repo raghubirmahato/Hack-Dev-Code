@@ -11,14 +11,14 @@ describe('workflow program environment', () => {
     const ctx = new Context()
     await mountPtcRuntime(ctx)
     provideWorkingDirectoryFixture(ctx)
-    await ctx.plugin(SubagentRuntime)
+    await ctx.use(SubagentRuntime)
     ctx.subagents.registerProvider({
       name: 'stub',
       capabilities: { agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: false },
       inheritsParentContext: false,
       start: () => Promise.reject(new Error('environment script must not start a child')),
     })
-    await ctx.plugin(PtcWorkflowEngine, { provider: 'stub' })
+    await ctx.use(PtcWorkflowEngine, { provider: 'stub' })
     const disposeProxy = await installProxyFromEnvironment({
       get: name => name === 'HTTP_PROXY' || name === 'HTTPS_PROXY'
         ? { value: 'http://fixture:canary@proxy.example:8080' } : undefined,

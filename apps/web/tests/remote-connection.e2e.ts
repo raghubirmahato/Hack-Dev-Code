@@ -186,7 +186,7 @@ async function snapshot(page: Page, fixture: RemoteConnectionFixture, name: stri
 }
 
 async function snapshotDisabledAddress(page: Page, fixture: RemoteConnectionFixture): Promise<void> {
-  const aria = await captureStableAria(page, 'section[aria-label="访问地址"]', fixture.root, {
+  const aria = await captureStableAria(page, 'section[aria-label="\u8bbf\u95ee\u5730\u5740"]', fixture.root, {
     replacements: [[new URL(fixture.url).origin, '{{current-origin}}']],
   })
   await compareOrRefreshGolden(join(EXPECTED, 'address-copy-disabled.expected.md'), aria, MODE)
@@ -574,7 +574,7 @@ describe('web e2e: one-use QR browser login', () => {
           await waitForPairingList(pairing)
           const origin = new URL(scaffold.baseUrl).origin
           expect(await address.locator('code').textContent()).toBe(origin)
-          expect(await address.getByRole('button', { name: '复制链接', exact: true }).isDisabled()).toBe(true)
+          expect(await address.getByRole('button', { name: 'Copy link', exact: true }).isDisabled()).toBe(true)
           await compareOrRefreshGolden(join(EXPECTED, 'unreachable-load-failed.expected.md'),
             await captureStableAria(page, 'section[aria-label="Remote connection"]', scaffold.workspaceCwd), MODE)
           if (screenshots !== undefined) await page.screenshot({ path: join(screenshots, 'unreachable-load-failed.png') })
@@ -592,7 +592,7 @@ describe('web e2e: one-use QR browser login', () => {
     }
   })
 
-  it('matches Models heading typography across Remote connection and Agent presets', async () => {
+  it('matches Models heading typography across Remote connection and Session modes', async () => {
     const context = await browser.newContext({ ignoreHTTPSErrors: true, locale: ZH_BROWSER_LOCALE })
     try {
       const page = await context.newPage()
@@ -852,9 +852,9 @@ describe('web e2e: one-use QR browser login', () => {
       page.goto(secure.authenticatedUrl),
     ])
     const section = await remoteSettings(page)
-    const address = section.getByRole('region', { name: '访问地址', exact: true })
+    const address = section.getByRole('region', { name: 'Access address', exact: true })
     const preview = address.locator('code')
-    const copy = address.getByRole('button', { name: '复制链接', exact: true })
+    const copy = address.getByRole('button', { name: 'Copy link', exact: true })
     const hasLoginLink = async () => await preview.textContent() === secure.authenticatedUrl
     await expect.poll(hasLoginLink).toBe(true)
     await page.evaluate(() => navigator.clipboard.writeText('before logout'))
@@ -864,7 +864,7 @@ describe('web e2e: one-use QR browser login', () => {
     const [denied, check] = await Promise.all([
       page.waitForResponse(response => new URL(response.url()).pathname === '/api/remoteConnection/create'),
       page.waitForResponse(response => response.request().method() === 'HEAD' && response.url() === secure.url),
-      section.getByRole('button', { name: '生成二维码', exact: true }).click(),
+      section.getByRole('button', { name: 'Create QR code', exact: true }).click(),
     ])
     expect(denied.status()).toBe(401)
     expect(check.status()).toBe(401)
@@ -874,7 +874,7 @@ describe('web e2e: one-use QR browser login', () => {
     expect(await copy.isDisabled()).toBe(true)
     await snapshotDisabledAddress(page, secure)
     await copy.evaluate((button) => { (button as HTMLButtonElement).click() })
-    expect(await page.getByText('链接已复制', { exact: true }).count()).toBe(0)
+    expect(await page.getByText('Link copied', { exact: true }).count()).toBe(0)
     expect(await page.evaluate(async () => (await navigator.clipboard.readText()) === 'before logout')).toBe(true)
     expect(await page.evaluate(async () => (await fetch('api/remoteConnection/loginUrl', { method: 'POST' })).status)).toBe(401)
 
@@ -882,7 +882,7 @@ describe('web e2e: one-use QR browser login', () => {
     await signIn.goto(secure.authenticatedUrl)
     await signIn.close()
     await page.bringToFront()
-    await page.getByRole('dialog', { name: '设置', exact: true }).getByRole('button', { name: '关闭', exact: true }).click()
+    await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Close', exact: true }).click()
     await openRemoteSettings(page)
     await expect.poll(hasLoginLink).toBe(true)
     expect(await copy.isEnabled()).toBe(true)

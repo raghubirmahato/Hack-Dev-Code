@@ -39,8 +39,8 @@ class ManyKeyCredentials extends MemoryCredentials {
 /** Boot the controller over a memory store and hand back both, so a case can read what an edit stored. */
 async function bootWithStore(seed: Record<string, string>): Promise<{ controller: CredentialsController; credentials: MemoryCredentials }> {
   const ctx = new Context()
-  await ctx.plugin(MemoryCredentials, seed)
-  await ctx.plugin(CredentialsController)
+  await ctx.use(MemoryCredentials, seed)
+  await ctx.use(CredentialsController)
   return { controller: ctx.credentialsController, credentials: ctx.credentials as MemoryCredentials }
 }
 
@@ -49,8 +49,8 @@ async function boot(
   provider: typeof MemoryCredentials = MemoryCredentials,
 ): Promise<CredentialsController> {
   const ctx = new Context()
-  await ctx.plugin(provider, seed)
-  await ctx.plugin(CredentialsController)
+  await ctx.use(provider, seed)
+  await ctx.use(CredentialsController)
   return ctx.credentialsController
 }
 
@@ -70,7 +70,7 @@ describe('the credentials Remote namespace a configuration surface calls', () =>
 
   it('reports the actionable configuration error while no credential provider is mounted', async () => {
     const ctx = new Context()
-    await ctx.plugin(CredentialsController)
+    await ctx.use(CredentialsController)
     for (const call of [
       () => ctx.credentialsController.describe(['DEEPSEEK_API_KEY']),
       () => ctx.credentialsController.set('DEEPSEEK_API_KEY', 'sk-live'),

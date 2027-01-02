@@ -23,7 +23,7 @@ describe.skipIf(!token)('telegram live: send', () => {
   it('sends formatted text', async () => {
     const result = await bot.send(direct, [
       h('p', 'Plain, ', h('b', 'bold'), ', ', h('i', 'italic'), ', ', h('u', 'under'), ', ', h('s', 'strike'), ', ', h('spoiler', 'spoiler'), ', ', h('code', 'code'), ' and ', h('a', { href: 'https://telegram.org' }, 'a link'), '.'),
-      h('p', 'Mention: ', h('at', { type: 'user', id: '5192080494', name: 'you' }), ' — emoji 😀 中文 ', h('b', h('i', 'nested'))),
+      h('p', 'Mention: ', h('at', { type: 'user', id: '5192080494', name: 'you' }), ' — emoji 😀 \u4e2d\u6587 ', h('b', h('i', 'nested'))),
       h('blockquote', h('p', 'A quote'), h('p', 'second paragraph')),
       h('pre', { lang: 'ts' }, 'const x: number = 1\nconsole.log(x)'),
       h('details', h('summary', 'Collapsed section'), h('p', 'hidden body line 1'), h('p', 'line 2')),

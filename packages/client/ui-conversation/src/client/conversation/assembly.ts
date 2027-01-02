@@ -1,6 +1,6 @@
 /** Per-Session target-neutral Conversation assembly. */
 import { Service, type Context } from '@hackdevcode/cordis'
-import type { ImageAttachmentRef } from '@hackdevcode/dsh-attachment'
+import type { ImageAttachmentRef } from '@hackdevcode/dsh-attachment/types'
 import type {
   ISessions, SessionBinding, SessionEventSource, SessionEventWindow,
 } from '@hackdevcode/dsh-api-session-controller/client'

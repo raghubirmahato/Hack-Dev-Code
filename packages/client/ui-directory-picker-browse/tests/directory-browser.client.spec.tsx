@@ -1412,13 +1412,13 @@ describe('DirectoryBrowser', () => {
     fireEvent.click(screen.getByRole('button', { name: 'browser.newFolder' }))
     const nameInput = screen.getByLabelText('browser.folderName')
     // Composed IME text: the source stays ASCII, the folder name stays CJK.
-    fireEvent.change(nameInput, { target: { value: '\u65b0\u5efa' } })
+    fireEvent.change(nameInput, { target: { value: 'New' } })
     fireEvent.compositionStart(nameInput)
     fireEvent.keyDown(nameInput, { key: 'Enter' })
     expect(b.createDirectory).not.toHaveBeenCalled()
     fireEvent.compositionEnd(nameInput)
     fireEvent.keyDown(nameInput, { key: 'Enter' })
-    await waitFor(() => { expect(b.createDirectory).toHaveBeenCalledWith(DOCS, '\u65b0\u5efa') })
+    await waitFor(() => { expect(b.createDirectory).toHaveBeenCalledWith(DOCS, 'New') })
   })
 
   it('surfaces a two-pane navigation failure as an alert below the columns', async () => {

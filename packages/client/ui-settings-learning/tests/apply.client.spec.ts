@@ -14,7 +14,7 @@ describe('ui-settings-learning apply', () => {
 
   async function mount() {
     const ctx = new Context()
-    await ctx.plugin(SlotRegistry).await()
+    await ctx.use(SlotRegistry)
     const slots = ctx.get('slots') as SlotRegistry
     slots.register({
       name: 'root',
@@ -43,8 +43,8 @@ describe('ui-settings-learning apply', () => {
       Reflect.set(remoteSvc, '$mount', vi.fn(async () => () => undefined))
     }
 
-    const fiber = ctx.plugin({ inject: [...inject], apply })
-    await fiber.await()
+    const fiber = ctx.use({ inject: [...inject], apply })
+    await fiber
 
     await vi.waitFor(() => { expect(slots.entries('settings.section')).toHaveLength(1) })
     return { ctx, slots, list, fiber }

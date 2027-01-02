@@ -25,7 +25,7 @@ import { PlanModeError } from './error.ts'
 import type {} from '@hackdevcode/dsh-agent-team'
 import { createPlanTasks, planSections, RUN_AS_TEAM_LABEL, runnableAsTeam, teamRunText } from './team-plan.ts'
 import type { PlannedTask } from './team-plan.ts'
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     'plan-mode': { kind: 'plan-mode' } & ContextFormed
   }

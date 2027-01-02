@@ -129,10 +129,10 @@ test('sends commands once ready and settles each one from the reply that carries
 
 test('forwards capture notifications in order and reassembles lines split across chunks and UTF-8 sequences', async () => {
   const f = await readyHelper()
-  const ended = { event: 'ended', cast: '窗口', reason: 'error', message: 'Capture output disconnected' }
-  const resized = { event: 'resized', cast: '窗口', width: 1024, height: 768 }
+  const ended = { event: 'ended', cast: '\u7a97\u53e3', reason: 'error', message: 'Capture output disconnected' }
+  const resized = { event: 'resized', cast: '\u7a97\u53e3', width: 1024, height: 768 }
   const output = Buffer.from(`${JSON.stringify(ended)}\n${JSON.stringify(resized)}\n`)
-  const split = output.indexOf('窗') + 1
+  const split = output.indexOf('\u7a97') + 1
   await f.emit(output.subarray(0, split))
   expect(f.events).toEqual([])
   await f.emit(output.subarray(split))
@@ -336,7 +336,7 @@ test('counts UTF-8 bytes per control line when a read coalesces or splits messag
   await f.emit(line.repeat(2048))
   expect(f.events).toHaveLength(2048)
   expect(f.exited).not.toHaveBeenCalled()
-  await f.emit(Buffer.from('窗'.repeat(22000)))
+  await f.emit(Buffer.from('\u7a97'.repeat(22000)))
   expect(f.terminate).toHaveBeenCalledOnce()
 })
 

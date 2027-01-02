@@ -1,14 +1,16 @@
 - heading "@fixture/missing-bundle" [level=3]
-- text: Not running Not installed
-- button "Install @fixture/missing-bundle" [disabled]: Install
+- text: 未运行 未安装
+- group:
+  - status: 无法读取或解析此插件
+  - text: 查看详情
+- button "安装 @fixture/missing-bundle" [disabled]: 安装插件
 - status
-- switch "Enable @fixture/missing-bundle" [checked]: Disable
-- button "Uninstall @fixture/missing-bundle": Uninstall
-- status: "Reason: dsh: cannot resolve profile bundle \"@fixture/missing-bundle\" from the dsh installation or {{home}}/profiles/scaffold; run 'hackdev plugin --profile scaffold install' if its dependency is not installed"
+- switch "启用 @fixture/missing-bundle" [checked]: 停用插件
+- button "更多"
 - complementary:
-  - heading "Version information" [level=4]
-  - term: Code source
-  - definition: Not installed
-  - term: Package name
+  - heading "版本信息" [level=4]
+  - term: 代码来源
+  - definition: 未安装
+  - term: 包名
   - definition:
     - code: "@fixture/missing-bundle"

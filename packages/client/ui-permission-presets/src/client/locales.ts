@@ -1,6 +1,6 @@
-/** `settings.permission` namespace dictionaries (the Permission row's copy). */
+/** `settings.permission` and `permission.access` namespace dictionaries. */
 
-/** Locale namespace shared by both current-session permission pickers. */
+/** Locale namespace shared by current-session permission pickers and the confirmation host. */
 export const PERMISSION_ACCESS_NS = 'permission.access'
 
 /** The settings.permission namespace key union. */
@@ -16,13 +16,13 @@ export const en = {
   'preset.workspaceWrite': 'Workspace Write',
   'preset.fullAccess': 'Full access',
   'confirm.title': 'Enable Full access?',
-  'confirm.description': 'Full access lets new sessions reduce confirmation steps and perform more actions directly, including sensitive operations, file changes, or external commands. Only use it when you trust subsequent tasks.',
+  'confirm.description': 'When set as the default, all commands from the model in new sessions run directly without asking for your confirmation, including dangerous ones. Enable with caution and make sure you understand the potential consequences.',
   'confirm.acknowledge': 'I understand the risks and want to continue',
   'confirm.cancel': 'Cancel',
   'confirm.enable': 'Enable Full access',
 } satisfies Record<string, string>
 
-/** English dictionary for the current-session popup gate (the key-set source of truth). */
+/** English dictionary for the current-session picker and shared confirmation chrome (the key-set source of truth). */
 export const accessEn = {
   'mode': 'Access mode, current: {name}',
   'close': 'Close',
@@ -30,8 +30,9 @@ export const accessEn = {
   'preset.workspaceWrite': 'Workspace Write',
   'preset.fullAccess': 'Full access',
   'confirm.title': 'Enable Full access?',
-  'confirm.description': 'Full access reduces confirmation steps and lets the agent perform more actions directly, including sensitive operations, file changes, or external commands. Only use it when you trust the current task.',
+  'confirm.description': 'With Full access enabled, all commands from the model run directly without asking for your confirmation, including dangerous ones. Enable with caution and make sure you understand the potential consequences.',
   'confirm.acknowledge': 'I understand the risks and want to continue',
+  'confirm.dontRemind': 'Don’t remind me next time',
   'confirm.cancel': 'Cancel',
   'confirm.enable': 'Enable Full access',
   'auto.label': 'Auto review',

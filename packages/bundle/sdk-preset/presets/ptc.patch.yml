@@ -1,7 +1,4 @@
 # Generated from packages/bundle/web-app/presets/ptc.patch.yml by `pnpm run gen-sdk-preset-patches`; edit that file.
-# Agent preset ptc: one `@hackdevcode/dsh-agent-preset` declaration inserted
-# after the web patch. Edits saved from the Web editor override this row's
-# `config.plugins` by id from the profile patch.
 - insert:
     - id: preset-ptc
       name: '@hackdevcode/dsh-agent-preset'
@@ -13,6 +10,8 @@
             name: '@hackdevcode/dsh-persona'
             config:
               prefix: You are a coding agent powered by the {{model}} model.
+          - id: progress-updates
+            name: '@hackdevcode/dsh-progress-updates'
           - id: agent-instructions
             name: '@hackdevcode/dsh-agent-instructions'
             config:
@@ -39,6 +38,10 @@
             name: '@hackdevcode/dsh-tool-video'
           - id: tool-jobs
             name: '@hackdevcode/dsh-tool-jobs'
+          - id: tool-cua
+            name: '@hackdevcode/dsh-tool-cua'
+            config:
+              exposedTool: cua
           - id: tool-schedule
             name: '@hackdevcode/dsh-tool-schedule'
           - id: skill-filesystem
@@ -90,7 +93,6 @@
                   thresholdChars: 8192
                   headChars: 4096
                   tailChars: 1024
-              # Exact messages and results that the two above took out of the model's view.
               - id: tool-earlier-conversation
                 name: '@hackdevcode/dsh-tool-earlier-conversation'
           - id: delegation
@@ -141,6 +143,8 @@
               searchTimeoutMs: 60000
           - id: tool-registry-ptc
             name: '@hackdevcode/dsh-tool-registry-ptc'
+          - id: tool-cordis
+            name: '@hackdevcode/dsh-tool-cordis'
           - id: present
             name: '@hackdevcode/dsh-tool-present'
           - id: tool-document
@@ -150,4 +154,4 @@
             disabled: !!js "!ctx.get('profileContext')"
           - id: tool-plugin-market
             name: '@hackdevcode/dsh-plugin-market/tools'
-            disabled: true
+            disabled: !!js "!ctx.get('profileContext')"

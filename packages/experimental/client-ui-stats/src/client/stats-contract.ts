@@ -1,6 +1,6 @@
 /** Published performance model: per-step metrics, per-turn aggregates, and marker contributions. */
 
-import type { ImageAttachmentRef } from '@hackdevcode/dsh-attachment'
+import type { ImageAttachmentRef } from '@hackdevcode/dsh-attachment/types'
 import type {
   ConversationLocation, ConversationViewNode,
 } from '@hackdevcode/dsh-client-ui-conversation/client'

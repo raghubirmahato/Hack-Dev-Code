@@ -3,7 +3,9 @@ import { fileURLToPath } from 'node:url'
 import { chromium, type Locator } from 'playwright'
 import { expect, it } from 'vitest'
 import type { ScheduleTiming } from '@hackdevcode/dsh-schedule/client'
-import { captureStableAria, compareOrRefreshGolden, launchWebScaffold, watchConsole, webSnapshotMode } from './scaffold.ts'
+import {
+  captureStableAria, compareOrRefreshGolden, launchWebScaffold, watchConsole, webSnapshotMode, workspaceMainDirectory,
+} from './scaffold.ts'
 import { revealNavigationDrawer, writeComposerDraft } from './support.ts'
 
 it.each([
@@ -252,12 +254,14 @@ it('creates from a paused empty state, selects the task, and saves an inline edi
     const manager = page.getByTestId('task-manager-page')
     const createStyles = await manager.getByRole('group', { name: '\u521b\u5efa', exact: true }).getByRole('button').evaluateAll(buttons => buttons.map((button) => {
       const style = getComputedStyle(button)
-      return { height: style.height, topLeft: style.borderTopLeftRadius, bottomLeft: style.borderBottomLeftRadius,
-        topRight: style.borderTopRightRadius, bottomRight: style.borderBottomRightRadius }
+      const ordinary = (value: string): string =>
+        `${Math.round(parseFloat(value) / Number(style.getPropertyValue('--dsw-corner-radius-scale') || 1) * 100) / 100}px`
+      return { height: style.height, topLeft: ordinary(style.borderTopLeftRadius), bottomLeft: ordinary(style.borderBottomLeftRadius),
+        topRight: ordinary(style.borderTopRightRadius), bottomRight: ordinary(style.borderBottomRightRadius) }
     }))
     expect(createStyles).toEqual([
-      { height: '32px', topLeft: '12px', bottomLeft: '12px', topRight: '0px', bottomRight: '0px' },
-      { height: '32px', topLeft: '0px', bottomLeft: '0px', topRight: '12px', bottomRight: '12px' },
+      { height: '32px', topLeft: '9px', bottomLeft: '9px', topRight: '0px', bottomRight: '0px' },
+      { height: '32px', topLeft: '0px', bottomLeft: '0px', topRight: '9px', bottomRight: '9px' },
     ])
     await manager.getByRole('button', { name: '\u5df2\u6682\u505c', exact: true }).click()
     await manager.getByRole('heading', { name: '\u6ca1\u6709\u5df2\u6682\u505c\u7684\u81ea\u52a8\u5316\u4efb\u52a1', exact: true }).waitFor()
@@ -294,7 +298,8 @@ it('creates from a paused empty state, selects the task, and saves an inline edi
     await expect.poll(() => workspace.textContent()).toContain('Default workspace')
     await page.keyboard.press('Escape')
     // The workspace menu states each directory, so the default workspace names its folder.
-    const defaultPath = scaffold.ctx.workspaceRegistry.list()[0]?.path
+    const [firstWorkspace] = scaffold.ctx.workspaceRegistry.list()
+    const defaultPath = firstWorkspace === undefined ? undefined : workspaceMainDirectory(scaffold, firstWorkspace)
     if (defaultPath === undefined) throw new Error('first use did not register the default workspace')
     await workspace.click()
     await page.getByRole('menuitem').getByTitle(defaultPath, { exact: true }).waitFor()
@@ -308,7 +313,8 @@ it('creates from a paused empty state, selects the task, and saves an inline edi
     await detail.getByText('\u5f85\u521b\u5efa', { exact: true }).waitFor()
     const task = (await scaffold.ctx.schedule.catalog()).find(task => task.title === 'AI \u65b0\u95fb\u7b80\u62a5')
     if (task === undefined || task.target.kind !== 'new_once') throw new Error('manual task was not created with the reusable target')
-    expect(task.target.create.cwd).toBe(defaultPath)
+    // The task names the Workspace by id; its directory is read from the Workspace at each delivery.
+    expect(task.target.create).toEqual({ workspaceId: firstWorkspace?.id })
     expect(await detail.getByRole('button', { name: 'Save changes', exact: true }).isDisabled()).toBe(true)
     await detail.getByRole('textbox', { name: 'Instruction', exact: true }).fill('\u6574\u7406\u8fc7\u53bb 24 \u5c0f\u65f6\u7684 AI \u65b0\u95fb\uff0c\u9644\u539f\u6587\u94fe\u63a5\uff0c\u6309\u91cd\u8981\u6027\u6392\u5e8f\u3002')
     expect(await detail.getByRole('button', { name: 'Pause', exact: true }).isDisabled()).toBe(true)

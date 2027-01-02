@@ -10,7 +10,7 @@ import z from '@hackdevcode/schemastery'
 import { z as zod } from 'zod'
 import type { ZodType } from 'zod'
 import type { ContextFormed } from '@hackdevcode/dsh-llm'
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     'todo-reminder': { kind: 'todo-reminder' } & ContextFormed
   }

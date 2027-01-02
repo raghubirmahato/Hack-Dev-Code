@@ -106,7 +106,7 @@ export const LARK_ERRORS: Readonly<Record<number, LarkErrorRule>> = {
   230025: { kind: 'limit', message: 'the card has too many elements' },
   /** Urgent notifications are disabled in this chat. */
   230027: { kind: 'invalid', message: 'urgent notification is not supported in this chat' },
-  /** DLP/保密模式 blocks the read or write. */
+  /** DLP/\u4fdd\u5bc6\u6a21\u5f0f blocks the read or write. */
   230028: { kind: 'permission', message: 'the message is blocked by the tenant data-protection policy' },
   /** The bot was muted in the group. */
   230035: { kind: 'permission', message: 'the bot is muted in this chat' },
@@ -120,7 +120,7 @@ export const LARK_ERRORS: Readonly<Record<number, LarkErrorRule>> = {
   230066: { kind: 'invalid', message: 'this message cannot be forwarded' },
   /** `reply_in_thread` rejected for this chat. */
   230071: { kind: 'invalid', message: 'this chat rejects threaded replies' },
-  /** Editing is disabled in 密聊 / 密盾聊. */
+  /** Editing is disabled in \u5bc6\u804a / \u5bc6\u76fe\u804a. */
   230073: { kind: 'permission', message: 'messages of this chat cannot be edited' },
   230074: { kind: 'permission', message: 'messages of this chat cannot be edited' },
   /**

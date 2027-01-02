@@ -10,7 +10,7 @@ import { installLinuxAppImageEntry } from '../src/linux-appimage-entry.ts'
 import { linuxCommandOptions } from '../src/linux-command.ts'
 
 async function fixture() {
-  const home = await mkdtemp(join(tmpdir(), "dsh 中文 ' $& "))
+  const home = await mkdtemp(join(tmpdir(), "dsh \u4e2d\u6587 ' $& "))
   onTestFinished(() => rm(home, { recursive: true, force: true }))
   const image = join(home, 'first.AppImage')
   const data = join(home, 'custom data')

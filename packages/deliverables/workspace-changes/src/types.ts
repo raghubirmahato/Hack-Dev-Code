@@ -149,10 +149,3 @@ declare module '@hackdevcode/dsh-session/types' {
     'workspace/changes': { turn: number }
   }
 }
-
-declare module '@hackdevcode/cordis' {
-  interface Context {
-    /** Per-turn changed-file summaries and comparisons of live Sessions. */
-    workspaceChanges: WorkspaceChanges
-  }
-}

@@ -9,13 +9,13 @@ import { apply as nodeApply } from '../src/index.ts'
 async function bench() {
   const ctx = new Context()
   ctx.provide('locale', new LocaleRuntime(ctx))
-  await ctx.plugin(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   ctx.slots.register({
     name: 'root',
     children: { 'tool.call.toolview': { kind: 'keyed', scope: 'session' } },
   } as never, () => null)
-  const fiber = ctx.plugin({ inject: [...inject], apply })
-  await fiber.await()
+  const fiber = ctx.use({ inject: [...inject], apply })
+  await fiber
   const entries = () => ctx.slots.entries('tool.call.toolview').filter(entry => entry.component === HackDevCard)
   return { ctx, fiber, entries }
 }

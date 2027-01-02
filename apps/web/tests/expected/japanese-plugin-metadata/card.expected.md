@@ -1,26 +1,26 @@
-- heading "Auto authorization review" [level=3]
-- text: v{{version}} Experimental
-- paragraph: Adds an Auto review access mode: before each tool call, a model checks it against what you asked for, runs allowed calls at once, and holds denied calls for your approval.
+- heading "自動権限モード" [level=3]
+- text: v{{version}} 実験的
+- paragraph: 実行前にモデルがエージェントの操作の危険性を自動判定する自動モードを追加します。
 - status
-- switch "Enable Auto authorization review": Enable
-- img "Auto review chosen in the access mode menu, and an approval request for a call it denied"
-- tablist "Auto authorization review":
-  - tab "Settings" [selected]
-- tabpanel "Settings":
-  - heading "Components" [level=4]
-  - text: 1 total
+- switch "自動権限モードを有効化": 有効化
+- img "Auto picked in the access mode menu, and a response whose rejected call stopped another call"
+- tablist "自動権限モード":
+  - tab "設定" [selected]
+- tabpanel "設定":
+  - heading "コンポーネント" [level=4]
+  - text: 計1件
   - list:
     - listitem:
-      - text: Auto authorization review Adds an Auto review access mode: before each tool call, a model checks it against what you asked for, runs allowed calls at once, and holds denied calls for your approval.
+      - text: 自動権限モード 実行前にモデルがエージェントの操作の危険性を自動判定する自動モードを追加します。
       - code: auto-review
       - code: "@hackdevcode/dsh-experimental-auto-review"
-      - text: Off
+      - text: オフ
 - complementary:
-  - heading "Version information" [level=4]
-  - term: Current version
+  - heading "バージョン情報" [level=4]
+  - term: 現在のバージョン
   - definition: {{version}}
-  - term: Code source
-  - definition: Built in
-  - term: Package name
+  - term: コードソース
+  - definition: 組み込み
+  - term: パッケージ名
   - definition:
     - code: "@hackdevcode/dsh-experimental-auto-review"

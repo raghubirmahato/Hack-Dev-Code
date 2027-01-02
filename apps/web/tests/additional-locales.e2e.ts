@@ -75,7 +75,7 @@ const forgePreviews = [
   ['de', 'de-DE', 'Plugins', 'Eine Unterhaltung mit verknüpftem GitHub-Pull-Request, Prüfungen, Reviews, Codeunterschieden und einem separaten Arbeitsbaum'],
   ['es', 'es-MX', 'Complementos', 'Una conversación vinculada a un pull request de GitHub, con comprobaciones, revisiones, diferencias de código y un árbol de trabajo aislado'],
   ['fr', 'fr-CA', 'Plugins', 'Une conversation liée à une pull request GitHub, avec vérifications, revues, différences de code et un arbre de travail isolé'],
-  ['ja', 'ja-JP', '\u30d7\u30e9\u30b0\u30a4\u30f3', 'GitHub \u306e\u30d7\u30eb\u30ea\u30af\u30a8\u30b9\u30c8\u306b\u95a2\u9023\u4ed8\u3051\u3089\u308c\u305f\u4f1a\u8a71\u3001\u30c1\u30a7\u30c3\u30af\u3068\u30ec\u30d3\u30e5ー\u306e\u72b6\u6cc1\u3001\u30b3ー\u30c9\u306e\u5dee\u5206\u3001\u72ec\u7acb\u3057\u305f\u30efー\u30af\u30c4\u30eaー'],
+  ['ja', 'ja-JP', '\u30d7\u30e9\u30b0\u30a4\u30f3', 'GitHub \u306e\u30d7\u30eb\u30ea\u30af\u30a8\u30b9\u30c8\u306b\u95a2\u9023\u4ed8\u3051\u3089\u308c\u305f\u4f1a\u8a71\u3001\u30c1\u30a7\u30c3\u30af\u3068\u30ec\u30d3\u30e5\u30fc\u306e\u72b6\u6cc1\u3001\u30b3\u30fc\u30c9\u306e\u5dee\u5206\u3001\u72ec\u7acb\u3057\u305f\u30ef\u30fc\u30af\u30c4\u30ea\u30fc'],
   ['pt', 'pt-BR', 'Plug-ins', 'Uma conversa vinculada a um pull request do GitHub, com verificações, revisões, diferenças de código e uma árvore de trabalho isolada'],
   ['ru', 'ru-RU', '\u041f\u043b\u0430\u0433\u0438\u043d\u044b', '\u0411\u0435\u0441\u0435\u0434\u0430, \u0441\u0432\u044f\u0437\u0430\u043d\u043d\u0430\u044f \u0441 pull request GitHub: \u043f\u0440\u043e\u0432\u0435\u0440\u043a\u0438, \u0440\u0435\u0446\u0435\u043d\u0437\u0438\u0438, \u0440\u0430\u0437\u043b\u0438\u0447\u0438\u044f \u0432 \u043a\u043e\u0434\u0435 \u0438 \u043e\u0442\u0434\u0435\u043b\u044c\u043d\u043e\u0435 \u0440\u0430\u0431\u043e\u0447\u0435\u0435 \u0434\u0435\u0440\u0435\u0432\u043e'],
 ] as const
@@ -96,7 +96,7 @@ it.each(forgePreviews)('reads the Forge preview in %s before activation', async 
   await expect.poll(() => page.locator('html').getAttribute('lang')).toBe(id)
   await page.getByRole('button', { name: plugins, exact: true }).click()
   const card = page.locator('[data-plugin-package="@hackdevcode/dsh-experimental-forge-bundle"]')
-  expect(await card.getByRole('switch').getAttribute('aria-checked')).toBe('false')
+  expect(await card.getByRole('switch').count()).toBe(0)
   await card.getByRole('button').click()
   const detail = page.locator('[data-plugin-detail="@hackdevcode/dsh-experimental-forge-bundle"]')
   const image = detail.locator('[data-plugin-preview]').getByRole('img', { name: alt, exact: true })

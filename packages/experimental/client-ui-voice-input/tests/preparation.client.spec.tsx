@@ -114,7 +114,7 @@ it('explains download failures on the Host machine and retains an actionable ret
     },
   } }} />)
   expect(screen.getByRole('alert').textContent).toContain('Cannot download tokens.txt: the download service returned HTTP 503.')
-  expect(screen.getByRole('alert').textContent).not.toContain('\u9519\u8bef\u7801')
+  expect(screen.getByRole('alert').textContent).not.toContain('Error codes')
   b.rerender(<PreparationCard {...b.props} provider={{ ...b.props.provider,
     preparation: { phase: 'failed', message: 'runtime missing' } }} />)
   expect(screen.getByRole('alert').textContent).toBe('Preparation failed: runtime missing')

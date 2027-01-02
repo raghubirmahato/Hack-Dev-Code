@@ -362,7 +362,7 @@ describe('multibyte content', () => {
     '\u4e2d\u6587\u4ee3\u7801 🎯',
     '```',
     '',
-    '| \u952e | \u503c |',
+    '| Key | Value |',
     '| --- | --- |',
     '| \u7532 | \u4e59 |',
     '',

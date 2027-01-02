@@ -30,7 +30,7 @@ describe.runIf(process.platform === 'linux' && process.env['HACKDEV_LIVE_DESKTOP
     const writer = (await ctx.agents.create({ sessionId: brandString<SessionId>('workflow-writer') })).agent
     const counter = (await ctx.agents.create({ sessionId: brandString<SessionId>('workflow-calculator') })).agent
     const backend = linuxBackend()
-    await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+    await ctx.use({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
     const call = async (agent: Agent, name: string, args: Record<string, unknown>): Promise<{ text: string; failed: boolean }> => {
       const result = await executeToolFixture(ctx, { name, callId: ToolCallId('workflow'), arguments: args, agent, signal: new AbortController().signal })
       const text = result.content.map(block => block.type === 'text' ? block.text : `[${block.type}]`).join('\n')

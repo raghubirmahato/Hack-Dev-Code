@@ -15,7 +15,7 @@ const rateLimited = { status: 429, body: JSON.stringify({ error: { message: 'Too
 async function contextWith(url: string, keys: string[]): Promise<{ ctx: Context; asked: Set<string>[] }> {
   const asked: Set<string>[] = []
   const ctx = new Context()
-  await ctx.plugin(LlmRuntime)
+  await ctx.use(LlmRuntime)
   ctx.llm.registerAdapter(['deepseek'], new PiAiAdapter({
     profiles: () => resolveProfiles({ deepseek: { apiKeyEnv: 'PI_TEST_KEY', baseURL: url } }),
     resolveApiKey: () => Promise.resolve(keys[0]),
@@ -88,7 +88,7 @@ describe('pi-ai key rotation', () => {
     const busy = { status: 503, body: JSON.stringify({ error: { message: 'This model is currently experiencing high demand (503 UNAVAILABLE)' } }) }
     const server = await mockServer([busy, { events: textEvents }])
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
+    await ctx.use(LlmRuntime)
     ctx.llm.registerAdapter(['deepseek'], new PiAiAdapter({
       profiles: () => resolveProfiles({ deepseek: { apiKeyEnv: 'PI_TEST_KEY', baseURL: server.url, fallbackModels: ['deepseek-v4-pro'] } }),
       resolveApiKey: () => Promise.resolve('key-a'),

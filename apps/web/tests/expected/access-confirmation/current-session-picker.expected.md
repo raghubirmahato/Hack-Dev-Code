@@ -1,6 +1,5 @@
 - menu:
-  - menuitem "Read Only"
-  - menuitem "Workspace Write"
-  - menuitem "Full access"
-  - menuitem "Unattended Safe"
-  - menuitem "Auto review EXP"
+  - menuitem "仅可查看"
+  - menuitem "工作区内修改"
+  - menuitem "完全权限"
+  - menuitem "自动 EXP"

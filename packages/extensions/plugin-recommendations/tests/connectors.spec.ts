@@ -110,7 +110,7 @@ describe('official connector cards', () => {
   it('describes a connector the profile does not hold as installable and an installed one by its own text', async () => {
     const f = await connectorCard()
     const { meta } = OFFICIAL_CONNECTOR_CATALOG.find(entry => entry.packageName === LINEAR)!
-    const installable = { status: 'installable', title: meta.title, description: meta.description }
+    const installable = { status: 'installable', title: meta.title, description: meta.description, icon: meta.icon }
     const described = await f.ctx.pluginRecommendations.describe(f.agent, cardId)
     expect(described).toEqual(installable)
     // A selection whose package the profile no longer holds is installed again.
@@ -118,7 +118,7 @@ describe('official connector cards', () => {
     expect(await f.ctx.pluginRecommendations.describe(f.agent, cardId)).toEqual(installable)
     f.manager.listBundles.mockResolvedValueOnce([linear])
     expect(await f.ctx.pluginRecommendations.describe(f.agent, cardId)).toEqual({
-      status: 'available', title: linear.meta!.title, description: linear.meta!.description, enabled: false, connector: true,
+      status: 'available', title: linear.meta!.title, description: linear.meta!.description, icon: meta.icon, enabled: false, connector: true,
     })
     const unusable: BundleInfo[] = [
       { ...linear, availability: 'missing' }, { ...linear, readOnlyReason: 'management-required' }, { ...linear, error: { code: 'incompatible-version' } },
@@ -344,7 +344,7 @@ describe('official connector cards', () => {
     expect(await action).toEqual({ status: 'unconfirmed', reason: 'closing' })
     expect(f.card()).toEqual({ cardId, action: ACTION, phase: 'unconfirmed' })
     gate.resolve(applied)
-    await f.ctx.plugin(PluginRecommendations)
+    await f.ctx.use(PluginRecommendations)
     f.manager.listBundles.mockResolvedValue([{ ...linear, enabled: true }])
     expect(await f.act('dismiss')).toEqual(decision('enabled'))
     expect(f.manager.installBundle).toHaveBeenCalledOnce()

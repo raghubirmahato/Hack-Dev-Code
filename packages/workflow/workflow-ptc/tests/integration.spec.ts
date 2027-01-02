@@ -18,12 +18,12 @@ async function setup(script: Script) {
   const adapter = new MockAdapter(script)
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
   const { cwd } = await mountPtcRuntime(ctx)
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(SubagentRuntime)
-  await ctx.plugin(spawn, { providerName: 'spawn' })
-  await ctx.plugin(PtcWorkflowEngine, {})
+  await ctx.use(AgentLoop, {})
+  await ctx.use(SubagentRuntime)
+  await ctx.use(spawn, { providerName: 'spawn' })
+  await ctx.use(PtcWorkflowEngine, {})
   ctx.llm.registerAdapter(['mock'], adapter)
-  const parent = await ctx.agentLoop.create(brandString<SessionId>('parent'), { provider: 'mock', model: 'mock' }, { cwd })
+  const parent = (await ctx.agents.create({ sessionId: brandString<SessionId>('parent'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd } })).agent
   return { ctx, parent, adapter }
 }
 

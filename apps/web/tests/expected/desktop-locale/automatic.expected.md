@@ -1,40 +1,52 @@
-- dialog "Settings":
-  - text: Settings
+- dialog "设置":
+  - text: 设置
   - navigation:
-    - button "General"
-    - button "Model"
-    - button "Built-in plugins"
-    - button "Agent presets"
-  - button "Open configuration file"
-  - button "Close"
-  - text: Permission Choose the default permission mode for new sessions
-  - button "Workspace Write"
-  - text: Language
-  - button "English"
-  - text: Appearance
-  - button "Light"
-  - button "Dark"
-  - button "System" [pressed]
-  - text: Font size Only affects conversation content 14
-  - button "Increase font size"
-  - button "Decrease font size"
-  - text: px
-  - button "More font settings"
-  - text: Work details Choose how much detail to show for tool calls
-  - button "Standard"
-  - text: When to Collapse Work Details Choose when to automatically collapse work details
-  - button "On completion"
-  - text: Replies After Collapse Choose which assistant replies stay visible when work details collapse
-  - button "All replies"
-  - text: Show coding view Shows trajectory, code diffs, and all Agent presets
-  - switch "Show coding view" [checked]
-  - text: Keyboard shortcuts
-  - paragraph: View and edit available shortcuts and input actions
-  - button "Edit shortcuts"
-  - text: Send behavior while busy What Enter and the Send button do while the agent is running; Cmd/Ctrl+Enter uses the other behavior
-  - button "Queue message"
-  - text: Performance & usage Choose how much performance and usage information to show
-  - button "Detailed"
-  - text: Upload Session Log when using the official model API Sends the session log to the official DeepSeek API with model requests when enabled.
-  - switch "Upload Session Log when using the official model API"
-  - text: Current version: {{version}}
+    - button "通用设置"
+    - button "模型"
+    - button "会话模式"
+  - button "打开配置文件"
+  - button "关闭"
+  - heading "通用设置" [level=2]
+  - region "常规":
+    - heading "常规" [level=3]
+    - text: 语言
+    - button "中文"
+    - text: 外观
+    - button "浅色"
+    - button "深色"
+    - button "跟随系统" [pressed]
+    - text: 字号大小 仅影响会话内容的字号 14
+    - button "增大字号"
+    - button "减小字号"
+    - text: px
+    - button "更多字体设置"
+  - region "会话偏好":
+    - heading "会话偏好" [level=3]
+    - text: 会话默认权限 选择新会话的默认权限模式
+    - button "工作区内修改"
+    - text: 工作步骤展示 选择希望看到多少工具调用细节
+    - button "标准"
+    - text: 工作步骤收起时机 选择何时自动收起工作步骤
+    - button "回答结束后"
+    - text: 收起后显示的回复 工作步骤收起后，保留哪些助手回复
+    - button "全部回复"
+    - text: 显示代码工作视图 开启后，显示轨迹和本轮代码差异
+    - switch "显示代码工作视图" [checked]
+    - text: 性能与用量 选择性能与用量信息展示的详细程度
+    - button "详细"
+  - region "交互与快捷键":
+    - heading "交互与快捷键" [level=3]
+    - text: 繁忙时的发送行为 智能体运行时，发送按钮使用此投递方式，输入框收起时按 Enter 也使用此方式；Cmd/Ctrl+Enter 使用另一方式
+    - button "排队发送"
+    - text: 快捷键
+    - paragraph: 查看和编辑当前可用的快捷键和输入操作
+    - button "编辑快捷键"
+  - region "数据管理":
+    - heading "数据管理" [level=3]
+    - text: 在使用官方模型 API 时上传 Session Log 帮助改进 DeepSeek 模型与产品
+    - switch "在使用官方模型 API 时上传 Session Log"
+    - text: 导入 DeepSeek 会话 从 DeepSeek 账号或官网导出的 ZIP 文件导入聊天记录，在 Hack Dev Code 中继续对话
+    - button "导入"
+  - region "版本与更新":
+    - heading "版本与更新" [level=3]
+    - text: 当前版本：{{version}}

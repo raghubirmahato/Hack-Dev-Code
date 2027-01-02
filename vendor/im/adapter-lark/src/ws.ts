@@ -171,7 +171,7 @@ export async function cardActionSession(
     return bot.session({ type: 'interaction/select', id: raw.header.event_id, timestamp: time, select, referrer })
   }
   if (tag === 'checker') {
-    // A checkbox reports its own toggles (`勾选器回调示例`: `action.checked`), unlike a text input.
+    // A checkbox reports its own toggles (`\u52fe\u9009\u5668\u56de\u8c03\u793a\u4f8b`: `action.checked`), unlike a text input.
     const check: CheckEvent & { user: UserRef; chat: ChatRef } = {
       bot,
       id,

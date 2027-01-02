@@ -5,9 +5,9 @@
  */
 
 /** Marks that end a sentence; a line break counts as one. */
-const STRONG_MARKS = '。！？；.!?;\n'
+const STRONG_MARKS = '\u3002\uff01\uff1f\uff1b.!?;\n'
 /** Marks that end a clause. */
-const WEAK_MARKS = '，,'
+const WEAK_MARKS = '\uff0c,'
 /** Longest run, in UTF-16 code units, kept as one unit when it holds no pausing mark. */
 const UNIT_CAP = 100
 const READABLE = /[\p{L}\p{M}\p{N}]/u
@@ -44,7 +44,7 @@ function pauses(mark: string, next: string | undefined): boolean {
 
 function weight(char: string, next: string | undefined): number {
   if (READABLE.test(char)) return IDEOGRAPHIC.test(char) || /\p{N}/u.test(char) ? 200 : 70
-  if (char === '、' || char === '：') return 150
+  if (char === '\u3001' || char === '\uff1a') return 150
   if (!pauses(char, next)) return 0
   return STRONG_MARKS.includes(char) ? 300 : 150
 }

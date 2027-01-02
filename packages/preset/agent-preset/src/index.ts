@@ -3,7 +3,7 @@ import { Context, Service } from '@hackdevcode/cordis'
 import { EntryGroup } from '@hackdevcode/cordis-plugin-loader'
 import z from '@hackdevcode/schemastery'
 import type { PresetDefinition } from '@hackdevcode/dsh-agent-preset-registry'
-import type {} from '@hackdevcode/dsh-agent-preset-registry'
+import { PRESET_AVAILABILITIES } from '@hackdevcode/dsh-agent-preset-registry/display'
 
 /** Definition submitted to the preset registry. */
 export type Config = PresetDefinition
@@ -18,6 +18,7 @@ export default class AgentPreset {
     name: z.string(),
     description: z.string(),
     order: z.number(),
+    availability: z.union(PRESET_AVAILABILITIES.map(value => z.const(value))),
     // Cordis owns individual plugin schemas; the registry validates entry structure.
     plugins: z.array(z.any()).required(),
   }) as z<Config>

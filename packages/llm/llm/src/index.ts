@@ -34,9 +34,10 @@ import type {
 import { freezeMessage } from './message.ts'
 import { resolveRetryPolicy } from './retry-policy.ts'
 import type { ResolvedRetryPolicy } from './retry-policy.ts'
-import type { ProviderRequestId } from './brand.ts'
+import type { ProviderRequestId, ProviderTraceId } from './brand.ts'
 import { callConfigEquals } from './call-config.ts'
 import type { ConfigureCall, LlmCallConfig, LlmCallConfigAdapterDefaults } from './call-config.ts'
+import { fitOutputCap } from './output-cap.ts'
 import { HarnessError } from './error.ts'
 import type { BuiltinLlmFailureCode } from './error.ts'
 import { normalizeLlmFailure } from './adapter-failure.ts'
@@ -105,6 +106,8 @@ export interface LlmErrorOptions extends ErrorOptions {
   providerRetryAfterMs?: number
   /** Non-empty opaque provider request id. */
   requestId?: ProviderRequestId
+  /** Non-empty opaque provider trace id. */
+  traceId?: ProviderTraceId
   /** Positive count of additional oldest retained image occurrences to offload; only with `IMAGE_OFFLOAD_REQUIRED`. */
   offloadImages?: number
 }
@@ -140,6 +143,10 @@ export class LlmError extends HarnessError {
       && (typeof options.requestId !== 'string' || options.requestId.length === 0)) {
       throw new Error('LlmError requestId must be a non-empty string')
     }
+    if (options?.traceId !== undefined
+      && (typeof options.traceId !== 'string' || options.traceId.length === 0)) {
+      throw /* plain-error: LlmError construction invariant check. */ new Error('LlmError traceId must be a non-empty string')
+    }
     const safeMessage = redactSecrets(message)
     super(safeMessage, code, options)
     this.name = 'LlmError'
@@ -149,6 +156,7 @@ export class LlmError extends HarnessError {
       ...options?.status === undefined ? {} : { status: options.status },
       ...options?.providerRetryAfterMs === undefined ? {} : { providerRetryAfterMs: options.providerRetryAfterMs },
       ...options?.requestId === undefined ? {} : { requestId: options.requestId },
+      ...options?.traceId === undefined ? {} : { traceId: options.traceId },
       ...options?.offloadImages === undefined ? {} : { offloadImages: options.offloadImages },
     })
   }
@@ -1291,6 +1299,8 @@ export class LlmRuntime extends TypertRemoteService {
     fallback = false,
   ): AsyncGenerator<StreamChunk> {
     let iterator: AsyncIterator<StreamChunk>
+    // The output cap sent to the adapter when it is below the request's.
+    let lowered: number | undefined
     try {
       const registration = prepared?.registration ?? this.registration(options.provider)
       const adapter = registration.adapter
@@ -1351,6 +1361,12 @@ export class LlmRuntime extends TypertRemoteService {
         }
         if (Object.isFrozen(resolvedOptions)) deepFreeze(projectedOptions)
       }
+      const maxTokens = fitOutputCap(projectedOptions, modelInfo.context?.contextWindow)
+      if (maxTokens !== undefined && projectedOptions.maxTokens !== undefined && maxTokens < projectedOptions.maxTokens) {
+        projectedOptions = { ...projectedOptions, maxTokens }
+        if (Object.isFrozen(resolvedOptions)) Object.freeze(projectedOptions)
+        lowered = maxTokens
+      }
       // The last word on what leaves the Host: listeners may return a changed copy (redaction), never edit the request.
       const outbound = this.ctx.waterfall(this, 'llm/outbound', projectedOptions, () => projectedOptions)
       const stream = dispatch(this.forAdapter(outbound, adapter))
@@ -1380,7 +1396,10 @@ export class LlmRuntime extends TypertRemoteService {
         }
         // End the adapter-owned try before yielding: consumer/middleware
         // failures resumed into this generator must remain thrown.
-        yield sanitizeFinishChunk(item.value)
+        const chunk = sanitizeFinishChunk(item.value)
+        yield lowered !== undefined && chunk.type === 'finish' && chunk.reason.kind === 'max-tokens'
+          ? { ...chunk, reason: { ...chunk.reason, maxTokens: lowered } }
+          : chunk
       }
     } finally {
       if (!completed) {

@@ -64,7 +64,7 @@ afterEach(async () => {
 })
 
 async function mount(backend: DisplayBackend): Promise<void> {
-  await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+  await ctx.use({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
 }
 
 function call(name: string, args: Record<string, unknown>, agent: Agent = first) {

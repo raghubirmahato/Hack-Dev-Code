@@ -13,7 +13,7 @@ import type {
   ToolCallBlock,
   ToolResultNode,
 } from '@hackdevcode/dsh-client-ui-conversation/client'
-import type { FileAttachmentRef, ImageAttachmentRef } from '@hackdevcode/dsh-attachment'
+import type { FileAttachmentRef, ImageAttachmentRef } from '@hackdevcode/dsh-attachment/types'
 import type {
   TrajectoryCellProps,
   TrajectorySourceBlock,

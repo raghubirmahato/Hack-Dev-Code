@@ -5,61 +5,61 @@ export * from './contact.ts'
 
 
 export interface AppFeedNotify {
-  /** 是否关闭通知 */
+  /** \u662f\u5426\u5173\u95ed\u901a\u77e5 */
   close_notify?: boolean
-  /** 自定义语音播报文本内容 */
+  /** \u81ea\u5b9a\u4e49\u8bed\u97f3\u64ad\u62a5\u6587\u672c\u5185\u5bb9 */
   custom_sound_text?: string
-  /** 是否播报自定义语音 */
+  /** \u662f\u5426\u64ad\u62a5\u81ea\u5b9a\u4e49\u8bed\u97f3 */
   with_custom_sound?: boolean
 }
 
 export interface AvatarInfo {
-  /** 72*72像素头像链接 */
+  /** 72*72\u50cf\u7d20\u5934\u50cf\u94fe\u63a5 */
   avatar_72?: string
-  /** 240*240像素头像链接 */
+  /** 240*240\u50cf\u7d20\u5934\u50cf\u94fe\u63a5 */
   avatar_240?: string
-  /** 640*640像素头像链接 */
+  /** 640*640\u50cf\u7d20\u5934\u50cf\u94fe\u63a5 */
   avatar_640?: string
-  /** 原始头像链接 */
+  /** \u539f\u59cb\u5934\u50cf\u94fe\u63a5 */
   avatar_origin?: string
 }
 
 export interface BatchMessageReadUser {
-  /** 已读人数 */
+  /** \u5df2\u8bfb\u4eba\u6570 */
   read_count: string
-  /** 总人数 */
+  /** \u603b\u4eba\u6570 */
   total_count: string
 }
 
 export interface BatchMessageRecallProgress {
-  /** 该条批量消息是否被执行过撤回操作 */
+  /** \u8be5\u6761\u6279\u91cf\u6d88\u606f\u662f\u5426\u88ab\u6267\u884c\u8fc7\u64a4\u56de\u64cd\u4f5c */
   recall?: boolean
-  /** 已经成功撤回的消息数量 */
+  /** \u5df2\u7ecf\u6210\u529f\u64a4\u56de\u7684\u6d88\u606f\u6570\u91cf */
   recall_count?: number
 }
 
 export interface BatchMessageSendProgress {
-  /** 批量请求中有效的userid数量(包含机器人不可见用户) */
+  /** \u6279\u91cf\u8bf7\u6c42\u4e2d\u6709\u6548\u7684userid\u6570\u91cf(\u5305\u542b\u673a\u5668\u4eba\u4e0d\u53ef\u89c1\u7528\u6237) */
   valid_user_ids_count?: number
-  /** 已经成功给用户发送成功的消息数量 */
+  /** \u5df2\u7ecf\u6210\u529f\u7ed9\u7528\u6237\u53d1\u9001\u6210\u529f\u7684\u6d88\u606f\u6570\u91cf */
   success_user_ids_count?: number
-  /** 已读信息用户数量 */
+  /** \u5df2\u8bfb\u4fe1\u606f\u7528\u6237\u6570\u91cf */
   read_user_ids_count?: number
 }
 
 export interface ChatMenuItem {
-  /** 菜单类型 */
+  /** \u83dc\u5355\u7c7b\u578b */
   action_type: 'NONE' | 'REDIRECT_LINK'
-  /** 跳转链接 */
+  /** \u8df3\u8f6c\u94fe\u63a5 */
   redirect_link?: ChatMenuItemRedirectLink
   /** image_key */
   image_key?: string
-  /** 名称 */
+  /** \u540d\u79f0 */
   name: string
   /**
-   * 国际化名称，一级菜单名称字符数要在1到8范围内，二级菜单名称字符数要在1到24范围内。
-   * **注意：**
-   * 1中文=2英文=2其他语言字符=2字符
+   * \u56fd\u9645\u5316\u540d\u79f0\uff0c\u4e00\u7ea7\u83dc\u5355\u540d\u79f0\u5b57\u7b26\u6570\u8981\u57281\u52308\u8303\u56f4\u5185\uff0c\u4e8c\u7ea7\u83dc\u5355\u540d\u79f0\u5b57\u7b26\u6570\u8981\u57281\u523024\u8303\u56f4\u5185\u3002
+   * **\u6ce8\u610f\uff1a**
+   * 1\u4e2d\u6587=2\u82f1\u6587=2\u5176\u4ed6\u8bed\u8a00\u5b57\u7b26=2\u5b57\u7b26
    */
   i18n_names?: I18nNames
 }
@@ -73,165 +73,165 @@ export interface ChatMenuItemRedirectLink {
 }
 
 export interface ChatMenuSecondLevel {
-  /** 二级菜单信息 */
+  /** \u4e8c\u7ea7\u83dc\u5355\u4fe1\u606f */
   chat_menu_item?: ChatMenuItem
 }
 
 export interface ChatMenuTopLevel {
-  /** 一级菜单信息 */
+  /** \u4e00\u7ea7\u83dc\u5355\u4fe1\u606f */
   chat_menu_item: ChatMenuItem
-  /** 二级菜单列表 */
+  /** \u4e8c\u7ea7\u83dc\u5355\u5217\u8868 */
   children?: ChatMenuSecondLevel[]
 }
 
 export interface ChatMenuTree {
-  /** 一级菜单列表 */
+  /** \u4e00\u7ea7\u83dc\u5355\u5217\u8868 */
   chat_menu_top_levels: ChatMenuTopLevel[]
 }
 
 export interface ChatTab {
-  /** Tab名称 */
+  /** Tab\u540d\u79f0 */
   tab_name?: string
-  /** Tab类型 */
+  /** Tab\u7c7b\u578b */
   tab_type: 'message' | 'doc_list' | 'doc' | 'pin' | 'meeting_minute' | 'chat_announcement' | 'url' | 'file' | 'files_resources' | 'images_videos' | 'task'
-  /** Tab内容 */
+  /** Tab\u5185\u5bb9 */
   tab_content?: ChatTabContent
-  /** Tab的配置 */
+  /** Tab\u7684\u914d\u7f6e */
   tab_config?: ChatTabConfig
 }
 
 export interface ChatTabConfig {
-  /** 群Tab图标 */
+  /** \u7fa4Tab\u56fe\u6807 */
   icon_key?: string
-  /** 群tab是否App内嵌打开 */
+  /** \u7fa4tab\u662f\u5426App\u5185\u5d4c\u6253\u5f00 */
   is_built_in?: boolean
 }
 
 export interface ChatTabContent {
-  /** URL类型 */
+  /** URL\u7c7b\u578b */
   url?: string
-  /** Doc链接 */
+  /** Doc\u94fe\u63a5 */
   doc?: string
-  /** 会议纪要 */
+  /** \u4f1a\u8bae\u7eaa\u8981 */
   meeting_minute?: string
-  /** 任务 */
+  /** \u4efb\u52a1 */
   task?: string
 }
 
 export interface ChatTopNotice {
-  /** 置顶的类型 */
+  /** \u7f6e\u9876\u7684\u7c7b\u578b */
   action_type?: '1' | '2'
-  /** 消息ID */
+  /** \u6d88\u606fID */
   message_id?: string
 }
 
 export interface Contact {
   contact_type?: 1 | 2 | 3
-  /** 联系人名 */
+  /** \u8054\u7cfb\u4eba\u540d */
   contact_name?: string
 }
 
 export interface CreateTag {
-  /** 标签类型 */
+  /** \u6807\u7b7e\u7c7b\u578b */
   tag_type: 'tenant'
-  /** 标签默认名称 */
+  /** \u6807\u7b7e\u9ed8\u8ba4\u540d\u79f0 */
   name: string
-  /** i18n标签名称集合 */
+  /** i18n\u6807\u7b7e\u540d\u79f0\u96c6\u5408 */
   i18n_names?: TagI18nName[]
 }
 
 export interface CreateTagFailReason {
-  /** 名称重复的标签id */
+  /** \u540d\u79f0\u91cd\u590d\u7684\u6807\u7b7eid */
   duplicate_id?: string
 }
 
 export interface CustomAttr {
-  /** 自定义字段id */
+  /** \u81ea\u5b9a\u4e49\u5b57\u6bb5id */
   id: string
-  /** 自定义字段类型 */
+  /** \u81ea\u5b9a\u4e49\u5b57\u6bb5\u7c7b\u578b */
   type: string
-  /** 选项定义，当type为ENUMERATION或者PICTURE_ENUM时此项有值，列举所有可选项 */
+  /** \u9009\u9879\u5b9a\u4e49\uff0c\u5f53type\u4e3aENUMERATION\u6216\u8005PICTURE_ENUM\u65f6\u6b64\u9879\u6709\u503c\uff0c\u5217\u4e3e\u6240\u6709\u53ef\u9009\u9879 */
   options?: CustomAttrOptions
-  /** 多语言名称 */
+  /** \u591a\u8bed\u8a00\u540d\u79f0 */
   i18n_name?: I18nContent[]
 }
 
 export interface CustomAttrGenericUser {
-  /** 用户id */
+  /** \u7528\u6237id */
   id: string
-  /** 用户类型 1 User 2 Bot 11 Mail */
+  /** \u7528\u6237\u7c7b\u578b 1 User 2 Bot 11 Mail */
   type: number
 }
 
 export interface CustomAttrOption {
-  /** 枚举类型选项id */
+  /** \u679a\u4e3e\u7c7b\u578b\u9009\u9879id */
   id: string
-  /** 枚举选项值 */
+  /** \u679a\u4e3e\u9009\u9879\u503c */
   value: string
-  /** 名称 */
+  /** \u540d\u79f0 */
   name?: string
 }
 
 export interface CustomAttrOptions {
-  /** 默认选项id */
+  /** \u9ed8\u8ba4\u9009\u9879id */
   default_option_id?: string
-  /** 选项类型 */
+  /** \u9009\u9879\u7c7b\u578b */
   option_type: 'TEXT' | 'PICTURE'
-  /** 选项列表 */
+  /** \u9009\u9879\u5217\u8868 */
   options: CustomAttrOption[]
 }
 
 export interface Department {
-  /** 部门名称 */
+  /** \u90e8\u95e8\u540d\u79f0 */
   name: string
-  /** 国际化的部门名称 */
+  /** \u56fd\u9645\u5316\u7684\u90e8\u95e8\u540d\u79f0 */
   i18n_name?: DepartmentI18nName
-  /** 父部门的部门ID */
+  /** \u7236\u90e8\u95e8\u7684\u90e8\u95e8ID */
   parent_department_id: string
-  /** 本部门的自定义部门ID */
+  /** \u672c\u90e8\u95e8\u7684\u81ea\u5b9a\u4e49\u90e8\u95e8ID */
   department_id?: string
-  /** 部门的open_id */
+  /** \u90e8\u95e8\u7684open_id */
   open_department_id?: string
-  /** 部门主管用户ID */
+  /** \u90e8\u95e8\u4e3b\u7ba1\u7528\u6237ID */
   leader_user_id?: string
-  /** 部门群ID */
+  /** \u90e8\u95e8\u7fa4ID */
   chat_id?: string
-  /** 部门的排序 */
+  /** \u90e8\u95e8\u7684\u6392\u5e8f */
   order?: string
-  /** 部门单位自定义ID列表，当前只支持一个 */
+  /** \u90e8\u95e8\u5355\u4f4d\u81ea\u5b9a\u4e49ID\u5217\u8868\uff0c\u5f53\u524d\u53ea\u652f\u6301\u4e00\u4e2a */
   unit_ids?: string[]
-  /** 部门下用户的个数 */
+  /** \u90e8\u95e8\u4e0b\u7528\u6237\u7684\u4e2a\u6570 */
   member_count?: number
-  /** 部门状态 */
+  /** \u90e8\u95e8\u72b6\u6001 */
   status?: DepartmentStatus
-  /** 部门负责人 */
+  /** \u90e8\u95e8\u8d1f\u8d23\u4eba */
   leaders?: DepartmentLeader[]
-  /** 部门群雇员类型限制 */
+  /** \u90e8\u95e8\u7fa4\u96c7\u5458\u7c7b\u578b\u9650\u5236 */
   group_chat_employee_types?: number[]
-  /** 部门HRBP */
+  /** \u90e8\u95e8HRBP */
   department_hrbps?: string[]
-  /** 部门下主属用户的个数 */
+  /** \u90e8\u95e8\u4e0b\u4e3b\u5c5e\u7528\u6237\u7684\u4e2a\u6570 */
   primary_member_count?: number
 }
 
 export interface DepartmentI18nName {
-  /** 部门的中文名 */
+  /** \u90e8\u95e8\u7684\u4e2d\u6587\u540d */
   zh_cn?: string
-  /** 部门的日文名 */
+  /** \u90e8\u95e8\u7684\u65e5\u6587\u540d */
   ja_jp?: string
-  /** 部门的英文名 */
+  /** \u90e8\u95e8\u7684\u82f1\u6587\u540d */
   en_us?: string
 }
 
 export interface DepartmentLeader {
-  /** 负责人类型 */
+  /** \u8d1f\u8d23\u4eba\u7c7b\u578b */
   leaderType: 1 | 2
-  /** 负责人ID */
+  /** \u8d1f\u8d23\u4ebaID */
   leaderID: string
 }
 
 export interface DepartmentStatus {
-  /** 是否被删除 */
+  /** \u662f\u5426\u88ab\u5220\u9664 */
   is_deleted?: boolean
 }
 
@@ -240,386 +240,386 @@ export type EeKunlunCommonI18nI18nText = Record<EeKunlunCommonI18nLanguageCode, 
 export type EeKunlunCommonI18nLanguageCode = string
 
 export interface Emoji {
-  /** emoji类型 */
+  /** emoji\u7c7b\u578b */
   emoji_type: string
 }
 
 export interface EmployeeTypeEnum {
-  /** 枚举值id */
+  /** \u679a\u4e3e\u503cid */
   enum_id?: string
-  /** 枚举值 */
+  /** \u679a\u4e3e\u503c */
   enum_value?: string
-  /** 枚举内容 */
+  /** \u679a\u4e3e\u5185\u5bb9 */
   content: string
-  /** 类型 */
+  /** \u7c7b\u578b */
   enum_type: 1 | 2
-  /** 类型 */
+  /** \u7c7b\u578b */
   enum_status: 1 | 2
-  /** i18n定义 */
+  /** i18n\u5b9a\u4e49 */
   i18n_content?: I18nContent[]
 }
 
 export interface FailedReason {
-  /** 错误码 */
+  /** \u9519\u8bef\u7801 */
   error_code?: number
-  /** 错误信息 */
+  /** \u9519\u8bef\u4fe1\u606f */
   error_message?: string
-  /** 用户id */
+  /** \u7528\u6237id */
   user_id?: string
 }
 
 export interface File {
-  /** 附件 Token */
+  /** \u9644\u4ef6 Token */
   token?: string
-  /** 文件名 */
+  /** \u6587\u4ef6\u540d */
   name?: string
-  /** 视图类型，卡片视图（默认）或预览视图 */
+  /** \u89c6\u56fe\u7c7b\u578b\uff0c\u5361\u7247\u89c6\u56fe\uff08\u9ed8\u8ba4\uff09\u6216\u9884\u89c8\u89c6\u56fe */
   view_type?: 1 | 2
 }
 
 export interface FollowUp {
-  /** 内容 */
+  /** \u5185\u5bb9 */
   content: string
-  /** 多语言内容 */
+  /** \u591a\u8bed\u8a00\u5185\u5bb9 */
   i18n_contents?: I18nContent[]
 }
 
 export interface FunctionalRoleMember {
-  /** 成员ID */
+  /** \u6210\u5458ID */
   user_id?: string
-  /** 管理范围的类型 */
+  /** \u7ba1\u7406\u8303\u56f4\u7684\u7c7b\u578b */
   scope_type?: 'All' | 'Part' | 'None'
-  /** 表示该角色成员的管理范围，scope_type为“指定范围”时，返回该值 */
+  /** \u8868\u793a\u8be5\u89d2\u8272\u6210\u5458\u7684\u7ba1\u7406\u8303\u56f4\uff0cscope_type\u4e3a“\u6307\u5b9a\u8303\u56f4”\u65f6\uff0c\u8fd4\u56de\u8be5\u503c */
   department_ids?: string[]
 }
 
 export interface FunctionalRoleMemberResult {
-  /** 用户ID */
+  /** \u7528\u6237ID */
   user_id: string
-  /** 成员处理结果 */
+  /** \u6210\u5458\u5904\u7406\u7ed3\u679c */
   reason: 1 | 2 | 3 | 4 | 5 | 6
 }
 
 export interface Group {
-  /** 用户组ID */
+  /** \u7528\u6237\u7ec4ID */
   id: string
-  /** 用户组名字 */
+  /** \u7528\u6237\u7ec4\u540d\u5b57 */
   name: string
-  /** 用户组描述 */
+  /** \u7528\u6237\u7ec4\u63cf\u8ff0 */
   description?: string
-  /** 用户组成员中用户的数量 */
+  /** \u7528\u6237\u7ec4\u6210\u5458\u4e2d\u7528\u6237\u7684\u6570\u91cf */
   member_user_count?: number
-  /** 用户组成员中部门的数量 */
+  /** \u7528\u6237\u7ec4\u6210\u5458\u4e2d\u90e8\u95e8\u7684\u6570\u91cf */
   member_department_count?: number
-  /** 用户组的类型 */
+  /** \u7528\u6237\u7ec4\u7684\u7c7b\u578b */
   type?: 1 | 2
 }
 
 export interface I18nContent {
-  /** 语言 */
+  /** \u8bed\u8a00 */
   locale?: string
-  /** i18n内容 */
+  /** i18n\u5185\u5bb9 */
   value?: string
 }
 
 export interface I18nNames {
-  /** 中文名 */
+  /** \u4e2d\u6587\u540d */
   zh_cn?: string
-  /** 英文名 */
+  /** \u82f1\u6587\u540d */
   en_us?: string
-  /** 日文名 */
+  /** \u65e5\u6587\u540d */
   ja_jp?: string
 }
 
 export interface Image {
-  /** 宽度，单位 px */
+  /** \u5bbd\u5ea6\uff0c\u5355\u4f4d px */
   width?: number
-  /** 高度，单位 px */
+  /** \u9ad8\u5ea6\uff0c\u5355\u4f4d px */
   height?: number
-  /** 图片 Token */
+  /** \u56fe\u7247 Token */
   token?: string
-  /** 对齐方式 */
+  /** \u5bf9\u9f50\u65b9\u5f0f */
   align?: 1 | 2 | 3
 }
 
 export interface JobFamily {
-  /** 序列名称。1-100字符，支持中、英文及符号 */
+  /** \u5e8f\u5217\u540d\u79f0\u30021-100\u5b57\u7b26\uff0c\u652f\u6301\u4e2d\u3001\u82f1\u6587\u53ca\u7b26\u53f7 */
   name?: string
-  /** 序列描述，描述序列详情信息 */
+  /** \u5e8f\u5217\u63cf\u8ff0\uff0c\u63cf\u8ff0\u5e8f\u5217\u8be6\u60c5\u4fe1\u606f */
   description?: string
-  /** 上级序列ID。需是该租户的序列ID列表中的值，对应唯一的序列名称。 */
+  /** \u4e0a\u7ea7\u5e8f\u5217ID\u3002\u9700\u662f\u8be5\u79df\u6237\u7684\u5e8f\u5217ID\u5217\u8868\u4e2d\u7684\u503c\uff0c\u5bf9\u5e94\u552f\u4e00\u7684\u5e8f\u5217\u540d\u79f0\u3002 */
   parent_job_family_id?: string
-  /** 是否启用 */
+  /** \u662f\u5426\u542f\u7528 */
   status?: boolean
-  /** 多语言序列名称 */
+  /** \u591a\u8bed\u8a00\u5e8f\u5217\u540d\u79f0 */
   i18n_name?: I18nContent[]
-  /** 多语言描述 */
+  /** \u591a\u8bed\u8a00\u63cf\u8ff0 */
   i18n_description?: I18nContent[]
-  /** 职级序列ID */
+  /** \u804c\u7ea7\u5e8f\u5217ID */
   job_family_id?: string
 }
 
 export interface JobLevel {
-  /** 职级名称 */
+  /** \u804c\u7ea7\u540d\u79f0 */
   name?: string
-  /** 职级描述 */
+  /** \u804c\u7ea7\u63cf\u8ff0 */
   description?: string
-  /** 职级的排序，可填入自然数100-100000的数值，系统按照数值大小从小到大排序。不填写该字段时，默认新增排序在当前职级列表中最后位（最大值） */
+  /** \u804c\u7ea7\u7684\u6392\u5e8f\uff0c\u53ef\u586b\u5165\u81ea\u7136\u6570100-100000\u7684\u6570\u503c\uff0c\u7cfb\u7edf\u6309\u7167\u6570\u503c\u5927\u5c0f\u4ece\u5c0f\u5230\u5927\u6392\u5e8f\u3002\u4e0d\u586b\u5199\u8be5\u5b57\u6bb5\u65f6\uff0c\u9ed8\u8ba4\u65b0\u589e\u6392\u5e8f\u5728\u5f53\u524d\u804c\u7ea7\u5217\u8868\u4e2d\u6700\u540e\u4f4d\uff08\u6700\u5927\u503c\uff09 */
   order?: number
-  /** 是否启用 */
+  /** \u662f\u5426\u542f\u7528 */
   status?: boolean
-  /** 职级ID */
+  /** \u804c\u7ea7ID */
   job_level_id?: string
-  /** 多语言名称 */
+  /** \u591a\u8bed\u8a00\u540d\u79f0 */
   i18n_name?: I18nContent[]
-  /** 多语言描述 */
+  /** \u591a\u8bed\u8a00\u63cf\u8ff0 */
   i18n_description?: I18nContent[]
 }
 
 export interface JobTitle {
-  /** 职务ID */
+  /** \u804c\u52a1ID */
   job_title_id?: string
-  /** 职务名称。1-100字符，支持中、英文及符号 */
+  /** \u804c\u52a1\u540d\u79f0\u30021-100\u5b57\u7b26\uff0c\u652f\u6301\u4e2d\u3001\u82f1\u6587\u53ca\u7b26\u53f7 */
   name?: string
-  /** 多语言职务名称 */
+  /** \u591a\u8bed\u8a00\u804c\u52a1\u540d\u79f0 */
   i18n_name?: I18nContent[]
-  /** 是否启用 */
+  /** \u662f\u5426\u542f\u7528 */
   status?: boolean
 }
 
 export interface ListChat {
-  /** 群组ID */
+  /** \u7fa4\u7ec4ID */
   chat_id?: string
-  /** 群头像URL */
+  /** \u7fa4\u5934\u50cfURL */
   avatar?: string
-  /** 群名称 */
+  /** \u7fa4\u540d\u79f0 */
   name?: string
-  /** 群描述 */
+  /** \u7fa4\u63cf\u8ff0 */
   description?: string
-  /** 群主ID */
+  /** \u7fa4\u4e3bID */
   owner_id?: string
-  /** 群主ID类型 */
+  /** \u7fa4\u4e3bID\u7c7b\u578b */
   owner_id_type?: string
-  /** 是否是外部群 */
+  /** \u662f\u5426\u662f\u5916\u90e8\u7fa4 */
   external?: boolean
   /** tenant key */
   tenant_key?: string
-  /** 群状态 */
+  /** \u7fa4\u72b6\u6001 */
   chat_status?: 'normal' | 'dissolved' | 'dissolved_save'
 }
 
 export interface ListMember {
-  /** member id类型 */
+  /** member id\u7c7b\u578b */
   member_id_type?: string
   /** member id */
   member_id?: string
-  /** 名字 */
+  /** \u540d\u5b57 */
   name?: string
   /** tenant key */
   tenant_key?: string
 }
 
 export interface ListModerator {
-  /** 可发言用户 ID 类型 */
+  /** \u53ef\u53d1\u8a00\u7528\u6237 ID \u7c7b\u578b */
   user_id_type?: string
-  /** 可发言用户 ID */
+  /** \u53ef\u53d1\u8a00\u7528\u6237 ID */
   user_id?: string
   /** tenant key */
   tenant_key?: string
 }
 
 export interface Member {
-  /** 知识库协作者 ID 类型 */
+  /** \u77e5\u8bc6\u5e93\u534f\u4f5c\u8005 ID \u7c7b\u578b */
   member_type: string
-  /** 知识库协作者 ID */
+  /** \u77e5\u8bc6\u5e93\u534f\u4f5c\u8005 ID */
   member_id: string
-  /** 知识库协作者角色 */
+  /** \u77e5\u8bc6\u5e93\u534f\u4f5c\u8005\u89d2\u8272 */
   member_role: string
-  /** 知识库协作者类型 */
+  /** \u77e5\u8bc6\u5e93\u534f\u4f5c\u8005\u7c7b\u578b */
   type?: 'user' | 'chat' | 'department'
 }
 
 export interface Memberlist {
-  /** 成员ID */
+  /** \u6210\u5458ID */
   member_id: string
-  /** 用户组成员的类型，目前取值为 user。未来将支持department */
+  /** \u7528\u6237\u7ec4\u6210\u5458\u7684\u7c7b\u578b\uff0c\u76ee\u524d\u53d6\u503c\u4e3a user\u3002\u672a\u6765\u5c06\u652f\u6301department */
   member_type: string
-  /** 成员ID类别，仅请求参数中有效 */
+  /** \u6210\u5458ID\u7c7b\u522b\uff0c\u4ec5\u8bf7\u6c42\u53c2\u6570\u4e2d\u6709\u6548 */
   member_id_type?: string
 }
 
 export interface MemberResult {
-  /** 成员ID */
+  /** \u6210\u5458ID */
   member_id: string
-  /** 结果响应码，0表示成功 */
+  /** \u7ed3\u679c\u54cd\u5e94\u7801\uff0c0\u8868\u793a\u6210\u529f */
   code: number
 }
 
 export interface Mention {
   /** mention key */
   key: string
-  /** 用户或机器人的 id, id 类型与 id_type 一致 */
+  /** \u7528\u6237\u6216\u673a\u5668\u4eba\u7684 id, id \u7c7b\u578b\u4e0e id_type \u4e00\u81f4 */
   id: string
-  /** id类型，包括open_id，user_id，union_id 或 app_id */
+  /** id\u7c7b\u578b\uff0c\u5305\u62ecopen_id\uff0cuser_id\uff0cunion_id \u6216 app_id */
   id_type: string
-  /** 被at用户的姓名 */
+  /** \u88abat\u7528\u6237\u7684\u59d3\u540d */
   name: string
   /** tenant key */
   tenant_key?: string
 }
 
 export interface Message {
-  /** 消息id open_message_id */
+  /** \u6d88\u606fid open_message_id */
   message_id?: string
-  /** 根消息id open_message_id */
+  /** \u6839\u6d88\u606fid open_message_id */
   root_id?: string
-  /** 父消息的id open_message_id */
+  /** \u7236\u6d88\u606f\u7684id open_message_id */
   parent_id?: string
-  /** 消息所属的话题 ID */
+  /** \u6d88\u606f\u6240\u5c5e\u7684\u8bdd\u9898 ID */
   thread_id?: string
-  /** 消息类型 text post card image等等 */
+  /** \u6d88\u606f\u7c7b\u578b text post card image\u7b49\u7b49 */
   msg_type?: string
-  /** 消息生成的时间戳(毫秒) */
+  /** \u6d88\u606f\u751f\u6210\u7684\u65f6\u95f4\u6233(\u6beb\u79d2) */
   create_time?: string
-  /** 消息更新的时间戳 */
+  /** \u6d88\u606f\u66f4\u65b0\u7684\u65f6\u95f4\u6233 */
   update_time?: string
-  /** 消息是否被撤回 */
+  /** \u6d88\u606f\u662f\u5426\u88ab\u64a4\u56de */
   deleted?: boolean
-  /** 消息是否被更新 */
+  /** \u6d88\u606f\u662f\u5426\u88ab\u66f4\u65b0 */
   updated?: boolean
-  /** 所属的群 */
+  /** \u6240\u5c5e\u7684\u7fa4 */
   chat_id?: string
-  /** 发送者，可以是用户或应用 */
+  /** \u53d1\u9001\u8005\uff0c\u53ef\u4ee5\u662f\u7528\u6237\u6216\u5e94\u7528 */
   sender?: Sender
-  /** 消息内容,json结构 */
+  /** \u6d88\u606f\u5185\u5bb9,json\u7ed3\u6784 */
   body?: MessageBody
-  /** 被艾特的人或应用的id */
+  /** \u88ab\u827e\u7279\u7684\u4eba\u6216\u5e94\u7528\u7684id */
   mentions?: Mention[]
-  /** 合并消息的上一层级消息id open_message_id */
+  /** \u5408\u5e76\u6d88\u606f\u7684\u4e0a\u4e00\u5c42\u7ea7\u6d88\u606fid open_message_id */
   upper_message_id?: string
 }
 
 export interface MessageBody {
-  /** 消息jsonContent */
+  /** \u6d88\u606fjsonContent */
   content: string
 }
 
 export interface MessageReaction {
-  /** reaction资源ID */
+  /** reaction\u8d44\u6e90ID */
   reaction_id?: string
-  /** 添加reaction的操作人 */
+  /** \u6dfb\u52a0reaction\u7684\u64cd\u4f5c\u4eba */
   operator?: Operator
-  /** reaction动作的的unix timestamp(单位:ms) */
+  /** reaction\u52a8\u4f5c\u7684\u7684unix timestamp(\u5355\u4f4d:ms) */
   action_time?: string
-  /** reaction资源类型 */
+  /** reaction\u8d44\u6e90\u7c7b\u578b */
   reaction_type?: Emoji
 }
 
 export interface Object {
-  /** 对象 ID */
+  /** \u5bf9\u8c61 ID */
   id?: number
-  /** 对象 API 名称 */
+  /** \u5bf9\u8c61 API \u540d\u79f0 */
   api_name?: string
-  /** 对象名称 */
+  /** \u5bf9\u8c61\u540d\u79f0 */
   label?: EeKunlunCommonI18nI18nText
-  /** 对象配置 */
+  /** \u5bf9\u8c61\u914d\u7f6e */
   settings?: ObjectSettings
 }
 
 export interface ObjectSearchLayout {
-  /** 展示字段 */
+  /** \u5c55\u793a\u5b57\u6bb5 */
   display_fields?: string[]
 }
 
 export interface ObjectSettings {
-  /** 展示名称 */
+  /** \u5c55\u793a\u540d\u79f0 */
   display_name?: string
-  /** 允许搜索字段 */
+  /** \u5141\u8bb8\u641c\u7d22\u5b57\u6bb5 */
   allow_search_fields?: string[]
-  /** 展示字段 */
+  /** \u5c55\u793a\u5b57\u6bb5 */
   search_layout?: ObjectSearchLayout
 }
 
 export interface OpenAppFeedCard {
-  /** 业务 ID */
+  /** \u4e1a\u52a1 ID */
   biz_id?: string
-  /** 主标题 */
+  /** \u4e3b\u6807\u9898 */
   title?: string
-  /** 头像 key */
+  /** \u5934\u50cf key */
   avatar_key?: string
-  /** 预览信息 */
+  /** \u9884\u89c8\u4fe1\u606f */
   preview?: string
-  /** 状态标签 */
+  /** \u72b6\u6001\u6807\u7b7e */
   status_label?: OpenFeedStatusLabel
-  /** 交互按钮 */
+  /** \u4ea4\u4e92\u6309\u94ae */
   buttons?: OpenAppFeedCardButtons
-  /** 跳转链接 */
+  /** \u8df3\u8f6c\u94fe\u63a5 */
   link?: OpenAppFeedLink
-  /** 即时提醒状态，true-打开，false-关闭 */
+  /** \u5373\u65f6\u63d0\u9192\u72b6\u6001\uff0ctrue-\u6253\u5f00\uff0cfalse-\u5173\u95ed */
   time_sensitive?: boolean
-  /** 通知设置，当前可设置通知是否关闭，为空时默认进行通知 */
+  /** \u901a\u77e5\u8bbe\u7f6e\uff0c\u5f53\u524d\u53ef\u8bbe\u7f6e\u901a\u77e5\u662f\u5426\u5173\u95ed\uff0c\u4e3a\u7a7a\u65f6\u9ed8\u8ba4\u8fdb\u884c\u901a\u77e5 */
   notify?: AppFeedNotify
 }
 
 export interface OpenAppFeedCardButton {
-  /** 跳转 URL */
+  /** \u8df3\u8f6c URL */
   multi_url?: OpenAppFeedCardUrl
-  /** 交互类型 */
+  /** \u4ea4\u4e92\u7c7b\u578b */
   action_type: 'url_page' | 'webhook'
-  /** 文字 */
+  /** \u6587\u5b57 */
   text: OpenAppFeedCardText
-  /** 按钮类型 */
+  /** \u6309\u94ae\u7c7b\u578b */
   button_type?: 'default' | 'primary' | 'success'
-  /** action 字典 */
+  /** action \u5b57\u5178 */
   action_map?: Record<string, string>
 }
 
 export interface OpenAppFeedCardButtons {
-  /** 按钮组合 */
+  /** \u6309\u94ae\u7ec4\u5408 */
   buttons: OpenAppFeedCardButton[]
 }
 
 export interface OpenAppFeedCardText {
-  /** 文本 */
+  /** \u6587\u672c */
   text: string
 }
 
 export interface OpenAppFeedCardUrl {
-  /** 默认 URL */
+  /** \u9ed8\u8ba4 URL */
   url?: string
-  /** Android 平台 URL */
+  /** Android \u5e73\u53f0 URL */
   android_url?: string
-  /** iOS 平台 URL */
+  /** iOS \u5e73\u53f0 URL */
   ios_url?: string
   /** PC URL */
   pc_url?: string
 }
 
 export interface OpenAppFeedLink {
-  /** 链接 */
+  /** \u94fe\u63a5 */
   link?: string
 }
 
 export interface OpenFailedUserAppFeedCardItem {
-  /** 业务 ID */
+  /** \u4e1a\u52a1 ID */
   biz_id: string
-  /** 用户 ID */
+  /** \u7528\u6237 ID */
   user_id: string
-  /** 原因 */
+  /** \u539f\u56e0 */
   reason?: '0' | '1' | '2' | '3' | '4'
 }
 
 export interface OpenFeedStatusLabel {
-  /** 标签文字 */
+  /** \u6807\u7b7e\u6587\u5b57 */
   text: string
-  /** 标签类型 */
+  /** \u6807\u7b7e\u7c7b\u578b */
   type: 'primary' | 'secondary' | 'success' | 'danger'
 }
 
 export interface Operator {
-  /** 操作人ID */
+  /** \u64cd\u4f5c\u4ebaID */
   operator_id: string
-  /** 操作人身份，用户或应用 */
+  /** \u64cd\u4f5c\u4eba\u8eab\u4efd\uff0c\u7528\u6237\u6216\u5e94\u7528 */
   operator_type: 'app' | 'user'
 }
 
@@ -628,276 +628,276 @@ export interface PatchTag {
   id?: string
   /** tag name */
   name?: string
-  /** i18n名称集合 */
+  /** i18n\u540d\u79f0\u96c6\u5408 */
   i18n_names?: TagI18nName[]
 }
 
 export interface PatchTagFailReason {
-  /** 名称重复的标签id */
+  /** \u540d\u79f0\u91cd\u590d\u7684\u6807\u7b7eid */
   duplicate_id?: string
 }
 
 export interface Pin {
-  /** Pin的消息ID */
+  /** Pin\u7684\u6d88\u606fID */
   message_id: string
-  /** Pin消息所在的群聊ID */
+  /** Pin\u6d88\u606f\u6240\u5728\u7684\u7fa4\u804aID */
   chat_id?: string
-  /** Pin的操作人ID */
+  /** Pin\u7684\u64cd\u4f5c\u4ebaID */
   operator_id?: string
-  /** Pin的操作人ID类型 */
+  /** Pin\u7684\u64cd\u4f5c\u4ebaID\u7c7b\u578b */
   operator_id_type?: string
-  /** Pin的创建时间（毫秒级时间戳） */
+  /** Pin\u7684\u521b\u5efa\u65f6\u95f4\uff08\u6beb\u79d2\u7ea7\u65f6\u95f4\u6233\uff09 */
   create_time?: string
 }
 
 export interface ReadUser {
-  /** 用户id类型 */
+  /** \u7528\u6237id\u7c7b\u578b */
   user_id_type: string
-  /** 用户id */
+  /** \u7528\u6237id */
   user_id: string
-  /** 阅读时间 */
+  /** \u9605\u8bfb\u65f6\u95f4 */
   timestamp: string
   /** tenant key */
   tenant_key?: string
 }
 
 export interface ResourceAcceptor {
-  /** 资源处理类型 */
+  /** \u8d44\u6e90\u5904\u7406\u7c7b\u578b */
   processing_type: '1' | '2' | '3'
-  /** 转移资源时，资源接收者 */
+  /** \u8f6c\u79fb\u8d44\u6e90\u65f6\uff0c\u8d44\u6e90\u63a5\u6536\u8005 */
   acceptor_user_id?: string
 }
 
 export interface RestrictedModeSetting {
-  /** 防泄密模式是否开启 */
+  /** \u9632\u6cc4\u5bc6\u6a21\u5f0f\u662f\u5426\u5f00\u542f */
   status?: boolean
-  /** 允许截屏录屏 */
+  /** \u5141\u8bb8\u622a\u5c4f\u5f55\u5c4f */
   screenshot_has_permission_setting?: 'all_members' | 'not_anyone'
-  /** 允许下载消息中图片、视频和文件 */
+  /** \u5141\u8bb8\u4e0b\u8f7d\u6d88\u606f\u4e2d\u56fe\u7247\u3001\u89c6\u9891\u548c\u6587\u4ef6 */
   download_has_permission_setting?: 'all_members' | 'not_anyone'
-  /** 允许复制和转发消息 */
+  /** \u5141\u8bb8\u590d\u5236\u548c\u8f6c\u53d1\u6d88\u606f */
   message_has_permission_setting?: 'all_members' | 'not_anyone'
 }
 
 export interface Scope {
-  /** 权限名称，形如 user.phone:readonly */
+  /** \u6743\u9650\u540d\u79f0\uff0c\u5f62\u5982 user.phone:readonly */
   scope_name: string
-  /** 租户应用权限授予状态 */
+  /** \u79df\u6237\u5e94\u7528\u6743\u9650\u6388\u4e88\u72b6\u6001 */
   grant_status: 1 | 2
-  /** 权限的身份类型，形如 user(用户身份)、tenant(应用身份) */
+  /** \u6743\u9650\u7684\u8eab\u4efd\u7c7b\u578b\uff0c\u5f62\u5982 user(\u7528\u6237\u8eab\u4efd)\u3001tenant(\u5e94\u7528\u8eab\u4efd) */
   scope_type?: 'tenant' | 'user'
 }
 
 export interface Sender {
-  /** 该字段标识发送者的id */
+  /** \u8be5\u5b57\u6bb5\u6807\u8bc6\u53d1\u9001\u8005\u7684id */
   id: string
-  /** 该字段标识发送者的id类型 */
+  /** \u8be5\u5b57\u6bb5\u6807\u8bc6\u53d1\u9001\u8005\u7684id\u7c7b\u578b */
   id_type: string
-  /** 该字段标识发送者的类型 */
+  /** \u8be5\u5b57\u6bb5\u6807\u8bc6\u53d1\u9001\u8005\u7684\u7c7b\u578b */
   sender_type: string
   /** tenant key */
   tenant_key?: string
 }
 
 export interface TagI18nName {
-  /** 语言 */
+  /** \u8bed\u8a00 */
   locale: string
-  /** 名称 */
+  /** \u540d\u79f0 */
   name?: string
 }
 
 export interface TagInfo {
   /** id */
   id?: string
-  /** 标签类型 */
+  /** \u6807\u7b7e\u7c7b\u578b */
   tag_type?: string
   /** name */
   name?: string
   /** i18n name */
   i18n_names?: TagI18nName[]
-  /** 创建时间 */
+  /** \u521b\u5efa\u65f6\u95f4 */
   create_time?: string
-  /** 更新时间 */
+  /** \u66f4\u65b0\u65f6\u95f4 */
   update_time?: string
 }
 
 export interface TagInfoWithBindVersion {
-  /** 标签内容 */
+  /** \u6807\u7b7e\u5185\u5bb9 */
   tag_info?: TagInfo
-  /** 绑定时间 */
+  /** \u7ed1\u5b9a\u65f6\u95f4 */
   bind_version?: string
 }
 
 export interface Unit {
-  /** 单位的自定义ID */
+  /** \u5355\u4f4d\u7684\u81ea\u5b9a\u4e49ID */
   unit_id: string
-  /** 单位的名字 */
+  /** \u5355\u4f4d\u7684\u540d\u5b57 */
   name: string
-  /** 单位的类型 */
+  /** \u5355\u4f4d\u7684\u7c7b\u578b */
   unit_type: string
 }
 
 export interface UnitDepartment {
-  /** 单位ID */
+  /** \u5355\u4f4dID */
   unit_id: string
-  /** 部门ID */
+  /** \u90e8\u95e8ID */
   department_id: string
 }
 
 export interface User {
-  /** 用户的union_id */
+  /** \u7528\u6237\u7684union_id */
   union_id?: string
-  /** 租户内用户的唯一标识 */
+  /** \u79df\u6237\u5185\u7528\u6237\u7684\u552f\u4e00\u6807\u8bc6 */
   user_id?: string
-  /** 用户的open_id */
+  /** \u7528\u6237\u7684open_id */
   open_id?: string
-  /** 用户名 */
+  /** \u7528\u6237\u540d */
   name: string
-  /** 英文名 */
+  /** \u82f1\u6587\u540d */
   en_name?: string
-  /** 别名 */
+  /** \u522b\u540d */
   nickname?: string
-  /** 邮箱 */
+  /** \u90ae\u7bb1 */
   email?: string
-  /** 手机号 */
+  /** \u624b\u673a\u53f7 */
   mobile: string
-  /** 手机号码可见性，true 为可见，false 为不可见，目前默认为 true。不可见时，组织员工将无法查看该员工的手机号码 */
+  /** \u624b\u673a\u53f7\u7801\u53ef\u89c1\u6027\uff0ctrue \u4e3a\u53ef\u89c1\uff0cfalse \u4e3a\u4e0d\u53ef\u89c1\uff0c\u76ee\u524d\u9ed8\u8ba4\u4e3a true\u3002\u4e0d\u53ef\u89c1\u65f6\uff0c\u7ec4\u7ec7\u5458\u5de5\u5c06\u65e0\u6cd5\u67e5\u770b\u8be5\u5458\u5de5\u7684\u624b\u673a\u53f7\u7801 */
   mobile_visible?: boolean
-  /** 性别 */
+  /** \u6027\u522b */
   gender?: 0 | 1 | 2 | 3
-  /** 头像的文件Key */
+  /** \u5934\u50cf\u7684\u6587\u4ef6Key */
   avatar_key?: string
-  /** 用户头像信息 */
+  /** \u7528\u6237\u5934\u50cf\u4fe1\u606f */
   avatar?: AvatarInfo
-  /** 用户状态 */
+  /** \u7528\u6237\u72b6\u6001 */
   status?: UserStatus
-  /** 用户所属部门的ID列表 */
+  /** \u7528\u6237\u6240\u5c5e\u90e8\u95e8\u7684ID\u5217\u8868 */
   department_ids?: string[]
-  /** 用户的直接主管的用户ID */
+  /** \u7528\u6237\u7684\u76f4\u63a5\u4e3b\u7ba1\u7684\u7528\u6237ID */
   leader_user_id?: string
-  /** 城市 */
+  /** \u57ce\u5e02 */
   city?: string
-  /** 国家 */
+  /** \u56fd\u5bb6 */
   country?: string
-  /** 工位 */
+  /** \u5de5\u4f4d */
   work_station?: string
-  /** 入职时间 */
+  /** \u5165\u804c\u65f6\u95f4 */
   join_time?: number
-  /** 是否是租户超级管理员 */
+  /** \u662f\u5426\u662f\u79df\u6237\u8d85\u7ea7\u7ba1\u7406\u5458 */
   is_tenant_manager?: boolean
-  /** 工号 */
+  /** \u5de5\u53f7 */
   employee_no?: string
-  /** 员工类型 */
+  /** \u5458\u5de5\u7c7b\u578b */
   employee_type?: number
-  /** 用户排序信息 */
+  /** \u7528\u6237\u6392\u5e8f\u4fe1\u606f */
   orders?: UserOrder[]
-  /** 自定义属性 */
+  /** \u81ea\u5b9a\u4e49\u5c5e\u6027 */
   custom_attrs?: UserCustomAttr[]
-  /** 企业邮箱 */
+  /** \u4f01\u4e1a\u90ae\u7bb1 */
   enterprise_email?: string
-  /** 职务 */
+  /** \u804c\u52a1 */
   job_title?: string
-  /** 是否冻结用户 */
+  /** \u662f\u5426\u51bb\u7ed3\u7528\u6237 */
   is_frozen?: boolean
-  /** 数据驻留地 */
+  /** \u6570\u636e\u9a7b\u7559\u5730 */
   geo?: string
-  /** 职级ID */
+  /** \u804c\u7ea7ID */
   job_level_id?: string
-  /** 序列ID */
+  /** \u5e8f\u5217ID */
   job_family_id?: string
-  /** 虚线上级ID */
+  /** \u865a\u7ebf\u4e0a\u7ea7ID */
   dotted_line_leader_user_ids?: string[]
 }
 
 export interface UserContactInfo {
-  /** 用户id，值为user_id_type所指定的类型。如果查询的手机号、邮箱不存在，或者无权限查看对应的用户，则此项为空。 */
+  /** \u7528\u6237id\uff0c\u503c\u4e3auser_id_type\u6240\u6307\u5b9a\u7684\u7c7b\u578b\u3002\u5982\u679c\u67e5\u8be2\u7684\u624b\u673a\u53f7\u3001\u90ae\u7bb1\u4e0d\u5b58\u5728\uff0c\u6216\u8005\u65e0\u6743\u9650\u67e5\u770b\u5bf9\u5e94\u7684\u7528\u6237\uff0c\u5219\u6b64\u9879\u4e3a\u7a7a\u3002 */
   user_id?: string
-  /** 手机号 */
+  /** \u624b\u673a\u53f7 */
   mobile?: string
-  /** 邮箱 */
+  /** \u90ae\u7bb1 */
   email?: string
-  /** 用户状态 */
+  /** \u7528\u6237\u72b6\u6001 */
   status?: UserStatus
 }
 
 export interface UserCustomAttr {
-  /** 自定义属性类型 */
+  /** \u81ea\u5b9a\u4e49\u5c5e\u6027\u7c7b\u578b */
   type?: string
-  /** 自定义属性ID */
+  /** \u81ea\u5b9a\u4e49\u5c5e\u6027ID */
   id?: string
-  /** 自定义属性取值 */
+  /** \u81ea\u5b9a\u4e49\u5c5e\u6027\u53d6\u503c */
   value?: UserCustomAttrValue
 }
 
 export interface UserCustomAttrValue {
-  /** 属性文本 */
+  /** \u5c5e\u6027\u6587\u672c */
   text?: string
   /** URL */
   url?: string
-  /** PC上的URL */
+  /** PC\u4e0a\u7684URL */
   pc_url?: string
-  /** 选项id，自定义选项和图片此项必填 */
+  /** \u9009\u9879id\uff0c\u81ea\u5b9a\u4e49\u9009\u9879\u548c\u56fe\u7247\u6b64\u9879\u5fc5\u586b */
   option_id?: string
-  /** 用户信息 */
+  /** \u7528\u6237\u4fe1\u606f */
   generic_user?: CustomAttrGenericUser
 }
 
 export interface UserDepartmentInfo {
-  /** 对应的部门ID */
+  /** \u5bf9\u5e94\u7684\u90e8\u95e8ID */
   department_id: string
-  /** 用户在部门内的排序 */
+  /** \u7528\u6237\u5728\u90e8\u95e8\u5185\u7684\u6392\u5e8f */
   user_order?: number
-  /** 用户的部门间的排序 */
+  /** \u7528\u6237\u7684\u90e8\u95e8\u95f4\u7684\u6392\u5e8f */
   department_order?: number
 }
 
 export interface UserOpenAppFeedCardDeleter {
-  /** 业务 ID */
+  /** \u4e1a\u52a1 ID */
   biz_id: string
-  /** 用户 ID */
+  /** \u7528\u6237 ID */
   user_id: string
 }
 
 export interface UserOpenAppFeedCardUpdater {
-  /** 应用消息卡片 */
+  /** \u5e94\u7528\u6d88\u606f\u5361\u7247 */
   app_feed_card: OpenAppFeedCard
-  /** 用户 id */
+  /** \u7528\u6237 id */
   user_id: string
-  /** 更新字段列表 */
+  /** \u66f4\u65b0\u5b57\u6bb5\u5217\u8868 */
   update_fields: ('1' | '2' | '3' | '10' | '11' | '12' | '13' | '101' | '102' | '103')[]
 }
 
 export interface UserOrder {
-  /** 排序信息对应的部门ID */
+  /** \u6392\u5e8f\u4fe1\u606f\u5bf9\u5e94\u7684\u90e8\u95e8ID */
   department_id?: string
-  /** 用户在部门内的排序 */
+  /** \u7528\u6237\u5728\u90e8\u95e8\u5185\u7684\u6392\u5e8f */
   user_order?: number
-  /** 用户的部门间的排序 */
+  /** \u7528\u6237\u7684\u90e8\u95e8\u95f4\u7684\u6392\u5e8f */
   department_order?: number
-  /** 是否为用户主部门 */
+  /** \u662f\u5426\u4e3a\u7528\u6237\u4e3b\u90e8\u95e8 */
   is_primary_dept?: boolean
 }
 
 export interface UserStatus {
-  /** 是否冻结 */
+  /** \u662f\u5426\u51bb\u7ed3 */
   is_frozen?: boolean
-  /** 是否离职 */
+  /** \u662f\u5426\u79bb\u804c */
   is_resigned?: boolean
-  /** 是否激活 */
+  /** \u662f\u5426\u6fc0\u6d3b */
   is_activated?: boolean
-  /** 是否主动退出，主动退出一段时间后用户会自动转为已离职 */
+  /** \u662f\u5426\u4e3b\u52a8\u9000\u51fa\uff0c\u4e3b\u52a8\u9000\u51fa\u4e00\u6bb5\u65f6\u95f4\u540e\u7528\u6237\u4f1a\u81ea\u52a8\u8f6c\u4e3a\u5df2\u79bb\u804c */
   is_exited?: boolean
-  /** 是否未加入，需要用户自主确认才能加入团队 */
+  /** \u662f\u5426\u672a\u52a0\u5165\uff0c\u9700\u8981\u7528\u6237\u81ea\u4e3b\u786e\u8ba4\u624d\u80fd\u52a0\u5165\u56e2\u961f */
   is_unjoin?: boolean
 }
 
 export interface WorkCity {
-  /** 工作城市ID */
+  /** \u5de5\u4f5c\u57ce\u5e02ID */
   work_city_id?: string
-  /** 工作城市名称。1-100字符，支持中、英文及符号 */
+  /** \u5de5\u4f5c\u57ce\u5e02\u540d\u79f0\u30021-100\u5b57\u7b26\uff0c\u652f\u6301\u4e2d\u3001\u82f1\u6587\u53ca\u7b26\u53f7 */
   name?: string
-  /** 多语言工作城市 */
+  /** \u591a\u8bed\u8a00\u5de5\u4f5c\u57ce\u5e02 */
   i18n_name?: I18nContent[]
-  /** 是否启用 */
+  /** \u662f\u5426\u542f\u7528 */
   status?: boolean
 }

@@ -30,7 +30,7 @@ internal sealed class WindowCapture
     internal async Task<object> Capture(AppState app, WindowState window, RequestContext context)
     {
         var geometry = window.Geometry(app, context);
-        var (bitmap, captureMethod) = await CaptureBitmapWithFallback(
+        var (bitmap, captureBounds, captureMethod) = await CaptureBitmapWithFallback(
             window.Handle, geometry.Pixels, context);
         using (bitmap)
         {
@@ -39,6 +39,7 @@ internal sealed class WindowCapture
             var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
             context.Check();
             encoder.SetSoftwareBitmap(bitmap);
+            encoder.BitmapTransform.Bounds = captureBounds;
             await encoder.FlushAsync();
             context.Check();
             if (4 * ((stream.Size + 2) / 3) > (ulong)context.Config.MaxResponseBytes)
@@ -59,7 +60,7 @@ internal sealed class WindowCapture
             return new
             {
                 mimeType = "image/png", data = Convert.ToBase64String(bytes),
-                pixelWidth = bitmap.PixelWidth, pixelHeight = bitmap.PixelHeight,
+                pixelWidth = captureBounds.Width, pixelHeight = captureBounds.Height,
                 windowId = window.Id.ToString(CultureInfo.InvariantCulture),
                 bounds = current.Bounds, coordinateSpace = "window-pixels",
                 captureMethod,
@@ -68,7 +69,7 @@ internal sealed class WindowCapture
     }
 
     // Try hardware WGC first (default), then WARP software D3D11 WGC, then Win32 PrintWindow for RDP/VMs.
-    private static async Task<(SoftwareBitmap Bitmap, string Method)> CaptureBitmapWithFallback(
+    private static async Task<(SoftwareBitmap Bitmap, BitmapBounds Bounds, string Method)> CaptureBitmapWithFallback(
         nint hwnd, Win32.Rect bounds, RequestContext context)
     {
         context.Check();
@@ -78,7 +79,8 @@ internal sealed class WindowCapture
             var hardwareBudgetMs = Math.Max(1, context.Config.ScreenshotTimeoutMs / 2);
             try
             {
-                return (await CaptureBitmapWgc(hwnd, D3D_DRIVER_TYPE_HARDWARE, hardwareBudgetMs, context), "wgc-hardware");
+                var (bitmap, captured) = await CaptureBitmapWgc(hwnd, D3D_DRIVER_TYPE_HARDWARE, hardwareBudgetMs, context);
+                return (bitmap, captured, "wgc-hardware");
             }
             catch (OperationCanceledException)
             {
@@ -96,7 +98,8 @@ internal sealed class WindowCapture
             var remainingMs = Math.Max(1, context.Config.ScreenshotTimeoutMs - (int)Math.Min(int.MaxValue, budget.ElapsedMilliseconds));
             try
             {
-                return (await CaptureBitmapWgc(hwnd, D3D_DRIVER_TYPE_WARP, remainingMs, context), "wgc-warp");
+                var (bitmap, captured) = await CaptureBitmapWgc(hwnd, D3D_DRIVER_TYPE_WARP, remainingMs, context);
+                return (bitmap, captured, "wgc-warp");
             }
             catch (OperationCanceledException)
             {
@@ -112,11 +115,12 @@ internal sealed class WindowCapture
             }
         }
 
-        return (CaptureBitmapPrintWindow(hwnd, bounds, context), "print-window");
+        var printed = CaptureBitmapPrintWindow(hwnd, bounds, context);
+        return (printed, new BitmapBounds { Width = (uint)printed.PixelWidth, Height = (uint)printed.PixelHeight }, "print-window");
     }
 
     // The caller owns the CPU bitmap. The frame wait has its own timeout; request cancellation also covers initialization and encoding.
-    private static async Task<SoftwareBitmap> CaptureBitmapWgc(nint hwnd, uint driverType, int timeoutMs, RequestContext context)
+    private static async Task<(SoftwareBitmap Bitmap, BitmapBounds Bounds)> CaptureBitmapWgc(nint hwnd, uint driverType, int timeoutMs, RequestContext context)
     {
         context.Check();
         using var device = CreateCaptureDevice(driverType);
@@ -142,9 +146,12 @@ internal sealed class WindowCapture
             using var frame = pool.TryGetNextFrame();
             if (frame is not null)
             {
+                // On Windows 10 the surface can include invisible resize borders. WGC places the content at (0, 0).
                 var contentSize = frame.ContentSize;
-                if (contentSize.Width != size.Width || contentSize.Height != size.Height)
-                    throw new NativeFailure("WINDOW_CHANGED", "The window size changed during capture; capture the window again");
+                if (contentSize.Width <= 0 || contentSize.Height <= 0 || contentSize.Width > size.Width || contentSize.Height > size.Height)
+                    throw new NativeFailure("WINDOW_CHANGED",
+                        $"Frame content ({contentSize.Width}x{contentSize.Height}) is empty or exceeds the capture surface ({size.Width}x{size.Height}). Capture the window again.");
+                var captured = new BitmapBounds { Width = (uint)contentSize.Width, Height = (uint)contentSize.Height };
 
                 // Keep the frame alive until GPU readback settles, even when the request is cancelled.
                 var bitmap = await SoftwareBitmap.CreateCopyFromSurfaceAsync(frame.Surface);
@@ -153,7 +160,7 @@ internal sealed class WindowCapture
                     bitmap.Dispose();
                     context.Check();
                 }
-                return bitmap;
+                return (bitmap, captured);
             }
             await Task.Delay(context.Config.PollIntervalMs, context.Cancellation).ConfigureAwait(false);
         }

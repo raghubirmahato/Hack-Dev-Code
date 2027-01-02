@@ -1,11 +1,10 @@
-- textbox "Filter options":
-  - /placeholder: Search…
-- listbox "/permission matches":
-  - option "Read Only"
-  - option "Workspace Write"
-  - option "Full access" [selected]
-  - option "Unattended Safe Full read and write access; destructive and credential-reading calls are refused, risky ones wait for approval for up to 10 minutes."
-  - option "Auto review EXP":
-    - text: Auto review
+- textbox "筛选选项":
+  - /placeholder: 搜索…
+- listbox "/permission 匹配项":
+  - option "仅可查看"
+  - option "工作区内修改" [selected]
+  - option "完全权限"
+  - option "自动 EXP":
+    - text: 自动
     - superscript: EXP
-    - text: Run without a sandbox after an experimental same-model review of every native tool call and PTC inner call.
+    - text: 无沙箱运行，操作执行前由模型自动判断是否危险。

@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-cua",
   "description": "Shared Computer Use application objects, authorization, and logged tool execution",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "icon": "./icon.svg",
   "publishConfig": {
     "access": "public"
@@ -126,6 +126,7 @@
     "@hackdevcode/dsh-llm": "workspace:*"
   },
   "devDependencies": {
+    "@hackdevcode/dsh-tool-cua": "workspace:*",
     "@hackdevcode/dsh-computer-use": "workspace:*",
     "@hackdevcode/dsh-working-directory": "workspace:*",
     "@hackdevcode/dsh-tool-registry-native": "workspace:*",
@@ -159,6 +160,7 @@
     "@hackdevcode/dsh-hmr": "workspace:*",
     "@hackdevcode/cordis-plugin-timer": "workspace:~",
     "@hackdevcode/dsh-scope": "workspace:*",
+    "@hackdevcode/dsh-tool-skill": "workspace:*",
     "@hackdevcode/dsh-agent-preset-registry": "workspace:*",
     "@hackdevcode/dsh-api-remotes": "workspace:*",
     "@hackdevcode/dsh-api-gateway": "workspace:*",

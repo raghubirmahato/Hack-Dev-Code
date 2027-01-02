@@ -29,8 +29,8 @@
  *   (`upper_message_id`), so a read fills the element with one line per entry, a nested forward included. A picture
  *   inside a forward is addressed through the container, which is the only message that serves its resources.
  * - `sticker`, `share_chat`, `share_user`, `system`, `deleted` and every type with no element: `<raw
- *   platform="lark" type="…">` carrying the payload in `data` and the readable text the platform gave — `[表情]` for a
- *   sticker (the platform never renders its image), `[已撤回]` for a recalled message, the system template as it came.
+ *   platform="lark" type="…">` carrying the payload in `data` and the readable text the platform gave — `[\u8868\u60c5]` for a
+ *   sticker (the platform never renders its image), `[\u5df2\u64a4\u56de]` for a recalled message, the system template as it came.
  *
  * Context that is *not* content: `parent_id` becomes `InboundMessage.quote` with only the id, because dsh-im
  * decides whether the quoted message is worth reading; threaded messages resolve directly to a first-class child
@@ -376,7 +376,7 @@ function contentNodes(bot: LarkBot, input: ContentInput): Element[] {
  * An event carries no entry, so the element stands as the reference alone and dsh-im shows a placeholder. A platform
  * read answers with the whole tree: the container, its entries, and — for a forward of a forward — the entries of the
  * inner container as well, every message naming its parent in `upper_message_id` and appearing once per place it sits.
- * The tree is therefore read in the platform's own order, and a nested container becomes a `[合并转发 #id]` line of its
+ * The tree is therefore read in the platform's own order, and a nested container becomes a `[\u5408\u5e76\u8f6c\u53d1 #id]` line of its
  * own with the entries that follow it indented under it.
  *
  * The media of an entry is addressed by the container, never by the entry own id: the platform serves
@@ -404,7 +404,7 @@ function forwardNode(bot: LarkBot, input: ContentInput): Element<'forward'> {
     const indent = '  '.repeat(Math.min(depth - 1, FORWARD_INDENT_LIMIT))
     const type = nonEmpty(entry.msg_type) ?? 'unknown'
     if (type === 'merge_forward') {
-      children.push(h.text(`${indent}[合并转发 #${id ?? ''}]`))
+      children.push(h.text(`${indent}[\u5408\u5e76\u8f6c\u53d1 #${id ?? ''}]`))
       continue
     }
     const sender = decodeUser(entry.sender)
@@ -758,27 +758,27 @@ function interactiveNodes(bot: LarkBot, input: ContentInput): Element[] {
     const src = bot.getCardImageUrl(image.key)
     pushLine([image.alt === undefined ? h('img', { src }) : h('img', { src, alt: image.alt })])
   }
-  if (!children.length) children.push(h.text('[卡片消息]'))
+  if (!children.length) children.push(h.text('[\u5361\u7247\u6d88\u606f]'))
   return [h('raw', { platform: 'lark', type: 'interactive', data: card }, ...children)]
 }
 
-/** Readable label of a message kind with no element (`[位置]`, `[投票]` …). */
+/** Readable label of a message kind with no element (`[\u4f4d\u7f6e]`, `[\u6295\u7968]` …). */
 const MESSAGE_LABELS: Readonly<Record<string, string>> = {
-  sticker: '[表情]',
-  share_chat: '[群名片]',
-  share_user: '[个人名片]',
-  system: '[系统消息]',
-  deleted: '[消息已撤回]',
-  location: '[位置]',
-  todo: '[任务]',
-  vote: '[投票]',
-  hongbao: '[红包]',
-  video_chat: '[视频通话]',
-  share_calendar_event: '[日程]',
-  calendar: '[日程]',
-  general_calendar: '[日程]',
-  folder: '[文件夹]',
-  text: '[空消息]',
+  sticker: '[\u8868\u60c5]',
+  share_chat: '[\u7fa4\u540d\u7247]',
+  share_user: '[\u4e2a\u4eba\u540d\u7247]',
+  system: '[\u7cfb\u7edf\u6d88\u606f]',
+  deleted: '[\u6d88\u606f\u5df2\u64a4\u56de]',
+  location: '[\u4f4d\u7f6e]',
+  todo: '[\u4efb\u52a1]',
+  vote: '[\u6295\u7968]',
+  hongbao: '[\u7ea2\u5305]',
+  video_chat: '[\u89c6\u9891\u901a\u8bdd]',
+  share_calendar_event: '[\u65e5\u7a0b]',
+  calendar: '[\u65e5\u7a0b]',
+  general_calendar: '[\u65e5\u7a0b]',
+  folder: '[\u6587\u4ef6\u5939]',
+  text: '[\u7a7a\u6d88\u606f]',
 }
 
 /**

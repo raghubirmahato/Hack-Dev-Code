@@ -1,37 +1,25 @@
-- dialog "Settings":
-  - text: Settings
+- dialog "设置":
+  - text: 设置
   - navigation:
-    - button "General"
-    - button "Tools"
-    - button "Models"
-    - button "Customize"
-    - button "Plugins"
-    - button "Agent presets"
-    - button "Remote connection"
-    - button "Learning"
-  - button "Open configuration file"
-  - button "Close"
-  - heading "Models" [level=2]
-  - paragraph: Enter your API keys to use models from the following providers.
-  - status: Saved minimax-cn.
+    - button "通用设置"
+    - button "模型"
+    - button "会话模式"
+    - button "远程连接"
+  - button "打开配置文件"
+  - button "关闭"
+  - heading "模型" [level=2]
+  - paragraph: 填入各提供商的 API 密钥即可使用其模型。
+  - status: 已保存 minimax-cn。
   - list:
     - listitem:
       - text: minimax-cn
-      - img "API key configured"
-      - button "Edit minimax-cn": Edit
-      - button "Delete minimax-cn": Delete
-  - button "Add model provider"
-  - group "Token usage":
-    - heading "Token usage" [level=3]
-    - paragraph: Tokens every model reply used, as the providers reported them, across all conversations, agents and background work on this computer.
-    - paragraph: No model replies counted yet.
-    - button "Refresh"
-  - group "Images for text-only models":
-    - heading "Images for text-only models" [level=3]
-    - paragraph: Models that accept text only get a written description of each image, screenshot or video frame. Choose which model writes it.
-    - text: Describe images with
-    - combobox "Describe images with":
-      - 'option "Automatic: any configured model that accepts images" [selected]'
-      - 'option "OCR only: read the text on this computer"'
-      - 'option "Off: send a placeholder instead"'
-    - switch "Read the text with OCR when no model can describe an image" [checked]
+      - img "API 密钥已配置"
+      - button "编辑 minimax-cn": 编辑
+      - button "删除 minimax-cn": 删除
+  - button "添加模型提供商"
+  - region "辅助模型":
+    - heading "辅助模型" [level=3]
+    - paragraph: 辅助模型用于生成会话标题、自动审查等任务。你可以在对应插件的设置里为某项任务单独选模型。
+    - text: 默认辅助模型
+    - button "默认辅助模型": 自动
+    - button "默认辅助模型 · 推理等级" [disabled]: 默认

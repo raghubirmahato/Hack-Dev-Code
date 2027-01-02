@@ -2,7 +2,7 @@
 export const en = {
   heading: 'Personalized pages', location: 'Add to',
   creationInfo: 'How creation works and token usage',
-  creationMethod: 'Creator mode builds a new page you can remove at any time.',
+  creationMethod: 'Agent Mode creates a new page you can remove at any time.',
   creationCost: 'Creation may take a while and use a large number of tokens.',
   creationBackground: 'Click Create to start in the background. You can keep chatting here.',
   initialContent: 'Starts with', expandContent: 'View all content', collapseContent: 'Collapse content',

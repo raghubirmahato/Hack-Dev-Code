@@ -19,14 +19,14 @@ function view(ns: string, revision = 0) {
 /** @param served - namespaces the Host describes; omitted answers a failed read. */
 async function bench(served?: string[]) {
   const ctx = new Context()
-  await ctx.plugin(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   const locale = new LocaleRuntime(ctx)
   ctx.provide('locale', locale)
   const describeSettings = vi.fn(() => Promise.resolve(served === undefined
     ? { ok: false, error: new RemoteError('gateway/internal', 'no provider', {}) }
     : { ok: true, value: { writable: true, hasDocument: true, namespaces: served.map(ns => view(ns)) } }))
   const remote = new TestRemote(ctx, { settings: { describe: describeSettings } })
-  await ctx.plugin({ inject: [...settingsInject], apply: settingsApply }).await()
+  await ctx.use({ inject: [...settingsInject], apply: settingsApply })
   return { ctx, slots: ctx.get('slots') as SlotRegistry, describeSettings, remote }
 }
 
@@ -51,7 +51,7 @@ describe('ui-settings-agent-loop apply', () => {
     const { ctx, slots } = await bench(['agent-loop', 'shell'])
     declareRoot(slots)
 
-    await ctx.plugin({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply })
 
     await vi.waitFor(() => { expect(slots.entries('plugins.item')).toHaveLength(1) })
     const entry = slots.entries('plugins.item')[0]!
@@ -65,7 +65,7 @@ describe('ui-settings-agent-loop apply', () => {
   it('registers nothing while the namespace is not served, and withdraws the page when the Host stops serving it', async () => {
     const { ctx, slots, describeSettings, remote } = await bench(['shell'])
     declareRoot(slots)
-    await ctx.plugin({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply })
     await vi.waitFor(() => { expect(describeSettings).toHaveBeenCalled() })
     expect(slots.entries('plugins.item')).toHaveLength(0)
 
@@ -83,8 +83,8 @@ describe('ui-settings-agent-loop apply', () => {
   it('collapses the page on teardown', async () => {
     const { ctx, slots } = await bench(['agent-loop'])
     declareRoot(slots)
-    const fiber = ctx.plugin({ inject: [...inject], apply })
-    await fiber.await()
+    const fiber = ctx.use({ inject: [...inject], apply })
+    await fiber
     await vi.waitFor(() => { expect(slots.entries('plugins.item')).toHaveLength(1) })
 
     await fiber.dispose()

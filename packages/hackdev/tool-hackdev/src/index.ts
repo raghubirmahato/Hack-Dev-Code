@@ -337,7 +337,7 @@ export function isNotesPath(path: string): boolean {
 /** Message source of the note that tells the agent to call the mission tool the person asked for. */
 const NAMED_TOOL_SOURCE = 'hackdev-named-tool'
 
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     'hackdev-named-tool': { kind: 'hackdev-named-tool' } & ContextFormed
   }

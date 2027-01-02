@@ -59,7 +59,7 @@ type FrameProps = PropsRenderSlots<'sidebar.workspaces' | 'shell.overlay'>
 function SidebarFrame({ renderSlot }: FrameProps) {
   return (
     <>
-      {renderSlot('sidebar.workspaces', { wide: true, expandSidebar: () => {} }, { hookContext: SECTION_HOOK_CONTEXT })}
+      {renderSlot('sidebar.workspaces', { wide: true, collapsed: false, expandSidebar: () => {} }, { hookContext: SECTION_HOOK_CONTEXT })}
       {renderSlot('shell.overlay', {})}
     </>
   )
@@ -124,13 +124,16 @@ describe('session rename through the assembled browser', () => {
     fireEvent.click(trigger)
     await view.findByRole('menuitem', { name: 'Pin session' })
     expect(view.getAllByRole('menuitem').map(item => item.textContent)).toEqual([
-      'Pin session', 'Rename', 'Mark as unread', 'Fork session', 'Copy Session ID', 'Export action', 'Last action', 'Archive session',
+      'Pin session', 'Rename', 'Mark as unread', 'Fork session', 'Copy Session ID', 'Export action', 'Last action', 'Archive session', 'Delete',
     ])
     expect(view.getAllByRole('separator')).toHaveLength(3)
     const last = view.getByRole('menuitem', { name: 'Last action' })
     const exportRow = view.getByRole('menuitem', { name: 'Export action' })
     trigger.focus()
     fireEvent.keyDown(trigger, { key: 'End' })
+    const remove = view.getByRole('menuitem', { name: 'Delete' })
+    expect(document.activeElement).toBe(remove)
+    fireEvent.keyDown(remove, { key: 'ArrowUp' })
     const archive = view.getByRole('menuitem', { name: 'Archive session' })
     expect(document.activeElement).toBe(archive)
     fireEvent.keyDown(archive, { key: 'ArrowUp' })

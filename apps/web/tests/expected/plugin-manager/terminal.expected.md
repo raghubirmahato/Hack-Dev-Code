@@ -1,3 +1,1 @@
-- button "Persistent terminals"
-- status
-- switch "Enable Persistent terminals"
+- button "持久终端"

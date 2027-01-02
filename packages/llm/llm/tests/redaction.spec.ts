@@ -105,7 +105,7 @@ describe('diagnostic redaction', () => {
   it('redacts a raw adapter finish chunk at the adapter boundary', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(LlmRuntime)
+    await ctx.use(LlmRuntime)
     const secret = key()
     ctx.llm.registerAdapter(['leaky'], new (class extends LlmAdapter {
       override async * stream(_options: GenerateOptions): AsyncGenerator<StreamChunk> {
@@ -130,7 +130,7 @@ describe('diagnostic redaction', () => {
   it('redacts remote discovery failures and their endpoint details', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(LlmRuntime)
+    await ctx.use(LlmRuntime)
     const secret = key()
     ctx.llm.registerModelDiscovery('llm-example', () => Promise.reject(
       new Error(`endpoint failed at https://gateway.example/v1?api_key=${secret} using ${secret}`),

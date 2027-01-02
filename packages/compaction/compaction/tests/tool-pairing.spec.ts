@@ -10,7 +10,7 @@ import type { Session } from '@hackdevcode/dsh-session-store'
 import { createUnpublishedSession, MemorySessionDataService } from '@hackdevcode/dsh-agent-loop-testkit'
 import type { SessionEvent, SessionSeq as SessionSeqType } from '@hackdevcode/dsh-session'
 
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     'test': { kind: 'test' } & ContextFormed
   }
@@ -21,7 +21,7 @@ const SURFACE = { surfaceOp: 'append' as const }
 
 async function memoryContext(): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   onTestFinished(() => ctx.fiber.dispose())
   return ctx
 }

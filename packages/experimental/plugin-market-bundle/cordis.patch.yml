@@ -2,7 +2,7 @@
 # user configures and the Web Discover tab of the Plugins page. Ships with the
 # curated built-in index pre-configured so Discover is never empty; users can
 # still add or remove indexes at any time. The `plugin_market` tool row in the
-# Creator preset registers its tool only while this service is mounted.
+# Agent Mode preset registers its tool only while this service is mounted.
 - insert:
     - id: plugin-market
       name: '@hackdevcode/dsh-plugin-market'

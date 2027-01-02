@@ -38,14 +38,14 @@ function diagnosticsProvider(
 async function mount(provider: LspProvider, config: ToolLsp.Config = {}): Promise<Context> {
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(Lsp)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(Lsp)
   ;(ctx.lsp as Lsp).registerProvider(provider)
-  await ctx.plugin(ToolLsp, config)
+  await ctx.use(ToolLsp, config)
   ctx.tools.register(defineTool({
     name: 'edit',
     description: 'scripted edit',

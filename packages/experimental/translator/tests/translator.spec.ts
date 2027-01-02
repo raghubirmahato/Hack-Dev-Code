@@ -44,7 +44,7 @@ async function fixture(reply: Reply, overrides: Partial<Config> = {}) {
   cleanups.push(async () => { await ctx.fiber.dispose() })
   const config = Translator.Config({ googleEndpoint: `${base}/google?client=legacy&q=stale&sl=fr&tl=ja&dt=x&fixture=retained`,
     bingEndpoint: `${base}/bing?from=fr`, ...overrides })
-  const fiber = ctx.plugin(Translator, config)
+  const fiber = ctx.use(Translator, config)
   await fiber
   return { ctx, fiber, config, requests, translator: ctx.translator }
 }
@@ -58,6 +58,21 @@ const googlePayload = [[['\u4f60\u597d', 'Hello', null, null], ['\uff0c\u4e16\u7
 const bingPayload = [{ translations: [{ text: '\u4f60\u597d\uff0c\u4e16\u754c\u3002', to: 'zh-Hans' }] }]
 
 describe('anonymous translator', () => {
+  it.each(['deepseek-account', 'deepseek-official'])('explains how to keep %s billing when migrating a profile', (provider) => {
+    expect(Translator.Config['~standard'].validate({ provider })).toMatchObject({
+      issues: [{
+        path: ['provider'],
+        message: 'Set provider to llm. In the auxiliary-model-translation entry, '
+          + `set config.model.provider to ${provider}, config.model.model to deepseek-flash and config.reasoningEffort to 'off'.`,
+      }],
+    })
+  })
+
+  it('keeps a stable error identity even when a bundler renames the constructor', () => {
+    class Aliased extends TranslationError {}
+    expect(new Aliased('TRANSLATION_UNAVAILABLE', 'Unavailable')).toMatchObject({ name: 'TranslationError' })
+  })
+
   it('uses explicitly selected Google with automatic detection and combines translated segments', async () => {
     const { translator, requests } = await fixture((_req, res) => { json(res, googlePayload) })
     const spec = translator.resolve({ text: 'Hello world.', targetLanguage: 'zh', provider: 'google' })

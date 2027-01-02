@@ -6,12 +6,9 @@ import { performance } from 'node:perf_hooks'
 import { brotliCompressSync, gzipSync } from 'node:zlib'
 import { expect, it } from 'vitest'
 import { z } from 'zod'
-import {
-  createAssistantMessage,
-  createUserMessage,
-  expandAssistantStream,
-} from '@hackdevcode/dsh-llm'
-import type { AssistantStreamRecord } from '@hackdevcode/dsh-llm'
+import { createAssistantMessage, createUserMessage } from '@hackdevcode/dsh-llm/src/message.ts'
+import { expandAssistantStream } from '@hackdevcode/dsh-llm/src/assistant-stream.ts'
+import type { AssistantStreamRecord } from '@hackdevcode/dsh-llm/types'
 import { SessionSeq } from '@hackdevcode/dsh-session/types'
 import type { SessionEvent, SessionEventMap } from '@hackdevcode/dsh-session/types'
 import type {

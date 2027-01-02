@@ -130,6 +130,8 @@ async function setup(options: SetupOptions) {
     { retention: { days: 30, records: options.retentionRecords ?? 200 }, newSessionIntervalMs: 60_000 },
     async () => (await resolve()).agent,
     () => ctx.get('sessionController'),
+    () => Promise.resolve(undefined),
+    () => Promise.resolve(),
   )
   onTestFinished(() => runtime.dispose())
   return { ctx, tasks, resolve, runtime, owner, ownerId, usageBySession, nowMs }

@@ -1,8 +1,13 @@
-- dialog "Enable Auto review (experimental)?":
-  - heading "Enable Auto review (experimental)?" [level=2]
-  - button "Close"
-  - paragraph: Auto review runs without a sandbox. Before every native tool call and PTC inner call, the same model as the current agent reviews whether to allow it; you approve or reject each call it denies. This feature is experimental, can falsely allow or deny actions, and uses additional tokens.
-  - checkbox "I understand these risks and want to continue"
-  - text: I understand these risks and want to continue
-  - button "Cancel"
-  - button "Enable Auto review" [disabled]
+- dialog "确认启用自动权限（实验）？":
+  - heading "确认启用自动权限（实验）？" [level=2]
+  - button "关闭"
+  - paragraph: 开启自动模式后，模型发出的命令不会向你请求确认，而是先由独立的模型审查并自动拦截危险操作，通过的命令会直接执行。自动审查并非万无一失，仍可能漏掉危险操作。
+  - text: 审查模型：与对话相同
+  - button "前往设置"
+  - paragraph: 使用与对话相同的模型会增加 30%–40% 的 token 花销
+  - checkbox "我已了解这些风险，并愿意继续"
+  - text: 我已了解这些风险，并愿意继续
+  - checkbox "下次不再提醒"
+  - text: 下次不再提醒
+  - button "取消"
+  - button "启用自动模式" [disabled]

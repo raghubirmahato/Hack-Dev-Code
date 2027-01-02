@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** The plugin fills each region's More menu with the discovery and Creator actions. */
+/** The plugin fills each region's More menu with the discovery and plugin creation actions. */
 import type { Context } from '@hackdevcode/cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
@@ -226,7 +226,7 @@ describe('More menu registrations', () => {
     fireEvent.click(within(b.view.getByRole('menu', { name: seat }))
       .getByRole('menuitem', { name: 'Create your plugin' }))
     expect(b.startSession).toHaveBeenCalledExactlyOnceWith(undefined, {
-      agentPreset: 'cordis', prompt, whenDraftExists: 'append',
+      agentPreset: 'ptc', prompt, whenDraftExists: 'append',
     })
   })
 

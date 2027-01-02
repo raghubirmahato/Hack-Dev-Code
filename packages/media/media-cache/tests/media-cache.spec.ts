@@ -56,7 +56,7 @@ describe('MediaCache SQLite store', () => {
 
     const ctx1 = new Context()
     contexts.push(ctx1)
-    await ctx1.plugin(MediaCache, { dbPath })
+    await ctx1.use(MediaCache, { dbPath })
 
     let ocrCalls = 0
     const first = await ctx1.mediaCache.getOrComputeFile(sampleFile, 'ocr_text', 'ocr:v1', () => {
@@ -88,7 +88,7 @@ describe('MediaCache SQLite store', () => {
     // Re-opening SQLite on a fresh Context still serves cached OCR without recomputing.
     const ctx2 = new Context()
     contexts.push(ctx2)
-    await ctx2.plugin(MediaCache, { dbPath })
+    await ctx2.use(MediaCache, { dbPath })
     const afterRestart = await ctx2.mediaCache.getOrComputeFile(sampleFile, 'ocr_text', 'ocr:v1', () => {
       ocrCalls += 1
       return Promise.resolve('recomputed')
@@ -115,7 +115,7 @@ describe('MediaCache SQLite store', () => {
     const dbPath = join(dir, 'lazy.sqlite')
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(MediaCache, { dbPath, maxEntries: 10 })
+    await ctx.use(MediaCache, { dbPath, maxEntries: 10 })
 
     // DB file is not created until first read or write.
     await expect(access(dbPath)).rejects.toMatchObject({ code: 'ENOENT' })
@@ -184,8 +184,8 @@ describe('MediaCache SQLite store', () => {
     const hostA = new Context()
     const hostB = new Context()
     contexts.push(hostA, hostB)
-    await hostA.plugin(MediaCache, { dbPath, maxEntries: 100 })
-    await hostB.plugin(MediaCache, { dbPath, maxEntries: 100 })
+    await hostA.use(MediaCache, { dbPath, maxEntries: 100 })
+    await hostB.use(MediaCache, { dbPath, maxEntries: 100 })
 
     await Promise.all([
       ...Array.from({ length: 15 }, (_, i) => hostA.mediaCache.set(`sha256:a${i}`, 'ocr_text', 'v1', `A-${i}`)),
@@ -201,7 +201,7 @@ describe('MediaCache SQLite store', () => {
     // 2. Disposal mid-query while getOrCompute's compute() is running resolves cleanly and leaks zero handles.
     const midCtx = new Context()
     contexts.push(midCtx)
-    await midCtx.plugin(MediaCache, { dbPath })
+    await midCtx.use(MediaCache, { dbPath })
     const gate = Promise.withResolvers<string>()
     const started = Promise.withResolvers<undefined>()
     const inFlight = midCtx.mediaCache.getOrCompute('sha256:mid-dispose', 'audio_transcript', 'v1', async () => {
@@ -225,7 +225,7 @@ describe('MediaCache SQLite store', () => {
     const dbPath = join(dir, 'bytes.sqlite')
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(MediaCache, { dbPath, maxEntries: 100, maxBytes: 1024 })
+    await ctx.use(MediaCache, { dbPath, maxEntries: 100, maxBytes: 1024 })
 
     // Each JSON string payload is 402 bytes. Touching the first makes the second the LRU row.
     const value = 'a'.repeat(400)
@@ -302,10 +302,10 @@ describe('MediaCache integration with llm-vision-bridge and read_audio', () => {
     const runOnce = async (): Promise<string> => {
       const ctx = new Context()
       contexts.push(ctx)
-      await ctx.plugin(MediaCache, { dbPath })
-      await ctx.plugin(LlmRuntime)
+      await ctx.use(MediaCache, { dbPath })
+      await ctx.use(LlmRuntime)
       ctx.llm.registerAdapter(['mock'], new CountingVisionAdapter())
-      await ctx.plugin(VisionBridge, {
+      await ctx.use(VisionBridge, {
         provider: 'mock',
         model: 'vision-1',
         autoSelect: false,
@@ -370,11 +370,11 @@ describe('MediaCache integration with llm-vision-bridge and read_audio', () => {
     const runOcrHost = async (pngBytes: Buffer, label: string): Promise<string> => {
       const ctx = new Context()
       contexts.push(ctx)
-      await ctx.plugin(MediaCache, { dbPath })
-      await ctx.plugin(LocalAttachmentStore, { dshHome: home })
-      await ctx.plugin(LlmRuntime)
+      await ctx.use(MediaCache, { dbPath })
+      await ctx.use(LocalAttachmentStore, { dshHome: home })
+      await ctx.use(LlmRuntime)
       ctx.llm.registerAdapter(['mock'], new TextOnlyAdapter())
-      const fiber = ctx.plugin({
+      const fiber = ctx.use({
         name: 'vision-bridge-ocr-test',
         inject: VisionBridge.inject,
         apply: (inner) => {
@@ -393,7 +393,7 @@ describe('MediaCache integration with llm-vision-bridge and read_audio', () => {
           })
         },
       })
-      await fiber.await()
+      await fiber
       const ref = await ctx.get('attachments')!.saveImage({ data: pngBytes, mediaType: 'image/png', name: `${label}.png` })
       let out = ''
       for await (const chunk of ctx.llm.stream({
@@ -433,14 +433,14 @@ describe('MediaCache integration with llm-vision-bridge and read_audio', () => {
 
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(MediaCache, { dbPath })
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(LocalFileSystem)
-    await ctx.plugin(WorkingDirectory)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MediaCache, { dbPath })
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(LocalFileSystem)
+    await ctx.use(WorkingDirectory)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
 
     let recognizerCalls = 0
     let activeWavBytes = wavBytes
@@ -527,14 +527,14 @@ describe('MediaCache integration with llm-vision-bridge and read_audio', () => {
     const runAudioHost = async (callId: string, args: Record<string, unknown>) => {
       const ctx = new Context()
       contexts.push(ctx)
-      await ctx.plugin(MediaCache, { dbPath })
-      await ctx.plugin(MemorySessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
-      await ctx.plugin(SystemPrompt)
-      await ctx.plugin(LocalFileSystem)
-      await ctx.plugin(WorkingDirectory)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(NativeToolRegistry)
+      await ctx.use(MediaCache, { dbPath })
+      await ctx.use(MemorySessionDataService)
+      await ctx.use(SessionProjectionRegistry)
+      await ctx.use(SystemPrompt)
+      await ctx.use(LocalFileSystem)
+      await ctx.use(WorkingDirectory)
+      await ctx.use(ToolRuntime)
+      await ctx.use(NativeToolRegistry)
       ToolAudio.apply(ctx, {
         ffmpegPath: 'ffmpeg',
         timeoutSeconds: 30,

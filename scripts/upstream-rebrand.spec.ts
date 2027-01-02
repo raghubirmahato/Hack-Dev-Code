@@ -83,6 +83,20 @@ describe('upstream-rebrand', () => {
     expect(strippedRegister).toContain('ctx.locale.register(NS, { en })')
   })
 
+  it('strips every non-English dictionary when several follow each other', () => {
+    const dictionary = (id: string): string =>
+      `/** Copy for ${id}. */\nexport const ${id} = {\n  a: '${id}',\n} satisfies Record<keyof typeof zh, string>\n`
+    const source = '/** Source. */\nexport const zh = {\n  a: \'zh\',\n}\n\n'
+      + '/** English. */\nexport const en = {\n  a: \'en\',\n} satisfies Record<keyof typeof zh, string>\n\n'
+      + ['ja', 'es', 'fr', 'de', 'ru', 'pt'].map(dictionary).join('')
+      + '\n/** Keys. */\nexport type Key = keyof typeof zh\n'
+    const stripped = stripNonEnglishTypeScript(source, 'packages/client/ui-demo/src/client/locales.ts')
+    expect(stripped).not.toMatch(/\b(?:zh|ja|es|fr|de|ru|pt)\b/u)
+    expect(stripped).toContain("a: 'en'")
+    expect(stripped).toContain('export type Key = keyof typeof en')
+    expect(stripNonEnglishTypeScript(stripped, 'packages/client/ui-demo/src/client/locales.ts')).toBe(stripped)
+  })
+
   it('rebrands an entire tree deterministically and idempotently while skipping binaries', () => {
     const dir = mkdtempSync(join(tmpdir(), 'hdc-rebrand-test-'))
     tempDirs.push(dir)

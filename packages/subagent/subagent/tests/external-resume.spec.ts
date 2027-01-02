@@ -3,6 +3,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@hackdevcode/cordis'
 import type { SessionId } from '@hackdevcode/dsh-session'
+import PersistedSessionDataService from '@hackdevcode/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@hackdevcode/dsh-session-projection'
 import { brandString } from '@hackdevcode/dsh-brand'
 import SubagentRuntime from '../src/index.ts'
@@ -17,9 +18,10 @@ const signal = new AbortController().signal
 /** A provider whose runs end at once with the next scripted result, recording every request it was asked to start. */
 async function setup(results: SubagentResult[]) {
   const ctx = new Context()
-  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
   await mountWorkingDirectoryFixture(ctx)
-  await ctx.plugin(SubagentRuntime)
+  await ctx.use(SubagentRuntime)
   const parent = await externalTestParent(ctx)
   const requests: ResolvedSubagentStartRequest[] = []
   const remaining = [...results]

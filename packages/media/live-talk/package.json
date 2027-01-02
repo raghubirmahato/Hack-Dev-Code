@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-live-talk",
   "description": "Two-way hands-free Live talk voice control with barge-in, auto-spoken summaries, and cache-stable voice guidance",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },

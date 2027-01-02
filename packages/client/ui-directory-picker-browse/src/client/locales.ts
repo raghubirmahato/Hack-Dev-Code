@@ -1,11 +1,11 @@
-/** Copy of the Select Workspace Directory dialog. */
+/** Copy of the Select folder dialog. */
 
 /** Dictionary namespace owned by this plugin. */
 export const NS = 'directory-browser'
 
 declare module '@hackdevcode/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
-    /** Select Workspace Directory dialog copy. */
+    /** Select folder dialog copy. */
     'directory-browser': DirectoryBrowserLocaleKey
   }
 }
@@ -14,7 +14,7 @@ export type DirectoryBrowserLocaleKey = keyof typeof en
 
 /** English dictionary. */
 export const en = {
-  'browser.title': 'Select Workspace Directory',
+  'browser.title': 'Select folder',
   'browser.home': 'Home',
   'browser.newFolder': 'New folder',
   'browser.folderName': 'Folder name',

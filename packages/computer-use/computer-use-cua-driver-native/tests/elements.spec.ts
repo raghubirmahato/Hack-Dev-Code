@@ -71,11 +71,11 @@ let ctx: Context
 
 beforeEach(async () => {
   ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
 })
 
 afterEach(async () => {
@@ -83,7 +83,7 @@ afterEach(async () => {
 })
 
 async function mount(backend: DisplayBackend): Promise<void> {
-  await ctx.plugin({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
+  await ctx.use({ inject: ['tools'], apply: (inner: Context) => { registerDisplayTools(inner, backend) } })
 }
 
 async function call(name: string, args: Record<string, unknown>): Promise<{ isError: boolean; text: string }> {
@@ -356,11 +356,11 @@ describe('desktop_element', () => {
     expect(click.actions).toEqual(['act 10 [3] toggle', 'pointer 700,560 left x1'])
     await ctx.fiber.dispose()
     ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     const type = fakeDesktop({ act: 'TYPE 300 400' })
     await mount(type.backend)
     expect((await call('desktop_element', { action: 'set_value', index: 2, value: 'a.txt' })).isError).toBe(false)

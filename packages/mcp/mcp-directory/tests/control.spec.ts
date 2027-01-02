@@ -221,11 +221,11 @@ describe('the mcpDirectory service', () => {
   async function mount(start: Start = {}) {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     const state = {
       servers: start.servers ?? {}, custom: start.custom ?? {}, connectors: start.connectors ?? {},
       sites: start.sites ?? {}, apps: start.apps ?? {}, blockedApps: start.blockedApps ?? {},
@@ -239,7 +239,7 @@ describe('the mcpDirectory service', () => {
       if (method === 'Browser.close') void browser.quit()
       return Promise.resolve(method === 'Target.createTarget' ? { targetId: `T${String(devToolsCalls.length)}` } : {})
     }
-    if (start.skills === true) await ctx.plugin(SkillRegistry)
+    if (start.skills === true) await ctx.use(SkillRegistry)
     const updates: object[] = []
     const siteStatesAtLaunch: Record<string, SiteEntry>[] = []
     const browserLauncher: BrowserLauncher = (path, args, logFile) => {
@@ -266,7 +266,7 @@ describe('the mcpDirectory service', () => {
         })
       }
     }
-    await ctx.plugin(Settings)
+    await ctx.use(Settings)
     const stored = new Map<string, string>()
     const records = new Map<string, { kind: string; payload: unknown }>()
     class Credentials extends Service {
@@ -281,7 +281,7 @@ describe('the mcpDirectory service', () => {
       }
       deleteRecord(key: string) { records.delete(key); return Promise.resolve() }
     }
-    await ctx.plugin(Credentials)
+    await ctx.use(Credentials)
     const routes = new Map<string, (req: IncomingMessage, res: ServerResponse) => unknown>()
     const routeAuth = new Map<string, string | undefined>()
     if (start.webServer !== false) {
@@ -294,7 +294,7 @@ describe('the mcpDirectory service', () => {
           return () => { routes.delete(route.path) }
         }
       }
-      await ctx.plugin(WebServer)
+      await ctx.use(WebServer)
     }
     let changes = 0
     ctx.on('mcp-directory/changed', () => { changes += 1 })
@@ -320,7 +320,7 @@ describe('the mcpDirectory service', () => {
       })
       ctx.provide('sessionTitle', { rename: (_session: unknown, title: string) => { builder.titles.push(title) } })
     }
-    const fiber = ctx.plugin({
+    const fiber = ctx.use({
       name: 'mcp-directory-test',
       inject: Directory.inject,
       apply: (inner: Context) => {

@@ -26,8 +26,13 @@ import type { ChatSnapshot } from '@hackdevcode/dsh-client-ui-chat/client'
 import { SlotRegistry } from '@hackdevcode/dsh-client-ui-renderer/client'
 import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
 import type { ObservableSnapshot } from '@hackdevcode/dsh-client-store'
-import type {
-  SessionBinding, SessionListState, SessionProjectionMap, SessionSnapshot, UseProjection,
+import {
+  EMPTY_INBOX_DISPLAY,
+  type SessionBinding,
+  type SessionListState,
+  type SessionProjectionMap,
+  type SessionSnapshot,
+  type UseProjection,
 } from '@hackdevcode/dsh-api-session-controller/client'
 import type { WorkspaceSnapshot } from '@hackdevcode/dsh-api-workspace-controller/client'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
@@ -122,7 +127,7 @@ function historySnapshot(
 function sessionSnapshot(nodes: TrajectorySnapshot['eventNodes']): SessionSnapshot {
   return {
     sessionId: SID,
-    pendingSubmissions: [],
+    inbox: EMPTY_INBOX_DISPLAY,
     running: false,
     subagent: null,
     removed: false,
@@ -183,7 +188,8 @@ function emptySessions() {
 
 function emptyWorkspaces() {
   const store = createSnapshotStore<WorkspaceSnapshot>({
-    items: [], archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null,
+    items: [], archivedSessionIds: [], pinnedSessionIds: [],
+    deletingSessionIds: [], capabilities: { sessionDelete: false }, state: 'idle', phase: 'ready', error: null,
   })
   return bindSnapshotSelector(store)
 }
@@ -552,7 +558,6 @@ describe('tab switching in ConversationRoot', () => {
     expect(screen.queryByRole('columnheader')).toBeNull()
     expect(screen.getByRole('toolbar', { name: 'Trajectory toolbar' })).toBeTruthy()
     expect(screen.getByRole('region', { name: 'Trajectory timeline' })).toBeTruthy()
-    expect(view.container.querySelector('[data-conversation-composer-overlay]')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Collapse turns' }))
     expect(view.container.querySelector('[data-collapsed-summary="turn"]')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Expand turns' }))

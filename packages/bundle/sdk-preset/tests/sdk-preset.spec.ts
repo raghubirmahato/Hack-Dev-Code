@@ -32,7 +32,7 @@ function packages(rows: readonly Row[], into = new Set<string>()): Set<string> {
 }
 
 describe('dsh-sdk-preset bundle', () => {
-  it('names the profile, restores live reload, selects the standard preset, and otherwise switches host rows off', () => {
+  it('names the profile, restores live reload, selects Agent Mode, and otherwise switches host rows off', () => {
     expect(ownPatch).toBe('./cordis.patch.yml')
     const patches = read(ownPatch!)
     expect(patches.find(patch => patch.id === 'sdk-app-startup')).toEqual({ id: 'sdk-app-startup', config: { profile: 'sdk-preset' } })
@@ -55,7 +55,8 @@ describe('dsh-sdk-preset bundle', () => {
     for (const rows of declarations) {
       expect(rows.map(row => row.name)).toEqual(['@hackdevcode/dsh-agent-preset'])
     }
-    expect(declarations.map(rows => (rows[0]!.config as { id: string }).id)).toContain('standard')
+    expect(declarations.map(rows => (rows[0]!.config as { id: string }).id)).toEqual(['ptc', 'chat', 'standard', 'minimal'])
+    for (const rows of declarations) expect(rows[0]!.config).not.toHaveProperty('availability')
     expect(Object.keys(manifest.dependencies ?? {}).sort()).toEqual([...packages([...read(ownPatch!), ...declarations.flat()])].sort())
   })
 })

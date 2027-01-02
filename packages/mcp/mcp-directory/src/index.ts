@@ -120,7 +120,7 @@ export { appAtPath } from './app-path.ts'
 export { MCP_DIRECTORY_ERROR_CODES, McpDirectoryError } from './errors.ts'
 export type { McpDirectoryErrorCode } from './errors.ts'
 
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     /** The brief App Control gives the agent session that builds, improves or re-checks one app's tools and skill. */
     'app-control': { kind: 'app-control'; app: string; build: BuildKind; form: 'notice'; summary: string }
@@ -889,7 +889,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     notes.clear()
     for (const [id, built] of next) {
       if ('note' in built) notes.set(id, built.note)
-      else if (!running.has(id)) running.set(id, { fiber: ctx.plugin(McpClient, built.config), key: configKey(built) })
+      else if (!running.has(id)) running.set(id, { fiber: ctx.use(McpClient, built.config), key: configKey(built) })
     }
     ctx.emit('mcp-directory/changed')
   }
@@ -940,7 +940,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     if (signal.aborted) cancel()
     try {
       // The client activates after its first tool discovery. A failed start also settles; the missing group shows it.
-      await Promise.race([fiber.await().then(() => undefined, () => undefined), stop.promise])
+      await Promise.race([fiber.then(() => undefined, () => undefined), stop.promise])
     } finally {
       clearTimeout(timer)
       signal.removeEventListener('abort', cancel)

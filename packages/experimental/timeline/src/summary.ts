@@ -1,4 +1,5 @@
 // Auxiliary-call mechanism adapted from kermanx/dsh-progress-check (MIT).
+import type { AuxiliarySlot } from '@hackdevcode/dsh-auxiliary-model'
 import type { Context } from '@hackdevcode/cordis'
 import { BlockAssembler } from '@hackdevcode/dsh-llm'
 import { ZodError } from 'zod'
@@ -15,10 +16,11 @@ declare module '@hackdevcode/dsh-llm/types' {
 
 interface SummaryInput {
   draft: IntervalReport
+  slot: AuxiliarySlot
   request: StoredRequest
   children: readonly IntervalReport[]
   previous: Summary | undefined
-  settings: Pick<Config, 'language' | 'uiLanguage' | 'levelPrompts' | 'summaryPrompt' | 'maxResponseBytes' | 'reportMaxTokens' | 'reportReasoningEffort'>
+  settings: Pick<Config, 'language' | 'uiLanguage' | 'levelPrompts' | 'summaryPrompt' | 'maxResponseBytes' | 'reportMaxTokens'>
   record: (request: StoredRequest) => Promise<void>
 }
 
@@ -35,9 +37,9 @@ export async function summarizeReport(
   signal: AbortSignal,
 ): Promise<Summary> {
   const { draft, request: snapshot, children, previous, settings, record } = input
+  const { route: model, configure } = await input.slot.resolve({ provider: snapshot.provider, model: snapshot.model }, signal)
   const route = {
-    provider: snapshot.provider,
-    model: snapshot.model,
+    ...model,
     purpose: 'timeline-report' as const,
     ...(snapshot.sessionId === undefined ? {} : { sessionId: snapshot.sessionId }),
   }
@@ -83,22 +85,12 @@ export async function summarizeReport(
     // The report envelope owns its controls; only its message prefix comes from the main task.
     signal.throwIfAborted()
     const prepared = await llm.prepareCall(
-      { provider: route.provider, model: route.model },
+      model,
       signal,
-      (_controls, model) => {
-        const requested = settings.reportReasoningEffort
-        const offered = model.reasoning?.efforts ?? []
-        // Unless one is asked for, the least thinking: at full effort it used up the tokens before the few lines came.
-        const effort = (requested === undefined
-          ? offered.find(item => String(item.id) === 'off') ?? offered.find(item => String(item.id) === 'low')
-          : offered.find(item => item.id === requested))?.id
-        if (requested !== undefined && effort === undefined)
-          throw new Error(`Timeline report model ${route.model} does not support reasoning effort "${requested}".`)
-        return {
-          ...(effort === undefined ? {} : { reasoningEffort: effort }),
-          maxTokens: Math.min(model.defaultMaxTokens ?? settings.reportMaxTokens, settings.reportMaxTokens),
-        }
-      },
+      (controls, info) => ({
+        ...configure(controls, info),
+        maxTokens: Math.min(info.defaultMaxTokens ?? settings.reportMaxTokens, settings.reportMaxTokens),
+      }),
     )
     signal.throwIfAborted()
     const resolved = { ...request, ...prepared.config }

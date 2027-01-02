@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-client-ui-chat",
   "description": "Chat Conversation target, node definitions, renderers, and details surface",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
@@ -34,7 +34,7 @@
         "@hackdevcode/dsh-client-connection",
         "@hackdevcode/dsh-client-locale",
         "@hackdevcode/dsh-client-ui-conversation",
-        "@hackdevcode/dsh-client-ui-input-trigger",
+        "@hackdevcode/dsh-client-input-trigger",
         "@hackdevcode/dsh-client-ui-layout",
         "@hackdevcode/dsh-client-ui-renderer",
         "@hackdevcode/dsh-client-ui-session",
@@ -69,7 +69,7 @@
     "@hackdevcode/dsh-client-store": "workspace:*",
     "@hackdevcode/dsh-client-ui-approval": "workspace:*",
     "@hackdevcode/dsh-client-ui-conversation": "workspace:*",
-    "@hackdevcode/dsh-client-ui-input-trigger": "workspace:*",
+    "@hackdevcode/dsh-client-input-trigger": "workspace:*",
     "@hackdevcode/dsh-client-ui-layout": "workspace:*",
     "@hackdevcode/dsh-client-ui-primitives": "workspace:*",
     "@hackdevcode/dsh-client-ui-renderer": "workspace:*",
@@ -92,6 +92,7 @@
     "@hackdevcode/dsh-subagent": "workspace:*",
     "@hackdevcode/dsh-token-meter": "workspace:*",
     "@hackdevcode/dsh-util-workspace-path": "workspace:*",
+    "@hackdevcode/dsh-working-directory": "workspace:*",
     "@hackdevcode/dsh-tool-registry-ptc": "workspace:*",
     "@hackdevcode/dsh-util-values": "workspace:*",
     "@tanstack/react-virtual": "3.14.10",

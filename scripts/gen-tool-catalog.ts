@@ -56,6 +56,9 @@ import * as ToolPwsh from '@hackdevcode/dsh-tool-pwsh'
 import * as ToolBashPersistent from '@hackdevcode/dsh-tool-bash-persistent'
 import * as ToolPwshPersistent from '@hackdevcode/dsh-tool-pwsh-persistent'
 import CordisHostRunner from '@hackdevcode/dsh-cordis-host-runner'
+import ComputerUseRegistry from '@hackdevcode/dsh-computer-use'
+import { CuaConfig, installCua } from '@hackdevcode/dsh-cua'
+import * as ToolCua from '@hackdevcode/dsh-tool-cua'
 import * as ToolCordis from '@hackdevcode/dsh-tool-cordis'
 import * as ToolPresent from '@hackdevcode/dsh-tool-present'
 import * as ToolDocument from '@hackdevcode/dsh-tool-document'
@@ -148,6 +151,8 @@ class CatalogSessionPersistence extends SessionPersistence {
   flush = unavailableCatalogPersistence
   stat = unavailableCatalogPersistence
   list = unavailableCatalogPersistence
+  capabilities = unavailableCatalogPersistence
+  reserveDeletion = unavailableCatalogPersistence
 }
 
 /** Schema collection does not read Workspace records or open their durable domain. */
@@ -237,7 +242,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
     async mount(ctx) {
       // create_speech joins only while a speech service is mounted; its schema does not depend on the provider.
       ;(ctx.provide as (name: string, value: unknown) => void)('textToSpeech', {})
-      await ctx.plugin(ToolAudio)
+      await ctx.use(ToolAudio)
     },
     note:
       'Decodes audio to 16 kHz mono via FFmpeg, runs Silero VAD and chunked Whisper tiny ONNX locally via `sherpa-onnx-node` (MIT weights downloaded on first use with pinned SHA-256 checks).',
@@ -250,8 +255,8 @@ const TOOL_PACKAGES: ToolPackage[] = [
     writes: ['tool/call', 'fs/observed after read presence/absence', 'durable attachments (one per frame)', 'tool/result'],
     async mount(ctx) {
       // The catalog seam marker opts into the attachments-conditional schema without attachment I/O.
-      await ctx.plugin(CatalogAttachmentStore)
-      await ctx.plugin(ToolVideo)
+      await ctx.use(CatalogAttachmentStore)
+      await ctx.use(ToolVideo)
     },
     note:
       'Not registered without `ctx.attachments`. A text-only route may call it while an image describer is registered (`@hackdevcode/dsh-llm-vision-bridge` in the base bundle): each frame then reaches the model as a description or OCR text. Without FFmpeg on the host every call fails with `VIDEO_DECODER_UNAVAILABLE`.',
@@ -263,9 +268,9 @@ const TOOL_PACKAGES: ToolPackage[] = [
     requires: ['ctx.llm', 'ctx.tools', 'ctx.fs', 'ctx.attachments (registration)', 'ctx.workingDirectory (relative paths)', 'a vision-capable route for answers (execution)'],
     writes: ['tool/call', 'fs/observed after read presence/absence', 'durable attachments (read files and zoomed regions)', 'tool/result'],
     async mount(ctx) {
-      await ctx.plugin(LlmRuntime)
-      await ctx.plugin(CatalogAttachmentStore)
-      await ctx.plugin(VisionBridge, { ocr: false, descriptionDir: 'off' })
+      await ctx.use(LlmRuntime)
+      await ctx.use(CatalogAttachmentStore)
+      await ctx.use(VisionBridge, { ocr: false, descriptionDir: 'off' })
     },
     note:
       'Registered by the vision bridge (base bundle) while an attachment store and filesystem are mounted. Both tools work on text-only routes: the answer comes from the configured or a discovered vision route, or the calling route when it accepts images, and the colours, regions and match scores are measured from the pixels on the host, so they are returned even when no vision route answers. A `sha256:` handle names an image the vision bridge has seen since the host started. The package also registers the `visual-reproduction` skill.',
@@ -280,7 +285,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
       // Schema harvest never executes a tool, so both Host services are empty stubs.
       ctx.provide('sessionController', {} as Context['sessionController'])
       ctx.provide('workspaceRegistry', {} as Context['workspaceRegistry'])
-      await ctx.plugin(ToolSessionControl)
+      await ctx.use(ToolSessionControl)
     },
     note: 'The dsh-web-app bundle mounts this package on a disabled row; the Web Session controller activates each target.',
   },
@@ -293,8 +298,8 @@ const TOOL_PACKAGES: ToolPackage[] = [
     async mount(ctx) {
       // Schema harvest never executes a management method or opens a profile.
       ctx.provide('pluginManager', {} as PluginManager)
-      await ctx.plugin(SandboxPolicy)
-      await ctx.plugin(PluginManagerTools)
+      await ctx.use(SandboxPolicy)
+      await ctx.use(PluginManagerTools)
     },
   },
   {
@@ -306,7 +311,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
     async mount(ctx) {
       // Schema harvest never fetches an index.
       ctx.provide('pluginMarket', {} as PluginMarket)
-      await ctx.plugin(PluginMarketTools)
+      await ctx.use(PluginMarketTools)
     },
   },
   {
@@ -316,7 +321,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
     requires: ['ctx.tools', 'ctx.mcpResources'],
     writes: ['tool/call', 'tool/result'],
     async mount(ctx) {
-      await ctx.plugin(McpResources)
+      await ctx.use(McpResources)
       ctx.mcpResources.register('catalog', {
         request: () => Promise.reject(new Error('gen-tool-catalog: MCP requests are unreachable during schema harvest')),
       })
@@ -329,9 +334,9 @@ const TOOL_PACKAGES: ToolPackage[] = [
     requires: ['ctx.browserUse', 'ctx.agents', 'ctx.tools', 'ctx.systemPrompt'],
     writes: ['tool/call', 'tool/result'],
     async mount(ctx) {
-      await ctx.plugin(BrowserUseRegistry)
-      await ctx.plugin(AgentRegistry)
-      await ctx.plugin(StagehandBrowserTools, {
+      await ctx.use(BrowserUseRegistry)
+      await ctx.use(AgentRegistry)
+      await ctx.use(StagehandBrowserTools, {
         mode: 'launch', model: { modelName: 'openai/gpt-5.4-mini', apiKey: 'catalog-placeholder' },
       })
     },
@@ -343,8 +348,8 @@ const TOOL_PACKAGES: ToolPackage[] = [
     requires: ['ctx.tools', 'ctx.userQuestions'],
     writes: ['tool/call', 'tool/result after an answer or timeout', 'late user/message'],
     async mount(ctx) {
-      await ctx.plugin(UserQuestionService)
-      await ctx.plugin(ToolAskUser)
+      await ctx.use(UserQuestionService)
+      await ctx.use(ToolAskUser)
     },
     note:
       'ask_user_question keeps the original blocking behavior by default; set `mode: timed` to opt into a foreground timeout and pending result while the question remains answerable. In timed mode, `timeout: -1` keeps that call blocking indefinitely.',
@@ -357,10 +362,10 @@ const TOOL_PACKAGES: ToolPackage[] = [
     writes: ['tool/call', 'one tool/ptc-dispatch-start + tool/ptc-dispatch pair per bridged sub-call', 'tool/result'],
     root: 'ptc',
     async mount(ctx) {
-      await ctx.plugin(LocalSubprocessRuntime)
-      await ctx.plugin(LocalSandboxProvider)
-      await ctx.plugin(SandboxPolicy)
-      await ctx.plugin(NodePtcRuntime)
+      await ctx.use(LocalSubprocessRuntime)
+      await ctx.use(LocalSandboxProvider)
+      await ctx.use(SandboxPolicy)
+      await ctx.use(NodePtcRuntime)
     },
     note:
       'A PTC root registry exposes only run_code to the model and declares the other tools its scope offers in a generated TypeScript SDK. Program bindings enter the shared guarded tool pipeline in submission order; concurrency-safe bodies overlap up to maxParallelSubCalls, and nested results remain linked to the outer program. The resolved timeout and maxSubCallsPerMinute set the total call allowance; exceeding it terminates the program.',
@@ -372,8 +377,8 @@ const TOOL_PACKAGES: ToolPackage[] = [
     requires: ['ctx.tools', 'ctx.systemPrompt', 'ctx.agents', 'ctx.userQuestions (execution time, opportunistic)'],
     writes: ['tool/call', 'plan/mode inactive on an approved review', 'tool/result'],
     async mount(ctx) {
-      await ctx.plugin(AgentRegistry)
-      await ctx.plugin(PlanModeController, { section: 'Tool catalog schema harvest.' })
+      await ctx.use(AgentRegistry)
+      await ctx.use(PlanModeController, { section: 'Tool catalog schema harvest.' })
     },
     note:
       'exit_plan_mode stays in the model-facing schema while planning is inactive so transitions add no tool-catalog churn on top of the plan-policy change. Its execute path rejects calls outside plan mode; in plan mode it presents the plan over the user-questions seam (approve / keep planning with feedback), and approval logs plan mode inactive at the step boundary.',
@@ -385,16 +390,49 @@ const TOOL_PACKAGES: ToolPackage[] = [
     requires: ['ctx.workingDirectory', 'ctx.tools', 'ctx.shell', 'ctx.systemPrompt', 'ctx.shellEnv', 'ctx.jobs for run_in_background and the job-backed foreground path'],
     writes: ['tool/call', 'tool/result'],
     async mount(ctx) {
-      await ctx.plugin(LocalSubprocessRuntime)
-      await ctx.plugin(BashEnvPlugin)
-      await ctx.plugin(LocalBashExecutor)
+      await ctx.use(LocalSubprocessRuntime)
+      await ctx.use(BashEnvPlugin)
+      await ctx.use(LocalBashExecutor)
       // The shipped profiles compose the job registry, and the tool's
       // background surface follows it: harvest the job-backed schema.
-      await ctx.plugin(LocalJobRegistry)
-      await ctx.plugin(ToolBash)
+      await ctx.use(LocalJobRegistry)
+      await ctx.use(ToolBash)
     },
     note:
       'The bash tool is the model-facing consumer of the bash executor seam. With a job registry composed every call registers with the generic `ctx.jobs` runtime as it starts, collected/stopped through the `job_*` tools from `@hackdevcode/dsh-tool-jobs`; without one, or with `enableRunInBackground: false`, the tool registers a foreground-only schema without the `run_in_background` parameter.',
+  },
+  {
+    pkg: '@hackdevcode/dsh-tool-cua',
+    dir: 'tool-cua',
+    source: 'packages/computer-use/cua/src/tool-registration.ts',
+    requires: ['ctx.tools', 'ctx.systemPrompt', 'ctx.cuaTools'],
+    writes: ['tool/call', 'tool/ptc-dispatch-start', 'tool/ptc-dispatch', 'tool/result'],
+    shippedNames: ['cua'],
+    async mount(ctx) {
+      await ctx.use(AgentRegistry)
+      await ctx.use(LocalSubprocessRuntime)
+      await ctx.use(LocalSandboxProvider)
+      await ctx.use(SandboxPolicy)
+      await ctx.use(ComputerUseRegistry)
+      // The standalone schema is independent of the platform. No native process runs during collection.
+      await ctx.use({
+        inject: ['computerUse', 'tools', 'systemPrompt', 'subprocess', 'agents'],
+        apply(owner: Context) {
+          installCua(owner, CuaConfig({}), {
+            helperPath: process.execPath,
+            createChannel() { throw new Error('Native calls are unreachable during schema collection') },
+            permissionParameters: () => ({}),
+            getGuidance: () => '',
+            capabilities: {
+              platform: 'macos', methods: ['getCapabilities'], appLevelAccessibility: true,
+              keyboard: ['app'], browser: false, coordinateSpace: 'screenshot-pixels',
+            },
+          })
+        },
+      })
+      await ctx.use(ToolCua)
+    },
+    note: 'The exposedTool setting defaults to cua_run_code. Select cua for direct calls or tools.cua in PTC. Omit the plugin or set disabled: true on its row to turn off both forms.',
   },
   {
     pkg: '@hackdevcode/dsh-tool-document',
@@ -405,8 +443,8 @@ const TOOL_PACKAGES: ToolPackage[] = [
     async mount(ctx) {
       // Schema harvest never renders or converts a document.
       ctx.provide('officeKit', {} as OfficeKit)
-      await ctx.plugin(AgentRegistry)
-      await ctx.plugin(ToolDocument)
+      await ctx.use(AgentRegistry)
+      await ctx.use(ToolDocument)
     },
     note: 'Declared to an Agent from the step after it successfully loads an Office skill, and kept while the previous request header declares an Office tool. Admitted calls fail with the Office service\'s unavailable error when LibreOffice Kit is not installed.',
   },
@@ -417,8 +455,8 @@ const TOOL_PACKAGES: ToolPackage[] = [
     requires: ['ctx.workingDirectory', 'ctx.tools', 'ctx.fs', 'ctx.agents'],
     writes: ['tool/call', 'deliverables/presented after a successful final result', 'tool/result'],
     async mount(ctx) {
-      await ctx.plugin(AgentRegistry)
-      await ctx.plugin(ToolPresent)
+      await ctx.use(AgentRegistry)
+      await ctx.use(ToolPresent)
     },
     note: 'Deliveries belong to the calling Session; Web ui-deliverables supplies source-file opening and cards.',
   },
@@ -433,11 +471,11 @@ const TOOL_PACKAGES: ToolPackage[] = [
       // mounts the pwsh-local implementation so the inject resolves without
       // executing anything (registration never spawns a process). The job
       // registry is composed for the same reason as the bash entry.
-      await ctx.plugin(LocalSubprocessRuntime)
-      await ctx.plugin(BashEnvPlugin)
-      await ctx.plugin(PwshLocalExecutor)
-      await ctx.plugin(LocalJobRegistry)
-      await ctx.plugin(ToolPwsh)
+      await ctx.use(LocalSubprocessRuntime)
+      await ctx.use(BashEnvPlugin)
+      await ctx.use(PwshLocalExecutor)
+      await ctx.use(LocalJobRegistry)
+      await ctx.use(ToolPwsh)
     },
     note:
       'The pwsh tool is the PowerShell-dialect consumer of the bash executor seam for Windows compositions (a PowerShell executor such as `@hackdevcode/dsh-pwsh-local` backs `ctx.shell`); it mirrors the bash tool call-for-call minus sandbox controls — `run_in_background` runs register with the generic `ctx.jobs` runtime and are collected/stopped through the `job_*` tools, and the managed `DSH_*` environment comes from `@hackdevcode/dsh-shell-env`. Each call runs in a fresh process (no persistent PTY session), with native `C:\\...` paths and `$env:NAME` variables.',
@@ -449,11 +487,11 @@ const TOOL_PACKAGES: ToolPackage[] = [
     requires: ['ctx.tools', 'ctx.cordisInspect'],
     writes: ['tool/call', 'tool/result'],
     async mount(ctx) {
-      await ctx.plugin(CordisHostRunner)
-      await ctx.plugin(ToolCordis)
+      await ctx.use(CordisHostRunner)
+      await ctx.use(ToolCordis)
     },
     note:
-      'The Desktop Standard and Creator modes and the SDK profile provide one read-only runtime inspection tool. Omit query for the provider directory; pass query to inspect a declared method. The Cordis host runner supplies the inspection registry; Client queries require a connected page. Author persistent changes as bundles and install them with plugin_manager.',
+      'Agent Mode, Legacy mode and the SDK profile provide one read-only runtime inspection tool. Omit query for the provider directory; pass query to inspect a declared method. The Cordis host runner supplies the inspection registry; Client queries require a connected page. Author persistent changes as bundles and install them with plugin_manager.',
   },
   {
     pkg: '@hackdevcode/dsh-tool-bash-persistent',
@@ -462,8 +500,8 @@ const TOOL_PACKAGES: ToolPackage[] = [
     requires: ['ctx.workingDirectory', 'ctx.tools', 'ctx.terminals', 'an owning Agent at execution time'],
     writes: ['tool/call', 'PTY shell state', 'tool/result'],
     async mount(ctx) {
-      await ctx.plugin(TerminalSessionService)
-      await ctx.plugin(ToolBashPersistent)
+      await ctx.use(TerminalSessionService)
+      await ctx.use(ToolBashPersistent)
     },
     note:
       'One owner-isolated persistent bash tool; deployment composition supplies the PTY backend and may override the model-facing environment description.',
@@ -475,8 +513,8 @@ const TOOL_PACKAGES: ToolPackage[] = [
     requires: ['ctx.workingDirectory', 'ctx.tools', 'ctx.terminals', 'an owning Agent at execution time'],
     writes: ['tool/call', 'PTY shell state', 'tool/result'],
     async mount(ctx) {
-      await ctx.plugin(TerminalSessionService)
-      await ctx.plugin(ToolPwshPersistent)
+      await ctx.use(TerminalSessionService)
+      await ctx.use(ToolPwshPersistent)
     },
     note:
       'One owner-isolated persistent pwsh tool, the Windows counterpart of the persistent bash tool; deployment composition supplies a pwsh-dialect PTY backend and may override the model-facing environment description.',
@@ -488,7 +526,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
     requires: ['ctx.tools', 'ctx.fs'],
     writes: ['tool/call', 'fs/observed after view presence/absence, edit absence, or successful mutation', 'tool/result'],
     async mount(ctx) {
-      await ctx.plugin(ToolStrReplaceEditor)
+      await ctx.use(ToolStrReplaceEditor)
     },
     note:
       'Standalone view/create/unique literal replace/line insert tool over the filesystem seam; it composes with any shell or terminal API.',
@@ -502,11 +540,11 @@ const TOOL_PACKAGES: ToolPackage[] = [
     async mount(ctx) {
       // The catalog seam marker opts into
       // the attachments-conditional image schema without attachment I/O.
-      await ctx.plugin(CatalogAttachmentStore)
-      await ctx.plugin(ToolFs)
+      await ctx.use(CatalogAttachmentStore)
+      await ctx.use(ToolFs)
     },
     note:
-      'The read-before-write/edit policy is added by `@hackdevcode/dsh-fs-observation-policy` (an `fs/*` event-gate plugin, no schema change); the shipped compositions leave its row disabled, so mutations are unconditional unless a deployment enables it. The image tool is not registered without `ctx.attachments`; its schema is route-independent, and execution refuses unless the exact routed model declares image input. `apply_patch` registers when `applyPatch` resolves to true; unset, it follows `edit`, so every shipped composition that keeps `edit` offers it, including the Web `standard`, `ptc`, and `cordis` presets.',
+      'The read-before-write/edit policy is added by `@hackdevcode/dsh-fs-observation-policy` (an `fs/*` event-gate plugin, no schema change); the shipped compositions leave its row disabled, so mutations are unconditional unless a deployment enables it. The image tool is not registered without `ctx.attachments`; its schema is route-independent, and execution refuses unless the exact routed model declares image input. `apply_patch` registers when `applyPatch` resolves to true; unset, it follows `edit`, so every shipped composition that keeps `edit` offers it, including the Web `ptc` and `standard` presets.',
   },
   {
     pkg: '@hackdevcode/dsh-tool-fs-search',
@@ -520,8 +558,8 @@ const TOOL_PACKAGES: ToolPackage[] = [
       // spawns, so the real local service is inert here. `ctx.spillStore` is
       // optional (read via ctx.get) and does not affect the schemas, so no
       // spill backend is mounted.
-      await ctx.plugin(LocalSubprocessRuntime)
-      await ctx.plugin(ToolFsSearch, { sampleOverCapGlobResults: true })
+      await ctx.use(LocalSubprocessRuntime)
+      await ctx.use(ToolFsSearch, { sampleOverCapGlobResults: true })
     },
     note:
       'glob and grep are unconditional discovery tools that spawn the packaged ripgrep binary (`@vscode/ripgrep`) through ctx.subprocess as ordinary foreground calls (never background jobs) — no host `rg` install and no shell layer. The catalog uses `sampleOverCapGlobResults: true`; deployments must choose that behavior explicitly. Capped results save the complete formatted list through the optional ctx.spillStore backend; returned locators are follow-up-readable/searchable when the backend exposes local paths in co-located deployments.',
@@ -536,8 +574,8 @@ const TOOL_PACKAGES: ToolPackage[] = [
     requires: ['ctx.tools', 'ctx.execHosts', 'ctx.sessionProjections', 'ctx.systemPrompt', 'ctx.workingDirectory', 'ctx.fs', 'a calling Agent (change_host)'],
     writes: ['tool/call', 'workspace-root/change', 'tool/result'],
     async mount(ctx) {
-      await ctx.plugin(ExecHostRegistry)
-      await ctx.plugin(ExecHostPolicy, ExecHostPolicy.Config({}))
+      await ctx.use(ExecHostRegistry)
+      await ctx.use(ExecHostPolicy, ExecHostPolicy.Config({}))
     },
     note: 'The switch style registers `list_host` and `change_host`, and offers them only to an Agent whose Session may use more than one machine; a Host plugin records those machines through `ctx.execHostPolicy`. The `parameter` and `prefix` styles register neither tool and add a host parameter or prefixed copies to the tools that support execution hosts.',
   },
@@ -548,8 +586,8 @@ const TOOL_PACKAGES: ToolPackage[] = [
     requires: ['ctx.workingDirectory', 'ctx.tools', 'ctx.terminals', 'ctx.systemPrompt', 'ctx.jobs at call time for run_in_background'],
     writes: ['tool/call', 'tool/result'],
     async mount(ctx) {
-      await ctx.plugin(TerminalSessionService)
-      await ctx.plugin(ToolPty)
+      await ctx.use(TerminalSessionService)
+      await ctx.use(ToolPty)
     },
     note:
       'The seven terminal tools are mounted in Web (`terminal_open`, `terminal_send`, `terminal_read`, `terminal_screen`, `terminal_list`, `terminal_close`, `terminal_kill`) and complement one-shot shell/filesystem tools. `terminal_open` accepts optional `cols`/`rows`, `terminal_send` supports named `keys` (`Up`, `Ctrl+C`, `F10`, etc.) and `run_in_background: true` (via `ctx.jobs`), and `terminal_screen` returns the 2D headless cell grid and cursor position.',
@@ -563,9 +601,9 @@ const TOOL_PACKAGES: ToolPackage[] = [
     async mount(ctx) {
       // Schema harvest never opens or reads a terminal.
       ctx.provide('terminalController', {} as Context['terminalController'])
-      await ctx.plugin(SandboxPolicy)
-      await ctx.plugin(TerminalSessionService)
-      await ctx.plugin(TerminalPanel, TerminalPanel.Config({}))
+      await ctx.use(SandboxPolicy)
+      await ctx.use(TerminalSessionService)
+      await ctx.use(TerminalPanel, TerminalPanel.Config({}))
     },
     note:
       'The package also serves the six `terminal_*` tools from Web sidebar terminals. `user_terminal_list` and `user_terminal_read` only read terminals the user controls; `readUserTerminals: false` removes both.',
@@ -577,9 +615,9 @@ const TOOL_PACKAGES: ToolPackage[] = [
     requires: ['ctx.tools', 'ctx.agents', 'ctx.goals', 'ctx.systemPrompt', 'ctx.sessionProjections', 'a calling Agent in an authorized open turn'],
     writes: ['tool/call', 'goal/change for mutations', 'tool/result'],
     async mount(ctx) {
-      await ctx.plugin(AgentRegistry)
-      await ctx.plugin(GoalService)
-      await ctx.plugin(ToolGoal)
+      await ctx.use(AgentRegistry)
+      await ctx.use(GoalService)
+      await ctx.use(ToolGoal)
     },
     note:
       'create, edit, pause, and resume require direct-human root authority; complete and blocked also accept the exact current goal round. The default blocked lower bound is three admitted rounds.',
@@ -596,7 +634,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
       ctx.provide('schedule', {
         deliveryLimits: () => ({ newSessionIntervalSeconds: ScheduleService.Config({}).newSessionIntervalSeconds }),
       } as ScheduleService)
-      await ctx.plugin(ToolSchedule)
+      await ctx.use(ToolSchedule)
     },
     note:
       'A preset or Agent scope mounts this package and decides which agents receive its tools. '
@@ -612,8 +650,8 @@ const TOOL_PACKAGES: ToolPackage[] = [
     writes: ['tool/call', 'tool/result'],
     async mount(ctx) {
       // The tool registers from the seam alone; the schema does not depend on any provider.
-      await ctx.plugin(Lsp)
-      await ctx.plugin(ToolLsp)
+      await ctx.use(Lsp)
+      await ctx.use(ToolLsp)
     },
     note:
       'The lsp tool keeps provider selection and language-server subprocesses behind ctx.lsp, so its model-visible schema stays stable across providers. Requires a registered provider (e.g. `@hackdevcode/dsh-lsp-stdio`) at runtime; without one, a query returns the structured `LSP_UNAVAILABLE` error rather than changing the schema.',
@@ -625,11 +663,11 @@ const TOOL_PACKAGES: ToolPackage[] = [
     requires: ['ctx.tools', 'ctx.workflowEngine', 'ctx.subagents', 'ctx.systemPrompt', 'ctx.agents', 'a calling Agent (exec.agent parents every pipeline child)'],
     writes: ['tool/call', 'tool/result', 'workflow and child session events during execution'],
     async mount(ctx) {
-      await ctx.plugin(AgentRegistry)
-      await ctx.plugin(SubagentRuntime)
+      await ctx.use(AgentRegistry)
+      await ctx.use(SubagentRuntime)
       registerCatalogSubagentProvider(ctx, 'mock')
-      await ctx.plugin(CatalogWorkflowEngine)
-      await ctx.plugin(ToolHackdev, { subagentProvider: 'mock' })
+      await ctx.use(CatalogWorkflowEngine)
+      await ctx.use(ToolHackdev, { subagentProvider: 'mock' })
     },
     note:
       'Two fixed pipelines (hackdev and hackdev_review) run a planning council, parallel builders with shared memory and three review gates over the workflow seam; the model selects only the mission text and optional caps within deployment ceilings.',
@@ -641,13 +679,13 @@ const TOOL_PACKAGES: ToolPackage[] = [
     requires: ['ctx.workingDirectory', 'ctx.tools', 'ctx.agents', 'ctx.skills'],
     writes: ['tool/call', 'tool/result', 'user/message replacement catalogs via agent.inject()'],
     async mount(ctx) {
-      await ctx.plugin(AgentRegistry)
-      await ctx.plugin(SkillRegistry)
-      await ctx.plugin(SkillFileSystem, {
+      await ctx.use(AgentRegistry)
+      await ctx.use(SkillRegistry)
+      await ctx.use(SkillFileSystem, {
         dshHome: resolve(root, '.tmp/tool-catalog/.dsh'),
         agentsHome: resolve(root, '.tmp/tool-catalog/.agents'),
       })
-      await ctx.plugin(ToolSkill)
+      await ctx.use(ToolSkill)
     },
   },
   {
@@ -657,7 +695,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
     requires: ['ctx.tools', 'a calling Agent, whose own Session log is read'],
     writes: ['tool/call', 'tool/result'],
     async mount(ctx) {
-      await ctx.plugin(ToolEarlierConversation)
+      await ctx.use(ToolEarlierConversation)
     },
     note: 'Reads only the Session of the calling Agent. Reasoning, checkpoints, shortened copies of tool results and its own earlier lookups are never returned.',
   },
@@ -668,10 +706,10 @@ const TOOL_PACKAGES: ToolPackage[] = [
     requires: ['ctx.tools', 'ctx.sessions', 'ctx.sessionQuery', 'ctx.workspaceRegistry', 'ctx.sessionProjections'],
     writes: ['tool/call', 'tool/result'],
     async mount(ctx) {
-      await ctx.plugin(SessionStore)
-      await ctx.plugin(SqliteSessionQueryEngine, { path: ':memory:' })
-      await ctx.plugin(CatalogWorkspaceRegistry)
-      await ctx.plugin(ToolSessionList)
+      await ctx.use(SessionStore)
+      await ctx.use(SqliteSessionQueryEngine, { path: ':memory:' })
+      await ctx.use(CatalogWorkspaceRegistry)
+      await ctx.use(ToolSessionList)
     },
     note: 'Opt-in access to all Workspace and Session list metadata in the mounted runtime. Cold titles and activity use the optional projection cache; absent values become null titles and creation-time recency. No Agent is activated.',
   },
@@ -679,16 +717,16 @@ const TOOL_PACKAGES: ToolPackage[] = [
     pkg: '@hackdevcode/dsh-tool-session-query',
     dir: 'tool-session-query',
     source: 'packages/experimental/tool-session-query/src/index.ts',
-    requires: ['ctx.tools', 'ctx.systemPrompt', 'ctx.sessionQuery', 'ctx.agents', 'a calling Agent for workspace authority'],
+    requires: ['ctx.tools', 'ctx.systemPrompt', 'ctx.sessionQuery', 'ctx.sessionSearch', 'ctx.agents', 'a calling Agent for workspace authority'],
     writes: ['tool/call', 'tool/result'],
     async mount(ctx) {
-      await ctx.plugin(SessionStore)
-      await ctx.plugin(AgentRegistry)
-      await ctx.plugin(SqliteSessionQueryEngine, { path: ':memory:' })
-      await ctx.plugin(ToolSessionQuery)
+      await ctx.use(SessionStore)
+      await ctx.use(AgentRegistry)
+      await ctx.use(SqliteSessionQueryEngine, { path: ':memory:' })
+      await ctx.use(ToolSessionQuery)
     },
     note:
-      'The five read-only tools hide provider cursors and authorize every result from the immutable calling agent session. The package is opt-in; compositions that need enforced deadlines or bounded inline output also mount the generic timeout or spill policies.',
+      'The two search tools call ctx.sessionSearch and the three trace and read tools call ctx.sessionQuery; all five authorize every result from the immutable calling agent session. The package is opt-in; compositions that need enforced deadlines or bounded inline output also mount the generic timeout or spill policies.',
   },
   {
     pkg: '@hackdevcode/dsh-experimental-tool-subagent-oar',
@@ -697,8 +735,8 @@ const TOOL_PACKAGES: ToolPackage[] = [
     requires: ['ctx.tools', 'ctx.subagents'],
     writes: ['tool/call', 'tool/result', 'parent subagent catalog and completion notices'],
     async mount(ctx) {
-      await ctx.plugin(SubagentRuntime)
-      await ctx.plugin(ToolSubagentOar, {
+      await ctx.use(SubagentRuntime)
+      await ctx.use(ToolSubagentOar, {
         providers: { codex: 'oar-codex', claude: 'oar-claude' },
       })
     },
@@ -716,10 +754,10 @@ const TOOL_PACKAGES: ToolPackage[] = [
     writes: ['tool/call', 'tool/result', 'child session events through the chosen provider'],
     shippedNames: ['subagent', 'subagent_fork'],
     async mount(ctx) {
-      await ctx.plugin(SubagentRuntime)
-      await ctx.plugin(LlmRuntime)
+      await ctx.use(SubagentRuntime)
+      await ctx.use(LlmRuntime)
       registerCatalogSubagentProvider(ctx, 'mock')
-      await ctx.plugin(ToolSubagent, { provider: 'mock', modelDiscovery: true, modelSelection: true })
+      await ctx.use(ToolSubagent, { provider: 'mock', modelDiscovery: true, modelSelection: true })
     },
     note:
       'The load-time `toolName` selects the delegation name (default `subagent`); `modelSelection` adds optional route fields. `modelDiscovery` defaults off and registers shared discovery on one instance per scope; on an instance that also has `modelSelection` it adds `select_agent_model`, which chooses the model a subagent below the caller uses from its next step. Web and Desktop presets enable spawn discovery and route fields and leave `subagent_fork` route fields disabled. The Host settings service records authorization for each new top-level Session; child Sessions inherit it. Without a recorded policy, discovery and explicit selection permit only the current parent route. Every delegation returns the child\'s name promptly; local children accept follow-ups, while external backends report their single execution automatically.',
@@ -739,10 +777,10 @@ const TOOL_PACKAGES: ToolPackage[] = [
     requires: ['ctx.tools', 'ctx.subagents', 'ctx.agents'],
     writes: ['tool/call', 'tool/result', 'child session events through ctx.subagents'],
     async mount(ctx) {
-      await ctx.plugin(SubagentRuntime)
-      await ctx.plugin(LocalJobRegistry)
-      await ctx.plugin(AgentRegistry)
-      await ctx.plugin(SessionStore)
+      await ctx.use(SubagentRuntime)
+      await ctx.use(LocalJobRegistry)
+      await ctx.use(AgentRegistry)
+      await ctx.use(SessionStore)
       // `fork_agent` exists only while a fork provider that can seed from another member is present.
       ctx.subagents.registerProvider({
         name: 'fork',
@@ -750,7 +788,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
         inheritsParentContext: true,
         continuable: true,
       })
-      await ctx.plugin(ToolSubagentControl)
+      await ctx.use(ToolSubagentControl)
     },
     note:
       'The shared control tools discover and contact agents in the subagent tree, interrupt owned descendants, wait for input in the caller’s inbox, wait on the team board without spending tokens (`board_wait`), and start a child from another member’s finished conversation (`fork_agent`, while the fork provider is present). Provider-bound `tool-subagent` instances supply delegation tools.',
@@ -762,8 +800,8 @@ const TOOL_PACKAGES: ToolPackage[] = [
     requires: ['ctx.tools', 'ctx.jobs', 'ctx.systemPrompt'],
     writes: ['tool/call', 'tool/result', 'user/message via agent.inject() for background completion notices'],
     async mount(ctx) {
-      await ctx.plugin(LocalJobRegistry)
-      await ctx.plugin(ToolJobs)
+      await ctx.use(LocalJobRegistry)
+      await ctx.use(ToolJobs)
     },
     note:
       'The kind-agnostic background-job controller: background bash commands and PTY sends are read, listed, and killed through the same three tools. Loading the plugin attaches the controller that arms producers\' `ctx.jobs.start()`.',
@@ -775,9 +813,9 @@ const TOOL_PACKAGES: ToolPackage[] = [
     requires: ['ctx.tools', 'ctx.systemPrompt', 'ctx.agentTeams', 'ctx.subagents', 'an exact live Team member Agent'],
     writes: ['tool/call', 'team/task', 'tool/result'],
     async mount(ctx) {
-      await ctx.plugin(AgentRegistry)
-      await ctx.plugin(SessionStore)
-      await ctx.plugin(SubagentRuntime)
+      await ctx.use(AgentRegistry)
+      await ctx.use(SessionStore)
+      await ctx.use(SubagentRuntime)
       // The provider has no persistence backend mounted yet: this data stays in memory and owns no handle.
       const data = await ctx.sessionData.create(brandString<SessionId>('tool-catalog-team-lead'))
       let session: Session
@@ -795,10 +833,10 @@ const TOOL_PACKAGES: ToolPackage[] = [
         })
         throw error
       }
-      await ctx.plugin(CatalogSessionPersistence)
-      await ctx.plugin(TeamService)
+      await ctx.use(CatalogSessionPersistence)
+      await ctx.use(TeamService)
       let agent!: Agent
-      await ctx.plugin(Object.assign(async (inner: Context) => {
+      await ctx.use(Object.assign(async (inner: Context) => {
         agent = {
           id: session.id,
           session,
@@ -809,7 +847,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
         await registerTestAgent(inner, agent)
       }, { inject: ['tools', 'systemPrompt', 'agents', 'agentTeams'] }))
       await ctx.agentTeams.setEnabled(agent, true)
-      await ctx.plugin(ToolTeam)
+      await ctx.use(ToolTeam)
       catalogChildScopes.set(ctx, agent)
     },
     scope: ctx => catalogChildScopes.get(ctx) as Agent,
@@ -823,7 +861,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
     requires: ['ctx.tools', 'owning Agent session'],
     writes: ['tool/call', 'todo/write', 'tool/result'],
     async mount(ctx) {
-      await ctx.plugin(ToolTodo, { allowParallelInProgress: true })
+      await ctx.use(ToolTodo, { allowParallelInProgress: true })
     },
     note:
       'todo_write is session-owned state; UIs render the latest todo/write event as a checklist. `allowParallelInProgress` is required with no default, so the catalog states its choice: `true`, whose description invites several `in_progress` items. A deployment choosing `false` receives the same tool with a description asking for exactly one active task.',
@@ -840,7 +878,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
         enter: () => Promise.reject(new Error('gen-tool-catalog: entering a worktree is unavailable during schema harvest')),
         exit: () => Promise.reject(new Error('gen-tool-catalog: leaving a worktree is unavailable during schema harvest')),
       })
-      await ctx.plugin(ToolWorktree)
+      await ctx.use(ToolWorktree)
     },
     note: 'Enabled through the Change requests & worktrees bundle on Web and Desktop; other profiles can select the standalone bundle. `enter_worktree` moves the Session into the worktree a name selects in the pool of the checkout it works in, creating a new branch and checkout from a pinned local commit under existing write permissions when none has that name. `exit_worktree` returns the Session to the checkout it came from; the branch and checkout remain.',
   },
@@ -851,10 +889,10 @@ const TOOL_PACKAGES: ToolPackage[] = [
     requires: ['ctx.tools', 'ctx.workflowEngine', 'ctx.systemPrompt', 'a calling Agent (exec.agent parents the script children)'],
     writes: ['tool/call', 'tool/result'],
     async mount(ctx) {
-      await ctx.plugin(SubagentRuntime)
+      await ctx.use(SubagentRuntime)
       registerCatalogSubagentProvider(ctx, 'mock')
-      await ctx.plugin(CatalogWorkflowEngine)
-      await ctx.plugin(ToolWorkflow)
+      await ctx.use(CatalogWorkflowEngine)
+      await ctx.use(ToolWorkflow)
     },
   },
   {
@@ -865,7 +903,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
     writes: ['tool/call', 'tool/result'],
     async mount(ctx) {
       // Schema harvest never prepares a payload; the directory need not exist.
-      await ctx.plugin(ToolWorkspaceDependencies, { source: resolve(root, '.tmp/tool-catalog/primary-runtime') })
+      await ctx.use(ToolWorkspaceDependencies, { source: resolve(root, '.tmp/tool-catalog/primary-runtime') })
     },
   },
   {
@@ -878,12 +916,12 @@ const TOOL_PACKAGES: ToolPackage[] = [
       // Mount search and fetch providers so both tools register. Their schemas
       // do not depend on provider identity or availability. The DeepSeek
       // provider starts only beside the authentication service.
-      await ctx.plugin(AgentRegistry)
-      await ctx.plugin(WebRuntime)
-      await ctx.plugin(DeepSeekAuth)
-      await ctx.plugin(WebDeepSeekApi)
-      await ctx.plugin(WebFetchLocal)
-      await ctx.plugin(ToolWeb)
+      await ctx.use(AgentRegistry)
+      await ctx.use(WebRuntime)
+      await ctx.use(DeepSeekAuth)
+      await ctx.use(WebDeepSeekApi)
+      await ctx.use(WebFetchLocal)
+      await ctx.use(ToolWeb)
     },
     note:
       'web_search and web_fetch keep provider selection behind ctx.web so model-visible schemas stay stable across backend swaps.',
@@ -895,7 +933,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
     requires: ['ctx.tools', 'ctx.fs', 'ctx.workingDirectory', 'optional ctx.web for web pages', 'optional ctx.llm for study notes'],
     writes: ['tool/call', 'tool/result', 'SQLite knowledge base in the Hack Dev Code home'],
     async mount(ctx) {
-      await ctx.plugin(BrainService, { dbPath: ':memory:', sleepHours: 0 })
+      await ctx.use(BrainService, { dbPath: ':memory:', sleepHours: 0 })
     },
     note:
       'study learns a file, page or video for every later Session; knowledge recalls passages, reads on, lists and forgets.',
@@ -907,7 +945,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
     requires: ['ctx.tools', 'optional ctx.systemPrompt for the fixed once-per-Session digest'],
     writes: ['tool/call', 'tool/result', 'SQLite episodic_memories and procedural_playbooks tables'],
     async mount(ctx) {
-      await ctx.plugin(MemoryStoreService, { dbPath: ':memory:' })
+      await ctx.use(MemoryStoreService, { dbPath: ':memory:' })
     },
     note:
       'memory_store and memory_recall expose SQLite FTS5 episodic memory (optional vectors off by default) and procedural playbooks with outcome counts, alongside a fixed once-per-Session prompt digest that preserves LLM prompt-cache stability.',
@@ -919,7 +957,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
     requires: ['ctx.tools', 'optional ctx.systemPrompt for the fixed once-per-Session known-pitfalls section'],
     writes: ['tool/call', 'tool/result', 'SQLite proposal_cards status'],
     async mount(ctx) {
-      await ctx.plugin(FeedbackMinerService, { dbPath: ':memory:' })
+      await ctx.use(FeedbackMinerService, { dbPath: ':memory:' })
     },
     note:
       'feedback_proposals lists recurring failures mined from earlier Sessions and closes one once fixed (resolve) or not a problem (dismiss), so it leaves the known-pitfalls section of later Sessions.',
@@ -1005,12 +1043,12 @@ export async function collectToolCatalog(packages: ToolPackage[] = TOOL_PACKAGES
     // plugins mounted still tears the context down (no leaked registry/provider
     // fiber) — the repo's "dispose must reach quiescence" rule.
     try {
-      await ctx.plugin(PersistedSessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
-      await ctx.plugin(SystemPrompt)
-      await ctx.plugin(LocalFileSystem)
-      await ctx.plugin(WorkingDirectory)
-      await ctx.plugin(ToolRuntime)
+      await ctx.use(PersistedSessionDataService)
+      await ctx.use(SessionProjectionRegistry)
+      await ctx.use(SystemPrompt)
+      await ctx.use(LocalFileSystem)
+      await ctx.use(WorkingDirectory)
+      await ctx.use(ToolRuntime)
       const root = entry.root === 'ptc' ? new PtcToolRegistry(ctx, { name: RUN_CODE_NAME }) : new NativeToolRegistry()
       ctx.tools.setRoot(root)
       await entry.mount(ctx)

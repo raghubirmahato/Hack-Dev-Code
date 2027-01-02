@@ -28,7 +28,7 @@ async function store(dbPath: string, config: Config = {}): Promise<{ memory: Mem
   const ctx = new Context()
   const warnings: string[] = []
   ctx.logger.warn = ((message: string) => void warnings.push(message)) as typeof ctx.logger.warn
-  await ctx.plugin(MemoryStoreService, { dbPath, tidyIntervalHours: 0, learnFromTasks: false, learnPreferences: false, ...config })
+  await ctx.use(MemoryStoreService, { dbPath, tidyIntervalHours: 0, learnFromTasks: false, learnPreferences: false, ...config })
   onTestFinished(() => ctx.fiber.dispose())
   return { memory: ctx.memoryStore, warnings, ctx }
 }
@@ -329,13 +329,13 @@ describe('looking back', () => {
   it('is tried again with more room after an answer that cannot be used, and sets aside or forgets what it is told to', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.use(LlmRuntime)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
     const model = new Scripted()
     ctx.llm.registerAdapter(['fixture'], model)
-    await ctx.plugin(MemoryStoreService, { dbPath: ':memory:', tidyIntervalHours: 0, learnFromTasks: false, learnPreferences: false })
+    await ctx.use(MemoryStoreService, { dbPath: ':memory:', tidyIntervalHours: 0, learnFromTasks: false, learnPreferences: false })
     const memory = ctx.memoryStore
     const job = await memory.storeEpisode({ content: 'The person works at Himal Bank.', importance: 0.9 })
     const cat = await memory.storeEpisode({ content: 'The person has a cat.', importance: 0.9 })

@@ -7,7 +7,7 @@ export type WebSearchSettingsLocaleKey =
   | 'title' | 'description' | 'searchSection' | 'fetchSection'
   | 'providerDeepSeek' | 'providerLocal' | 'providerDeepSeekFetch' | 'providerMissing' | 'providerAuto' | 'searchAutoHint'
   | 'providerLegacy' | 'legacyKeyHint' | 'maxUses' | 'maxUsesHint' | 'invalidMaxUses'
-  | 'providersFailed' | 'retry'
+  | 'providersFailed' | 'providersLoading' | 'retry'
   | 'pluginProviderHint' | 'searchGuide' | 'searchGuideUrl'
   | 'credential' | 'apiKeySet' | 'apiKeyUnsetApi'
   | 'baseUrl' | 'baseUrlHint'
@@ -33,8 +33,9 @@ export const en = {
   providerDeepSeekFetch: 'DeepSeek Fetch API',
   providerMissing: '{id} (not loaded)',
   providerAuto: 'Automatic',
-  searchAutoHint: "Follows the conversation's model: DeepSeek models use DeepSeek server-side search, which has no per-search charge; other models use DeepSeek Search API.",
-  providersFailed: "Couldn't load the provider list, so this menu may be incomplete.",
+  searchAutoHint: 'Uses DeepSeek Search API. Incurs charges, paid by the account or API key chosen under Billing.',
+  providersFailed: 'Could not load all options',
+  providersLoading: 'Loading options…',
   retry: 'Retry',
   pluginProviderHint: 'Configure this provider in its own plugin settings.',
   credential: 'API key',

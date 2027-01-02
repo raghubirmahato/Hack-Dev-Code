@@ -222,10 +222,10 @@ describe('local Kokoro TTS and offline voice with no DeepSeek account', () => {
   it('registers kokoro-local as ready and streams 24 kHz pcm-s16le without any account service', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(TextToSpeech, { defaultProvider: 'kokoro-local' })
+    await ctx.use(TextToSpeech, { defaultProvider: 'kokoro-local' })
 
     const calls: { text: string; sid: number; speed: number }[] = []
-    const fiber = ctx.plugin({
+    const fiber = ctx.use({
       name: 'kokoro-test-provider',
       inject: KokoroTts.inject,
       apply: (inner) => {
@@ -241,7 +241,7 @@ describe('local Kokoro TTS and offline voice with no DeepSeek account', () => {
         })
       },
     })
-    await fiber.await()
+    await fiber
 
     const snapshot = ctx.textToSpeech.snapshot()
     expect(snapshot.selected).toBe('kokoro-local')
@@ -430,7 +430,7 @@ describe('local Kokoro TTS and offline voice with no DeepSeek account', () => {
   it('selects local speech-to-text cleanly when no DeepSeek account is mounted', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(SpeechToText, { defaultProvider: 'sensevoice-local', autoOrder: ['sensevoice-local'] })
+    await ctx.use(SpeechToText, { defaultProvider: 'sensevoice-local', autoOrder: ['sensevoice-local'] })
     ctx.speechToText.register({
       info: { id: 'sensevoice-local' as SpeechProviderId, name: 'SenseVoiceSmall', location: 'host-local', languages: ['auto', 'en'] },
       transcribe: () => Promise.resolve({ text: 'offline voice dictation', audioSeconds: 1.0, inferenceSeconds: 0.1 }),

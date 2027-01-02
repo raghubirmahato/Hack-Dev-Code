@@ -45,8 +45,8 @@ export async function desktopPublicationSummary(
   const installers: string[] = []
   const feeds: string[] = []
   const percentageRows: string[] = []
-  const signingResult = target === 'win-x64' ? 'EXE signature verified' : 'DMG verified<br>App inside the ZIP verified'
-  const installerExtension = { 'mac-arm64': '.dmg', 'mac-x64': '.dmg', 'win-x64': '.exe', 'linux-x64': '.AppImage' }[target]
+  const signingResult = target.startsWith('win-') ? 'EXE signature verified' : 'DMG verified<br>App inside the ZIP verified'
+  const installerExtension = { 'mac-arm64': '.dmg', 'mac-x64': '.dmg', 'win-x64': '.exe', 'win-arm64': '.exe', 'linux-x64': '.AppImage' }[target]
   for (const { channel, plan } of plans) {
     const origin = new URL(plan.publicUrl).origin
     const url = (key: string) => `${origin}/${key.split('/').map(encodeURIComponent).join('/')}`
@@ -67,9 +67,6 @@ export async function desktopPublicationSummary(
   }
   const runUrl = `https://github.com/${source.repository}/actions/runs/${source.runId}/attempts/${source.attempt}`
   const automatic = environment === 'desktop-production-nightly'
-  const tag = plans.length > 0 && environmentName === 'production'
-    ? code(`desktop-v${version}`)
-    : environmentName === 'test' ? 'Not created (test environment)' : 'Not created (website installer only)'
   return [
     '', '## Confirm before publishing', '',
     automatic
@@ -91,12 +88,11 @@ export async function desktopPublicationSummary(
     target === 'linux-x64' ? row('AppImage integrity', 'Size and SHA-512 verified') : row('Signature and notarization', signingResult),
     ...(uploadWebsite && environmentName === 'production' ? [row('Website installer',
       `${link(desktopWebsiteInstallerUrl(target))}<br>Replaced with version ${code(version)}; the existing installer is overwritten with no downgrade protection; the website upload and refresh run in a later job that may need its own approval.`)] : []),
-    row('Git tag', tag), '', automatic ? '### Automatic publication steps' : '### After approval', '',
+    '', automatic ? '### Automatic publication steps' : '### After approval', '',
     ...(plans.length > 0 ? [
       '1. Re-validate the artifacts and publication targets; stop if they differ from this approval summary.',
       '2. Lock each selected channel separately, upload missing files and skip existing files whose contents match; stop if any content conflicts.',
       '3. Update the update YAML above and save a separate publication record for each channel.',
-      ...(environmentName === 'production' ? ['4. Create the Git tag above for the packaged commit; if creating the tag fails, record "published, tag pending".'] : []),
     ] : [
       '1. Skip the auto-update channels; a later website job verifies the production installer SHA-512, replaces the website download and refreshes the cache.',
     ]), '',

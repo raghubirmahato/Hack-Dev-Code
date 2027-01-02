@@ -11,7 +11,7 @@ import { contextMenuHook, responsiveHooks, themeHooks } from '@hackdevcode/dsh-c
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { SessionListState, SessionSummary } from '@hackdevcode/dsh-api-session-controller/client'
-import type { WorkspaceId, WorkspaceSnapshot } from '@hackdevcode/dsh-api-workspace-controller/client'
+import type { EnvironmentId, WorkspaceId, WorkspaceSnapshot } from '@hackdevcode/dsh-api-workspace-controller/client'
 import type { SessionStatusSnapshot } from '@hackdevcode/dsh-client-ui-session-status/client'
 import type { SessionId } from '@hackdevcode/dsh-session/types'
 import { createSnapshotStore } from '@hackdevcode/dsh-client-store'
@@ -22,18 +22,16 @@ import { registerToasts } from '../src/client/toast/register.ts'
 import { ArchiveToastEntry } from '../src/client/toast/Toast.tsx'
 import type { ArchiveToastEntryProps } from '../src/client/contract/toast.ts'
 import { en as commonEn } from '@hackdevcode/dsh-client-locale/src/locales/en.ts'
-
-
+import { en as commonZh } from '@hackdevcode/dsh-client-locale/src/locales/en.ts'
 import type {
   RowToast, RowToastState, SessionArchiveConfirmInjected, SessionArchiveConfirmRequest,
-  SessionDeleteConfirmInjected, SessionDeleteConfirmRequest,
-  SessionRenameDialogInjected, SessionRenameTarget,
+  SessionDeleteConfirmRequest, SessionRenameDialogInjected, SessionRenameTarget,
 } from '../src/client/contract/slots.ts'
+import { SessionDeleteConfirmDialog } from '../src/client/session-actions/DeleteSession.tsx'
 import {
   ArchiveSessionRowButton, SessionArchiveConfirmDialog,
 } from '../src/client/session-actions/ArchiveSession.tsx'
 import { PinSessionRowButton } from '../src/client/session-actions/PinSession.tsx'
-import { SessionDeleteConfirmDialog } from '../src/client/session-actions/DeleteSession.tsx'
 import { SessionRenameDialog } from '../src/client/session-actions/RenameSession.tsx'
 import { RowActionToast } from '../src/client/session-actions/RowActionToast.tsx'
 import { createWorkspaceViewStore } from '../src/client/stores.ts'
@@ -43,8 +41,8 @@ afterEach(cleanup)
 
 // The seat's key domain is workspace ∪ common; the stub mirrors the real
 // lookup chain (namespace, then common vocabulary, then the key).
-const t: PropsLocale<'workspace'>['t'] = makeTranslate(en, commonEn)
-const tEn: PropsLocale<'workspace'>['t'] = t
+const t: PropsLocale<'workspace'>['t'] = makeTranslate(en, commonZh)
+const tEn: PropsLocale<'workspace'>['t'] = makeTranslate(en, commonEn)
 
 const sid = (id: string) => id as SessionId
 /** Selector hook over one fixed snapshot: how the renderer binds a standard or injected `hooks` source. */
@@ -66,10 +64,11 @@ const sessions: SessionListState = {
 // arrives through its injected Set hooks, never through this seat.
 const workspaces: WorkspaceSnapshot = {
   items: [{
-    workspaceId: 'alpha' as WorkspaceId, path: '/projects/alpha', title: 'alpha', sessionIds: [one.id],
+    workspaceId: 'alpha' as WorkspaceId, defaultEnvironmentId: 'env-alpha' as EnvironmentId, path: '/projects/alpha', title: 'alpha', sessionIds: [one.id],
     createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
   }],
-  archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null,
+  archivedSessionIds: [], pinnedSessionIds: [],
+  deletingSessionIds: [], capabilities: { sessionDelete: false }, state: 'idle', phase: 'ready', error: null,
 }
 const noStatus: SessionStatusSnapshot = new Map()
 // Every fixture carries the resource hook the resources plugin merges into GlobalStandardProps.
@@ -227,10 +226,10 @@ describe('SessionRenameDialog', () => {
     const pending = Promise.withResolvers<undefined>()
     const renameSession = vi.fn(() => pending.promise)
     const { settleSessionRename, ask } = renameDialog(renameSession)
-    ask('one', 'Old title')
+    ask('one', '\u65e7\u6807\u9898')
     expect(screen.getByRole('dialog', { name: 'Rename session' })).toBeTruthy()
     const input = screen.getByLabelText<HTMLInputElement>('Session name')
-    expect(input.value).toBe('Old title')
+    expect(input.value).toBe('\u65e7\u6807\u9898')
     // Confirming the current title is allowed (that gesture pins an automatic
     // title); a blank draft is not, by button or by Enter.
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Rename' }).disabled).toBe(false)
@@ -238,9 +237,9 @@ describe('SessionRenameDialog', () => {
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Rename' }).disabled).toBe(true)
     fireEvent.keyDown(input, { key: 'Enter' })
     expect(renameSession).not.toHaveBeenCalled()
-    fireEvent.change(input, { target: { value: '  New title  ' } })
+    fireEvent.change(input, { target: { value: '  \u65b0\u6807\u9898  ' } })
     fireEvent.click(screen.getByRole('button', { name: 'Rename' }))
-    expect(renameSession).toHaveBeenCalledWith(sid('one'), 'New title')
+    expect(renameSession).toHaveBeenCalledWith(sid('one'), '\u65b0\u6807\u9898')
     // While the Host call is pending the input locks and closing is blocked.
     expect(input.disabled).toBe(true)
     fireEvent.keyDown(document, { key: 'Escape' })
@@ -306,74 +305,6 @@ describe('SessionRenameDialog', () => {
     fireEvent.change(screen.getByLabelText('Session name'), { target: { value: 'Edited' } })
     ask('two', 'Second')
     expect(screen.getByLabelText<HTMLInputElement>('Session name').value).toBe('Second')
-  })
-})
-
-describe('SessionDeleteConfirmDialog', () => {
-  /** The dialog over a test-owned request source; settling clears the request the way apply does. */
-  function deleteDialog(deleteSession: SessionDeleteConfirmInjected['deleteSession']) {
-    const request = createSnapshotStore<SessionDeleteConfirmRequest | null>(null)
-    const settleSessionDelete = vi.fn(() => { request.set(null) })
-    render(
-      <SessionDeleteConfirmDialog
-        {...overlay}
-        useDeleteRequest={bindSnapshotSelector(request)}
-        settleSessionDelete={settleSessionDelete}
-        deleteSession={deleteSession}
-      />,
-    )
-    const ask = (): void => { act(() => { request.set({ sessionId: sid('one'), displayTitle: 'Old session' }) }) }
-    return { settleSessionDelete, ask }
-  }
-
-  it('renders nothing until a deletion is requested', () => {
-    deleteDialog(vi.fn(async () => {}))
-    expect(screen.queryByRole('dialog')).toBeNull()
-  })
-
-  it('names the session, warns that it cannot be undone, and deletes on confirm', async () => {
-    const pending = Promise.withResolvers<undefined>()
-    const deleteSession = vi.fn(() => pending.promise)
-    const { settleSessionDelete, ask } = deleteDialog(deleteSession)
-    ask()
-    const dialog = screen.getByRole('dialog', { name: 'Delete this session permanently?' })
-    expect(dialog.textContent).toContain('“Old session” and the subagent sessions it started will be deleted')
-    expect(dialog.textContent).toContain('This cannot be undone')
-    fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }))
-    expect(deleteSession).toHaveBeenCalledWith(sid('one'))
-    expect(screen.getByRole('status').textContent).toBe('Deleting…')
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    expect(settleSessionDelete).not.toHaveBeenCalled()
-    await act(async () => { pending.resolve(undefined) })
-    expect(settleSessionDelete).toHaveBeenCalledOnce()
-    expect(screen.queryByRole('dialog')).toBeNull()
-  })
-
-  it('keeps the dialog open with the Host refusal shown, and Cancel keeps the session', async () => {
-    const deleteSession = vi.fn<SessionDeleteConfirmInjected['deleteSession']>()
-      .mockRejectedValueOnce(new Error('Session "one" cannot be deleted while a turn is running'))
-    const { settleSessionDelete, ask } = deleteDialog(deleteSession)
-    ask()
-    fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }))
-    await waitFor(() => { expect(screen.getByRole('alert').textContent).toBe('Session "one" cannot be deleted while a turn is running') })
-    expect(settleSessionDelete).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    expect(settleSessionDelete).toHaveBeenCalledOnce()
-    expect(deleteSession).toHaveBeenCalledOnce()
-  })
-
-  it('falls back to Untitled in the confirmation copy when a session has an empty title', () => {
-    const request = createSnapshotStore<SessionDeleteConfirmRequest | null>({ sessionId: sid('blank-title'), displayTitle: '   ' })
-    render(
-      <SessionDeleteConfirmDialog
-        {...overlay}
-        useDeleteRequest={bindSnapshotSelector(request)}
-        settleSessionDelete={vi.fn()}
-        deleteSession={vi.fn(async () => {})}
-      />,
-    )
-    const dialog = screen.getByRole('dialog', { name: 'Delete this session permanently?' })
-    expect(dialog.textContent).toContain('“Untitled” and the subagent sessions it started will be deleted')
   })
 })
 
@@ -468,7 +399,7 @@ describe('SessionArchiveConfirmDialog', () => {
   })
 
   it('selects the singular or plural English line by item count', () => {
-    const { ask } = archiveDialog(vi.fn(async () => {}), t)
+    const { ask } = archiveDialog(vi.fn(async () => {}), tEn)
     ask([
       { kind: 'subagent', items: [{ id: 'child-1', label: 'reviewer' }] },
       { kind: 'job', items: [{ id: 'bash-1' }, { id: 'bash-2' }] },
@@ -497,19 +428,83 @@ function ToastFrame({ renderSlot }: PropsRenderSlots<'shell.overlay'>) {
   return renderSlot('shell.overlay', {})
 }
 
+describe('SessionDeleteConfirmDialog', () => {
+  /** The dialog over a test-owned request source; settling clears the request the way apply does. */
+  function deleteDialog(translate = t) {
+    const request = createSnapshotStore<SessionDeleteConfirmRequest | null>(null)
+    const settleSessionDelete = vi.fn(() => { request.set(null) })
+    const deleteSession = vi.fn<(sessionId: SessionId) => void>()
+    render(
+      <SessionDeleteConfirmDialog
+        {...overlay}
+        t={translate}
+        useDeleteRequest={bindSnapshotSelector(request)}
+        settleSessionDelete={settleSessionDelete}
+        deleteSession={deleteSession}
+      />,
+    )
+    const ask = (pending: Partial<Omit<SessionDeleteConfirmRequest, 'sessionId'>> = {}): void => {
+      act(() => { request.set({ sessionId: sid('one'), title: 'Report', blank: false, sideConversation: false, ...pending }) })
+    }
+    return { settleSessionDelete, deleteSession, ask }
+  }
+
+  it('renders nothing until a deletion is requested', () => {
+    deleteDialog()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it.each([
+    [t, 'Delete this session?', '“Report” will be permanently deleted and can’t be recovered. Any subagent sessions, side conversations, or scheduled tasks bound to this session are deleted too.', 'Cancel', 'Delete', false],
+    [tEn, 'Delete this session?', '“Report” will be permanently deleted and can’t be recovered. Any subagent sessions, side conversations, or scheduled tasks bound to this session are deleted too.', 'Cancel', 'Delete', false],
+    [t, 'Delete this side conversation?', '“Report” will be permanently deleted and can’t be recovered. Its subagent sessions and any scheduled tasks bound to it are deleted too; the main conversation it came from is not affected.', 'Cancel', 'Delete', true],
+    [tEn, 'Delete this side conversation?', '“Report” will be permanently deleted and can’t be recovered. Its subagent sessions and any scheduled tasks bound to it are deleted too; the main conversation it came from is not affected.', 'Cancel', 'Delete', true],
+  ] as const)('names the Session and the cascade, then closes before the deletion settles', (translate, title, description, cancel, action, sideConversation) => {
+    const { settleSessionDelete, deleteSession, ask } = deleteDialog(translate)
+    ask({ sideConversation })
+    const dialog = screen.getByRole('dialog', { name: title })
+    expect(dialog.textContent).toContain(description)
+    expect(screen.getByRole('button', { name: cancel })).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: action }))
+    expect(settleSessionDelete).toHaveBeenCalledOnce()
+    expect(deleteSession).toHaveBeenCalledExactlyOnceWith(sid('one'))
+    expect(callOrder(settleSessionDelete)).toBeLessThan(callOrder(deleteSession))
+    expect(dialog.isConnected).toBe(false)
+  })
+
+  it.each([
+    [{ title: '', blank: false }, '“Untitled” will be permanently deleted'],
+    [{ title: '', blank: true }, '“New Session” will be permanently deleted'],
+  ] as const)('names a Session without a title as its row does', (pending, description) => {
+    const { ask } = deleteDialog(tEn)
+    ask(pending)
+    expect(screen.getByRole('dialog', { name: 'Delete this session?' }).textContent).toContain(description)
+  })
+
+  it('cancels with Cancel or Escape without deleting', () => {
+    const { settleSessionDelete, deleteSession, ask } = deleteDialog()
+    ask()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    ask()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(settleSessionDelete).toHaveBeenCalledTimes(2)
+    expect(deleteSession).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
 describe('RowActionToast', () => {
   it('adds the archive filter action when the display mapping supplies no actions', () => {
     const instance = createWorkspaceViewStore().create()
     const dismissToast = vi.fn()
     const showArchived = vi.fn()
     const filter = { label: 'Show archived', onClick: showArchived }
-    const renderFactorySlotMock = vi.fn(() => null)
-    const renderFactorySlot: ArchiveToastEntryProps['renderFactorySlot'] = renderFactorySlotMock
+    const renderFactorySlot = vi.fn<ArchiveToastEntryProps['renderFactorySlot']>(() => null)
     render(<ArchiveToastEntry {...standard} kind="archived" sessionId={ROW.sessionId} seq={1}
       t={t} useStore={bindSnapshotSelector(instance.store)} actions={instance.actions}
       dismissToast={dismissToast} renderFactorySlot={renderFactorySlot}
       display={() => ({ text: 'Archived', tone: 'success' })} filterAction={() => filter} />)
-    expect(renderFactorySlotMock).toHaveBeenCalledWith('workspace.toast.content', {
+    expect(renderFactorySlot).toHaveBeenCalledWith('workspace.toast.content', {
       text: 'Archived', tone: 'success', actions: [filter], seq: 1, onDone: dismissToast,
     })
   })
@@ -517,8 +512,6 @@ describe('RowActionToast', () => {
   /** The notice surface over a test-owned notice source; dismissal clears the notice the way apply does. */
   async function toastSurface(
     viewState: { archivedFilter?: 'default' | 'show' | 'only' } = { archivedFilter: 'default' },
-    // English is the only toast language, so the translation a case names is not used.
-    _translate?: PropsLocale<'workspace'>['t'],
   ) {
     const toast = createSnapshotStore<RowToastState | null>(null)
     const instance = createWorkspaceViewStore().create()
@@ -535,6 +528,7 @@ describe('RowActionToast', () => {
     const runtime = await SlotTestRuntime.create()
     onTestFinished(() => runtime.dispose())
     const locale = new LocaleRuntime(runtime.ctx)
+    locale.setLocale('en')
     locale.register('workspace', { en })
     runtime.ctx.provide('locale', locale)
     runtime.slots.installLocale(locale)
@@ -559,17 +553,17 @@ describe('RowActionToast', () => {
     const notify = (notice: RowToast): void => {
       act(() => { toast.set({ ...notice, seq: ++seq }) })
     }
-    return { dismissToast, undoArchive, showArchived, openForkSource, notify, view }
+    return { dismissToast, undoArchive, showArchived, openForkSource, notify, locale, view }
   }
 
-  it('updates the archive filter action without restarting the same notice', async () => {
-    const { notify, view, dismissToast } = await toastSurface()
+  it('updates locale and archive actions without restarting the same notice', async () => {
+    const { notify, locale, view, dismissToast } = await toastSurface()
     vi.useFakeTimers()
     try {
       notify({ kind: 'archived', sessionId: sid('one') })
       const alert = screen.getByRole('alert')
       act(() => { vi.advanceTimersByTime(3000) })
-      act(() => { view.set({ ...view.getSnapshot(), archivedFilter: 'show' }) })
+      act(() => { locale.setLocale('en'); view.set({ ...view.getSnapshot(), archivedFilter: 'show' }) })
       expect(screen.getByRole('alert')).toBe(alert)
       expect(alert.textContent).toContain('Session archived')
       expect(screen.queryByRole('button', { name: 'filter archived sessions' })).toBeNull()
@@ -591,8 +585,8 @@ describe('RowActionToast', () => {
   it.each([
     ['zh', t, 'Open the original session to complete migration before creating a branch.', 'Open original session'],
     ['en', tEn, 'Open the original session to complete migration before creating a branch.', 'Open original session'],
-  ] as const)('keeps the %s fork notice after menu unmount and opens only on its action', async (_locale, translate, message, action) => {
-    const { dismissToast, openForkSource, notify } = await toastSurface(undefined, translate)
+  ] as const)('keeps the %s fork notice after menu unmount and opens only on its action', async (_locale, _translate, message, action) => {
+    const { dismissToast, openForkSource, notify } = await toastSurface()
     const forkSession = vi.fn((sessionId: SessionId) => { notify({ kind: 'forkRequiresOpen', sessionId }) })
     forkSession(ROW.sessionId)
 
@@ -609,21 +603,31 @@ describe('RowActionToast', () => {
   })
 
   it.each([t, tEn])('reports an unknown reading write outcome', async (translate) => {
-    const { notify } = await toastSurface(undefined, translate)
+    const { notify } = await toastSurface()
     notify({ kind: 'readingFailed' })
     expect(screen.getByRole('alert').textContent).toBe(translate('toast.readingFailed'))
   })
 
+  it.each([t, tEn])('reports each Session deletion outcome', async (translate) => {
+    const { notify } = await toastSurface()
+    notify({ kind: 'sessionDeleted' })
+    expect(screen.getByRole('alert').textContent).toBe(translate('toast.sessionDeleted'))
+    expect(screen.queryByRole('button')).toBeNull()
+    notify({ kind: 'sessionDeleteBusy' })
+    expect(screen.getByRole('alert').textContent).toBe(translate('toast.sessionDeleteBusy'))
+    notify({ kind: 'sessionDeleteFailed' })
+    expect(screen.getByRole('alert').textContent).toBe(translate('toast.sessionDeleteFailed'))
+  })
+
   it.each([t, tEn])('reports clipboard success and failure through the global toast', async (translate) => {
-    const { notify } = await toastSurface(undefined, translate)
+    const { notify } = await toastSurface()
     notify({ kind: 'sessionIdCopied' })
     expect(screen.getByRole('alert').textContent).toBe(translate('toast.sessionIdCopied'))
     notify({ kind: 'sessionIdCopyFailed' })
     expect(screen.getByRole('alert').textContent).toBe(translate('toast.sessionIdCopyFailed'))
   })
 
-  it('replaces other notices with plain shortcut fork failures and only keeps the latest', async () => {
-    const translate = t
+  it.each([t, tEn])('replaces other notices with plain shortcut fork failures and only keeps the latest', async (translate) => {
     const { dismissToast, notify } = await toastSurface()
     vi.useFakeTimers()
     try {
@@ -683,10 +687,10 @@ describe('RowActionToast', () => {
 
   it.each(['archived', 'stoppedAndArchived'] as const)('renders a %s follow-up in the same toast with undo', async (kind) => {
     const { notify, undoArchive } = await toastSurface()
-    notify({ kind, sessionId: sid('one'), message: 'Archived; the worktree will be cleaned up', tone: 'success' })
+    notify({ kind, sessionId: sid('one'), message: '\u5df2\u5f52\u6863\uff0c\u5de5\u4f5c\u6811\u5c06\u88ab\u6e05\u7406', tone: 'success' })
     expect(screen.getAllByRole('alert')).toHaveLength(1)
-    expect(screen.getByRole('alert').textContent).toContain('Archived; the worktree will be cleaned up')
-    notify({ kind, sessionId: sid('one'), message: '\u5df2\u5f52\u6863, \u5de5\u4f5c\u6811\u6e05\u7406\u5931\u8d25', tone: 'warning' })
+    expect(screen.getByRole('alert').textContent).toContain('\u5df2\u5f52\u6863\uff0c\u5de5\u4f5c\u6811\u5c06\u88ab\u6e05\u7406')
+    notify({ kind, sessionId: sid('one'), message: '\u5df2\u5f52\u6863\uff0c\u5de5\u4f5c\u6811\u6e05\u7406\u5931\u8d25', tone: 'warning' })
     expect(screen.getAllByRole('alert')).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: 'undo' }))
     expect(undoArchive).toHaveBeenCalledWith(sid('one'))
@@ -716,7 +720,7 @@ describe('RowActionToast', () => {
     const { dismissToast, showArchived, notify } = await toastSurface()
     notify({ kind: 'workspaceSessionsArchived', count: 3 })
     expect(screen.getByRole('alert').textContent).toBe('Archived 3 sessions. You can filter archived sessions')
-    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'undo' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'filter archived sessions' }))
     expect(dismissToast).toHaveBeenCalledOnce()
     expect(showArchived).toHaveBeenCalledOnce()
@@ -742,7 +746,7 @@ describe('RowActionToast', () => {
     [{ kind: 'workspaceSessionsActive', count: 2 } as const, '2 sessions are still running. Stop them and try again.'],
     [{ kind: 'workspaceSessionsArchiveFailed' } as const, 'Archive failed. Try again later.'],
   ])('renders the Workspace archive notice %o in English', async (notice, text) => {
-    const { notify } = await toastSurface(undefined, tEn)
+    const { notify } = await toastSurface()
     notify(notice)
     expect(screen.getByRole('alert').textContent).toBe(text)
   })

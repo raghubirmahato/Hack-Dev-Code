@@ -1,25 +1,47 @@
 diff --git a/build/src/McpContext.js b/build/src/McpContext.js
-index 7d342c6f72f8cd4edb382cf67dc9fb5584426064..de79a95ae757f0de191e3d0dc34b8d2afbfee124 100644
+index 7d342c6f72f8cd4edb382cf67dc9fb5584426064..4111dea7b18d1a4d8dd60d7654a4a266875e5a04 100644
 --- a/build/src/McpContext.js
 +++ b/build/src/McpContext.js
-@@ -217,6 +217,7 @@ export class McpContext {
+@@ -14,6 +14,7 @@ import { ServiceWorkerConsoleCollector } from './collectors/ServiceWorkerCollect
+ import { Locator, } from './third_party/index.js';
+ import { listPages } from './tools/pages.js';
+ import { CLOSE_PAGE_ERROR } from './tools/ToolDefinition.js';
++import { downloads } from './utils/downloads.js';
+ import { getTempFilePath, resolveCanonicalPath } from './utils/files.js';
+ import { isAllowedUrl } from './utils/url.js';
+ // Page ids are handed out from a process-wide counter so they stay unique
+@@ -60,6 +61,9 @@ export class McpContext {
+         this.#serviceWorkerConsoleCollector = new ServiceWorkerConsoleCollector(this.browser);
+     }
+     async #init() {
++        // The page a download came from is looked up when it begins, by the frame Chrome names.
++        await downloads.watch(this.browser._connection, frameId => this.getPages().find(({ pptrPage }) => !pptrPage.isClosed()
++            && pptrPage.frames().some(frame => frame._id === frameId)));
+         await this.createPagesSnapshot();
+         const workers = await this.createExtensionServiceWorkersSnapshot();
+         await this.#serviceWorkerConsoleCollector.init(workers);
+@@ -217,6 +221,8 @@ export class McpContext {
              page = await this.browser.newPage({ background });
          }
          const mcpPage = await this.#createMcpPage(page);
 +        mcpPage.mayLeave = true;
++        mcpPage.mine = true;
          await this.createPagesSnapshot();
          this.selectPage(mcpPage);
          return mcpPage;
-@@ -399,7 +400,7 @@ export class McpContext {
+@@ -399,7 +405,10 @@ export class McpContext {
                  sourceMaps: this.#options.sourceMaps,
              });
              this.#mcpPages.set(page, mcpPage);
 -            await mcpPage.init();
++            // Each private context tells of its own downloads.
++            const contextId = page.target()._getTargetInfo?.().browserContextId;
++            if (contextId !== undefined) void downloads.listen(contextId);
 +            await Promise.race([mcpPage.init(), new Promise(resolve => setTimeout(resolve, 3000))]);
          }
          return mcpPage;
      }
-@@ -409,7 +410,8 @@ export class McpContext {
+@@ -409,7 +418,8 @@ export class McpContext {
          // Prune orphaned #mcpPages entries (pages that no longer exist).
          const currentPages = new Set(allPages);
          for (const [page, mcpPage] of this.#mcpPages) {
@@ -29,7 +51,7 @@ index 7d342c6f72f8cd4edb382cf67dc9fb5584426064..de79a95ae757f0de191e3d0dc34b8d2a
                  mcpPage.dispose();
                  this.#mcpPages.delete(page);
              }
-@@ -432,8 +434,24 @@ export class McpContext {
+@@ -432,8 +442,24 @@ export class McpContext {
          }
          return pages.map(p => p.pptrPage);
      }
@@ -56,19 +78,21 @@ index 7d342c6f72f8cd4edb382cf67dc9fb5584426064..de79a95ae757f0de191e3d0dc34b8d2a
                  page.url().startsWith('devtools://')) {
                  return false;
 diff --git a/build/src/McpPage.js b/build/src/McpPage.js
-index 13eb306aea9d516c1e06f4d40a6a61f83bfada11..922553dfb1f1a1957d4173b1e98890bfbedfe57e 100644
+index 13eb306aea9d516c1e06f4d40a6a61f83bfada11..c12793ae44b1477cf0cef8cd9ed9911a23350ff1 100644
 --- a/build/src/McpPage.js
 +++ b/build/src/McpPage.js
-@@ -130,6 +130,8 @@ export class McpPage {
+@@ -130,6 +130,10 @@ export class McpPage {
      // Metadata
      isolatedContextName;
      #devtoolsUniverse;
 +    /** Whether the work here may leave this page: a tab opened with new_page, or one chosen with select_page. */
 +    mayLeave = false;
++    /** Whether this tab was opened with new_page, so that whatever it downloads belongs to the work here. */
++    mine = false;
      // Dialog
      #dialog;
      #dialogHandler;
-@@ -152,6 +154,8 @@ export class McpPage {
+@@ -152,6 +156,8 @@ export class McpPage {
              this.#dialog = dialog;
          };
          page.on('dialog', this.#dialogHandler);
@@ -77,7 +101,7 @@ index 13eb306aea9d516c1e06f4d40a6a61f83bfada11..922553dfb1f1a1957d4173b1e98890bf
          this.networkCollector = new NetworkCollector(page);
          this.consoleCollector = new ConsoleCollector(page, collect => {
              return {
-@@ -196,7 +200,24 @@ export class McpPage {
+@@ -196,7 +202,24 @@ export class McpPage {
      get devtoolsUniverse() {
          return this.#devtoolsUniverse;
      }
@@ -103,20 +127,21 @@ index 13eb306aea9d516c1e06f4d40a6a61f83bfada11..922553dfb1f1a1957d4173b1e98890bf
      }
      clearDialog() {
 diff --git a/build/src/McpResponse.js b/build/src/McpResponse.js
-index d7f419e89eb44e0095108da1ec848bb47586f4d8..abb756d591ef81cd5c7c0309d7c6524b09590737 100644
+index d7f419e89eb44e0095108da1ec848bb47586f4d8..a25f28ad2c201e3415a50c948f4ce0dff693a0ef 100644
 --- a/build/src/McpResponse.js
 +++ b/build/src/McpResponse.js
-@@ -10,6 +10,9 @@ import { NetworkFormatter } from './formatters/NetworkFormatter.js';
+@@ -10,6 +10,10 @@ import { NetworkFormatter } from './formatters/NetworkFormatter.js';
  import { SnapshotFormatter } from './formatters/SnapshotFormatter.js';
  import { UncaughtError } from './collectors/PageCollector.js';
  import { TextSnapshot } from './TextSnapshot.js';
++import { downloads } from './utils/downloads.js';
 +import { humanCheck } from './utils/humanCheck.js';
-+import { pageChanges } from './utils/pageChanges.js';
++import { NO_CHANGES, pageChanges } from './utils/pageChanges.js';
 +import { signInForms } from './utils/signInForms.js';
  import { DevTools, getToonEncode, getGcfEncode } from './third_party/index.js';
  import { handleDialog, listPages } from './tools/pages.js';
  import { getInsightOutput, getTraceSummary, } from './processors/PerformanceTrace.js';
-@@ -21,6 +24,10 @@ export class McpResponse {
+@@ -21,6 +25,10 @@ export class McpResponse {
      #includeExtensionServiceWorkers = false;
      #includeExtensionPages = false;
      #snapshotParams;
@@ -127,7 +152,7 @@ index d7f419e89eb44e0095108da1ec848bb47586f4d8..abb756d591ef81cd5c7c0309d7c6524b
      #attachedNetworkRequestId;
      #attachedNetworkRequestOptions;
      #attachedConsoleMessageId;
-@@ -75,6 +82,10 @@ export class McpResponse {
+@@ -75,6 +83,10 @@ export class McpResponse {
              this.#includeExtensionPages = value;
          }
      }
@@ -138,7 +163,7 @@ index d7f419e89eb44e0095108da1ec848bb47586f4d8..abb756d591ef81cd5c7c0309d7c6524b
      includeSnapshot(params) {
          this.#snapshotParams = params ?? {
              verbose: false,
-@@ -276,19 +287,30 @@ export class McpResponse {
+@@ -276,19 +288,30 @@ export class McpResponse {
          if (this.#includePages) {
              await context.createPagesSnapshot();
          }
@@ -170,7 +195,7 @@ index d7f419e89eb44e0095108da1ec848bb47586f4d8..abb756d591ef81cd5c7c0309d7c6524b
              return result.filename;
          }
          else {
-@@ -307,6 +329,7 @@ export class McpResponse {
+@@ -307,6 +330,7 @@ export class McpResponse {
              requestId: this.#attachedNetworkRequestId,
              requestIdResolver: req => this.getNetworkRequestStableId(req),
              fetchData: true,
@@ -178,19 +203,22 @@ index d7f419e89eb44e0095108da1ec848bb47586f4d8..abb756d591ef81cd5c7c0309d7c6524b
              requestFilePath: this.#attachedNetworkRequestOptions?.requestFilePath,
              responseFilePath: this.#attachedNetworkRequestOptions?.responseFilePath,
              saveFile: (data, filename, extension) => context.saveFile(data, filename, extension),
-@@ -690,6 +713,11 @@ Call ${handleDialog.name} to handle it before continuing.`);
+@@ -690,6 +714,14 @@ Call ${handleDialog.name} to handle it before continuing.`);
                  response.push(`- ${report}`);
              }
          }
++        const news = downloads.news();
++        response.push(...news.lines);
 +        if (this.#changes !== undefined) {
-+            response.push(this.#changes);
++            // A click that started a download did what it should, although the page looks the same.
++            if (!news.began || this.#changes !== NO_CHANGES) response.push(this.#changes);
 +            if (this.#check !== undefined) response.push(this.#check);
 +            else if (this.#signIn?.note !== undefined && /textbox/.test(this.#changes)) response.push(this.#signIn.note);
 +        }
          if (data.snapshot) {
              if (typeof data.snapshot === 'string') {
                  response.push(`Saved snapshot to ${data.snapshot}.`);
-@@ -700,7 +728,9 @@ Call ${handleDialog.name} to handle it before continuing.`);
+@@ -700,7 +732,9 @@ Call ${handleDialog.name} to handle it before continuing.`);
                  response.push('## Latest page snapshot');
                  response.push(compactEncode
                      ? compactEncode(structuredContent.snapshot)
@@ -201,6 +229,42 @@ index d7f419e89eb44e0095108da1ec848bb47586f4d8..abb756d591ef81cd5c7c0309d7c6524b
              }
          }
          if (this.#heapSnapshotOptions?.include) {
+diff --git a/build/src/ToolHandler.js b/build/src/ToolHandler.js
+index aa3ad699c5ece3d96098a42a5a8010b1763703bc..aa2a8324ba099fccc79df27d309d5c8b38179f03 100644
+--- a/build/src/ToolHandler.js
++++ b/build/src/ToolHandler.js
+@@ -10,6 +10,7 @@ import { zod } from './third_party/index.js';
+ import { labels } from './tools/categories.js';
+ import { categoryToFlagName } from './config/category-options.js';
+ import { pageIdSchema } from './tools/ToolDefinition.js';
++import { downloads } from './utils/downloads.js';
+ import { logger } from './utils/logger.js';
+ import { fileURLToPath, pathToFileURL } from 'node:url';
+ import { isLocalhost } from './utils/url.js';
+@@ -198,15 +199,18 @@ export class ToolHandler {
+                     if (this.tool.blockedByDialog) {
+                         page.throwIfDialogOpen();
+                     }
+-                    await this.tool.handler({
++                    await downloads.during(page, () => this.tool.handler({
+                         params,
+                         page,
+-                    }, response, context);
++                    }, response, context));
+                 }
+                 else {
+-                    await this.tool.handler({
+-                        params,
+-                    }, response, context);
++                    const work = () => this.tool.handler({ params }, response, context);
++                    // These work in a page too, although it is not handed to them here.
++                    const at = ['evaluate_script', 'download_file'].includes(this.tool.name)
++                        ? context.getPages().find(page => params.pageId === undefined ? context.isPageSelected(page) : page.id === params.pageId)
++                        : undefined;
++                    await (at === undefined ? work() : downloads.during(at, work));
+                 }
+             }
+             catch (err) {
 diff --git a/build/src/browser.js b/build/src/browser.js
 index 889b9e6bacef50a802ffff8e6cc29b32a601689f..5001052879a63ed261fefb3de2320603ec57e9a3 100644
 --- a/build/src/browser.js
@@ -601,20 +665,215 @@ index 0000000000000000000000000000000000000000..5561ff0b8ef2fbcbe1af04cc6b59c5f5
 +        if (listeners.length > 0) response.appendResponseLine(`${events.length} events:\n${events.map(event => JSON.stringify(hideSecrets(event)).slice(0, 1_000)).join('\n').slice(0, 20_000)}`);
 +    },
 +});
+diff --git a/build/src/tools/downloads.js b/build/src/tools/downloads.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..4a800d66005c9dd0a8c3feb8dc98b488994b6ec7
+--- /dev/null
++++ b/build/src/tools/downloads.js
+@@ -0,0 +1,188 @@
++/** Hack Dev Code: fetch one file with the sign-ins of the browser, and follow what is on its way. */
++import path from 'node:path';
++import { zod } from '../third_party/index.js';
++import { downloads as log, moveDownload, shownAddress } from '../utils/downloads.js';
++import { throwIfCovered } from '../utils/covered.js';
++import { humanCheck, throwIfHumanCheck } from '../utils/humanCheck.js';
++import { closeEmptyTab, loadProblem } from '../utils/pageLoading.js';
++import { ToolCategory } from './categories.js';
++import { defineTool } from './ToolDefinition.js';
++/** Below the time after which the caller gives up on a call. */
++const MOST_WAIT_MS = 45_000;
++const BEGIN_MS = 10_000;
++/** How long a site may prepare a file before it sends anything. */
++const ANSWER_MS = 35_000;
++/** When a call answers at the latest, also when the site or the page took long before: the caller waits for a minute. */
++const MOST_CALL_MS = 50_000;
++const MOST_BYTES = 50_000_000;
++const saveAsSchema = zod.string().optional().describe('Where the file belongs: a folder (one that exists, or a path ending in / to make it) or a whole file name. Any folder this work may write to; choose the one the task needs. Nothing is overwritten. Without it the file stays in the download folder');
++const waitSchema = zod.number().int().min(0).max(MOST_WAIT_MS).optional();
++/** Have a page save an address itself, which works with what only that page can read. */
++const saveFrom = (page, url) => page.evaluate((url) => {
++    const link = document.createElement('a');
++    link.href = url ?? location.href;
++    link.download = '';
++    (document.body ?? document.documentElement).append(link);
++    link.click();
++    link.remove();
++}, url);
++const fileNameOf = (url) => {
++    try { return decodeURIComponent(new URL(url).pathname.split('/').at(-1)).replace(/[\\/:*?"<>|]/g, '_') || 'file'; }
++    catch { return 'file'; }
++};
++/** Save what a tab shows when it is a file and not a web page. */
++async function saveShown(tab, context) {
++    const page = tab.pptrPage;
++    const { type, title, asks } = await page.evaluate(() => ({
++        type: document.contentType, title: document.title, asks: document.querySelector('input[type=password]') !== null,
++    }));
++    if (/html/i.test(type)) {
++        const check = await humanCheck(page);
++        throw new Error(check !== undefined
++            ? `No file came: the site first checks that a human is visiting. ${check}`
++            : `This is a web page${title === '' ? '' : ` ("${title.slice(0, 80)}")`} and not a file${asks ? '; it asks for a sign-in, so sign in on it first and try again' : '. Open it with new_page, and pass the uid of its download link or button'}.`);
++    }
++    const expected = log.expect(page);
++    await saveFrom(page);
++    const record = await expected.within(3_000);
++    if (record !== undefined) return record;
++    // A site can forbid its page to save anything. What is shown may be kept all the same, through an empty tab.
++    const loaded = tab.networkCollector.getData(true).findLast(request => request.isNavigationRequest() && request.url() === page.url());
++    const body = await loaded?.response()?.buffer().catch(() => undefined)
++        // Chrome kept no copy of what came; a plain text is on the page as it was.
++        ?? (/^text\/plain/i.test(type) ? Buffer.from(await page.evaluate(() => document.body.textContent)) : undefined);
++    if (body === undefined || body.length > MOST_BYTES) return undefined;
++    const before = context.getSelectedMcpPage();
++    const blank = await context.newPage(true);
++    const again = log.expect(blank.pptrPage);
++    await blank.pptrPage.evaluate((content, type, name) => {
++        const link = document.createElement('a');
++        link.href = URL.createObjectURL(new Blob([Uint8Array.from(atob(content), letter => letter.charCodeAt(0))], { type }));
++        link.download = name;
++        link.click();
++    }, Buffer.from(body).toString('base64'), type, fileNameOf(page.url()));
++    const saved = await again.within(BEGIN_MS);
++    if (saved !== undefined) await log.settled(saved, 1_500);
++    await closeEmptyTab(context, blank, before);
++    return saved;
++}
++/** Open an address in a tab of its own, which goes again when the file is on its way. */
++async function fetchAddress(url, page, context) {
++    if (/^(blob|data):/i.test(url)) {
++        // Only the page that made it can read it.
++        const expected = log.expect(page.pptrPage);
++        await saveFrom(page.pptrPage, url);
++        return expected.within(BEGIN_MS);
++    }
++    if (!/^https?:\/\//i.test(url)) throw new Error('url must be a whole address that begins with https://, http://, blob: or data:.');
++    const from = page.pptrPage.url();
++    const tab = await context.newPage(true);
++    try {
++        const expected = log.expect(tab.pptrPage);
++        let problem;
++        await Promise.race([
++            tab.pptrPage.goto(url, { timeout: ANSWER_MS, ...(/^https?:/i.test(from) ? { referer: from, referrerPolicy: 'strict-origin-when-cross-origin' } : {}) })
++                .catch((error) => { problem = error; }),
++            expected.begun,
++        ]);
++        const record = await expected.within(problem === undefined ? 0 : 1_500);
++        if (record !== undefined) return record;
++        if (/timeout/i.test(problem?.message ?? '')) {
++            throw new Error(`No file came from ${url} within ${ANSWER_MS / 1000} seconds, and its tab was closed. The site may still be preparing it: open the address with new_page, where the tab stays open and a download that begins later is told of.`);
++        }
++        if (problem !== undefined) throw new Error(loadProblem(problem, url, tab).replace(/;? ?[Tt]he tab is open\.?$/, '.'));
++        return await saveShown(tab, context);
++    }
++    finally {
++        // Chrome goes on with a download after its tab is closed.
++        await closeEmptyTab(context, tab, page);
++    }
++}
++async function report(response, record, saveAs) {
++    if (saveAs !== undefined) {
++        const target = path.resolve(saveAs) + (/[\\/]$/.test(saveAs) ? path.sep : '');
++        if (record.state === 'finished') await moveDownload(record, target);
++        else if (record.state === 'running') record.target = target;
++    }
++    response.appendResponseLine(log.describe(record));
++    if (record.state === 'running' && record.target !== undefined) response.appendResponseLine(`When it is finished it goes to ${record.target}.`);
++}
++export const downloadFile = defineTool({
++    name: 'download_file',
++    description: 'Download one file with the browser\'s sign-ins and wait for it: from an address (url), by clicking its link or button (uid), or, without both, the file this page shows, such as a PDF or a picture. Pass saveAs to put it in the folder the task needs. Answers with the path it was saved to. Files are never opened.',
++    annotations: { category: ToolCategory.NETWORK, readOnlyHint: false },
++    schema: {
++        url: zod.string().optional().describe('Address of the file; https, http, blob or data'),
++        pageId: zod.number().optional().describe('The page that has the uid, shows the file, or made the blob address; the selected page when omitted'),
++        uid: zod.string().optional().describe('The uid of the link or button that starts the download'),
++        saveAs: saveAsSchema,
++        wait_ms: waitSchema.describe('How long to wait for it to finish; 30000 when omitted. It goes on afterwards'),
++    },
++    blockedByDialog: false,
++    // Hack Dev Code checks saveAs against what this work may write before the call arrives.
++    verifyFilesSchema: {},
++    handler: async (request, response, context) => {
++        const { params } = request;
++        const began = Date.now();
++        const page = params.pageId === undefined ? context.getSelectedMcpPage() : context.getPageById(params.pageId);
++        response.setPage(page);
++        // A page stands still while its dialog is open; another address can be fetched all the same.
++        if (!/^https?:/i.test(params.url ?? '')) page.throwIfDialogOpen();
++        if (params.url !== undefined && params.uid !== undefined) throw new Error('Pass either url or uid, not both.');
++        let record;
++        if (params.uid !== undefined) {
++            const handle = await page.getElementByUid(params.uid);
++            const expected = log.expect(page.pptrPage);
++            try {
++                await throwIfHumanCheck(handle);
++                await throwIfCovered(handle, params.uid);
++                const result = await page.waitForEventsAfterAction(async () => { await handle.asLocator().click(); });
++                record = await expected.within(BEGIN_MS);
++                response.attachWaitForResult(result);
++            }
++            finally {
++                expected.stop();
++                await handle.dispose().catch(() => undefined);
++            }
++            if (record === undefined) {
++                response.appendResponseLine('The element was clicked, and no download began within 10 seconds. The answer shows what changed on the page; the site may need one more step there. A download that begins later is told of in the next answer.');
++                response.includeChanges?.();
++                return;
++            }
++        }
++        else record = params.url === undefined ? await saveShown(page, context) : await fetchAddress(params.url, page, context);
++        if (record === undefined) throw new Error('No download began within 10 seconds. Chrome may be waiting for the person, or the site does not give this file away.');
++        if (params.saveAs !== undefined && record.state === 'running') record.target = path.resolve(params.saveAs) + (/[\\/]$/.test(params.saveAs) ? path.sep : '');
++        await log.settled(record, Math.min(params.wait_ms ?? 30_000, Math.max(began + MOST_CALL_MS - Date.now(), 1_000)));
++        await report(response, record, params.saveAs);
++    },
++});
++export const downloadList = defineTool({
++    name: 'downloads',
++    description: 'The downloads of this work, also those that another tool started: state, size, speed and path, newest first. With wait_ms wait for one (id) or all to finish; call again when one still runs. cancel stops one; saveAs moves one to the folder where it belongs, at once or when it is finished.',
++    annotations: { category: ToolCategory.NETWORK, readOnlyHint: false },
++    schema: {
++        id: zod.string().optional().describe('One download, such as d3; the newest first when omitted'),
++        wait_ms: waitSchema.describe('Wait up to this long'),
++        cancel: zod.boolean().optional().describe('Stop the download with this id'),
++        saveAs: saveAsSchema,
++    },
++    blockedByDialog: false,
++    // Hack Dev Code checks saveAs against what this work may write before the call arrives.
++    verifyFilesSchema: {},
++    handler: async (request, response) => {
++        const { id, wait_ms: wait, cancel, saveAs } = request.params;
++        const record = id === undefined ? undefined : log.records.find(one => one.id === id);
++        if (id !== undefined && record === undefined) throw new Error(`There is no download ${id}. Call downloads without an id to see all.`);
++        if (record === undefined && (cancel === true || saveAs !== undefined)) throw new Error('Pass the id of the download to cancel or move.');
++        if (cancel === true) await log.cancel(record);
++        else if (wait !== undefined) await log.settled(record ?? log.records, wait);
++        if (record !== undefined) {
++            await report(response, record, saveAs);
++            response.appendResponseLine(`From ${shownAddress(record.url)}`);
++            return;
++        }
++        const shown = log.records.toReversed();
++        response.appendResponseLine(shown.length === 0 ? 'Nothing was downloaded in this work.' : shown.slice(0, 20).map(one => log.describe(one)).join('\n'));
++    },
++});
 diff --git a/build/src/tools/input.js b/build/src/tools/input.js
-index 23ee82092c831bb7352778aaaed73f117dce6447..1b28069f064399732ed992df33e8dcf5d1f5e620 100644
+index 23ee82092c831bb7352778aaaed73f117dce6447..cb52063e7943033e715b8475d9e9b43dcf73d8ff 100644
 --- a/build/src/tools/input.js
 +++ b/build/src/tools/input.js
-@@ -60,6 +60,8 @@ import { parseKey } from '../utils/keyboard.js';
+@@ -60,6 +60,9 @@ import { parseKey } from '../utils/keyboard.js';
  import { logger } from '../utils/logger.js';
  import { ToolCategory } from './categories.js';
  import { definePageTool } from './ToolDefinition.js';
 +import { throwIfHumanCheck, throwIfHumanCheckAt, throwIfHumanCheckFocused } from '../utils/humanCheck.js';
++import { throwIfCovered } from '../utils/covered.js';
 +import { signInState } from './savedSignIn.js';
  const dblClickSchema = zod
      .boolean()
      .optional()
-@@ -74,10 +76,85 @@ const submitKeySchema = zod
+@@ -74,10 +77,52 @@ const submitKeySchema = zod
      .describe('Optional key to press after typing. E.g., "Enter", "Tab", "Escape"');
  function handleActionError(error, uid) {
      logger?.('failed to act using a locator', error);
@@ -626,39 +885,6 @@ index 23ee82092c831bb7352778aaaed73f117dce6447..1b28069f064399732ed992df33e8dcf5
          cause: error,
      });
  }
-+/** Refuse a click that something lying over the element, such as a cookie banner, would receive. */
-+async function throwIfCovered(handle, uid) {
-+    const cover = await handle.evaluate(async (el) => {
-+        if (!(el instanceof Element)) return null;
-+        // Ancestry as the person sees it: through shadow roots and into the slots they show.
-+        const up = node => node.assignedSlot ?? node.parentNode ?? node.host;
-+        const within = (node, other) => {
-+            for (let at = node; at; at = up(at)) if (at === other) return true;
-+            return false;
-+        };
-+        const test = () => {
-+            // The first line of a link that wraps, as the click does.
-+            const box = [...el.getClientRects()].find(rect => rect.width >= 1 && rect.height >= 1) ?? el.getBoundingClientRect();
-+            const x = box.x + box.width / 2, y = box.y + box.height / 2;
-+            if (box.width === 0 || box.height === 0 || x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return undefined;
-+            const hit = el.getRootNode().elementFromPoint?.(x, y) ?? el.ownerDocument.elementFromPoint(x, y);
-+            if (hit === null || within(hit, el) || within(el, hit)) return null;
-+            const label = hit.closest('label');
-+            return label !== null && label.control === el ? null : hit;
-+        };
-+        let hit = test();
-+        if (hit === null) return null;
-+        el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-+        await new Promise(resolve => setTimeout(resolve, 60));
-+        hit = test();
-+        if (!hit) return null;
-+        const text = (hit.getAttribute('aria-label') ?? hit.innerText ?? '').trim().replace(/\s+/g, ' ').slice(0, 80);
-+        return `<${hit.tagName.toLowerCase()}>${text === '' ? '' : ` "${text}"`}`;
-+    }).catch(() => null);
-+    if (cover) {
-+        throw new Error(`Element with uid ${uid} lies under ${cover}, which would get the click. Close or answer that first.`);
-+    }
-+}
 +/** Text fields that take their whole text at once. */
 +const isTextField = handle => handle.evaluate(el => el instanceof HTMLTextAreaElement || el.isContentEditable
 +    || (el instanceof HTMLInputElement && ['text', 'search', 'email', 'url', 'tel', 'password', ''].includes(el.type)));
@@ -701,7 +927,7 @@ index 23ee82092c831bb7352778aaaed73f117dce6447..1b28069f064399732ed992df33e8dcf5
  async function selectNativeSelectOption(handle) {
      const env_1 = { stack: [], error: void 0, hasError: false };
      try {
-@@ -140,6 +217,8 @@ export const click = definePageTool({
+@@ -140,6 +185,8 @@ export const click = definePageTool({
              const aXNode = request.page.getAXNodeByUid(uid);
              const shouldSelectNativeOption = !request.params.dblClick && aXNode?.role === 'option';
              try {
@@ -710,7 +936,7 @@ index 23ee82092c831bb7352778aaaed73f117dce6447..1b28069f064399732ed992df33e8dcf5
                  const result = await request.page.waitForEventsAfterAction(async () => {
                      if (shouldSelectNativeOption &&
                          (await selectNativeSelectOption(handle))) {
-@@ -156,6 +235,7 @@ export const click = definePageTool({
+@@ -156,6 +203,7 @@ export const click = definePageTool({
                  if (request.params.includeSnapshot) {
                      response.includeSnapshot();
                  }
@@ -718,7 +944,7 @@ index 23ee82092c831bb7352778aaaed73f117dce6447..1b28069f064399732ed992df33e8dcf5
              }
              catch (error) {
                  handleActionError(error, uid);
-@@ -179,8 +259,8 @@ export const clickAt = definePageTool({
+@@ -179,8 +227,8 @@ export const clickAt = definePageTool({
          conditions: ['experimentalVision'],
      },
      schema: {
@@ -729,7 +955,7 @@ index 23ee82092c831bb7352778aaaed73f117dce6447..1b28069f064399732ed992df33e8dcf5
          dblClick: dblClickSchema,
          includeSnapshot: includeSnapshotSchema,
      },
-@@ -188,8 +268,10 @@ export const clickAt = definePageTool({
+@@ -188,8 +236,10 @@ export const clickAt = definePageTool({
      verifyFilesSchema: {},
      handler: async (request, response) => {
          const page = request.page;
@@ -741,7 +967,7 @@ index 23ee82092c831bb7352778aaaed73f117dce6447..1b28069f064399732ed992df33e8dcf5
                  count: request.params.dblClick ? 2 : 1,
              });
          });
-@@ -200,6 +282,7 @@ export const clickAt = definePageTool({
+@@ -200,6 +250,7 @@ export const clickAt = definePageTool({
          if (request.params.includeSnapshot) {
              response.includeSnapshot();
          }
@@ -749,7 +975,7 @@ index 23ee82092c831bb7352778aaaed73f117dce6447..1b28069f064399732ed992df33e8dcf5
      },
  });
  export const hover = definePageTool({
-@@ -231,6 +314,7 @@ export const hover = definePageTool({
+@@ -231,6 +282,7 @@ export const hover = definePageTool({
                  if (request.params.includeSnapshot) {
                      response.includeSnapshot();
                  }
@@ -757,7 +983,7 @@ index 23ee82092c831bb7352778aaaed73f117dce6447..1b28069f064399732ed992df33e8dcf5
              }
              catch (error) {
                  handleActionError(error, uid);
-@@ -286,17 +370,44 @@ async function selectOption(handle, aXNode, value) {
+@@ -286,17 +338,44 @@ async function selectOption(handle, aXNode, value) {
          }
      }
      if (!optionFound) {
@@ -803,7 +1029,7 @@ index 23ee82092c831bb7352778aaaed73f117dce6447..1b28069f064399732ed992df33e8dcf5
              const aXNode = page.getAXNodeByUid(uid);
              // We assume that combobox needs to be handled as select if it has
              // role='combobox' and option children.
-@@ -319,6 +430,9 @@ async function fillFormElement(uid, value, context, page) {
+@@ -319,6 +398,9 @@ async function fillFormElement(uid, value, context, page) {
                          throw new Error(`Checkboxes, radio boxes and toggles require "true" or "false" value, but ${value} was used`);
                      }
                  }
@@ -813,7 +1039,7 @@ index 23ee82092c831bb7352778aaaed73f117dce6447..1b28069f064399732ed992df33e8dcf5
                  else {
                      // Increase timeout for longer input values.
                      const timeoutPerChar = 10; // ms
-@@ -360,13 +474,17 @@ export const fill = definePageTool({
+@@ -360,13 +442,17 @@ export const fill = definePageTool({
      handler: async (request, response, context) => {
          const page = request.page;
          const result = await page.waitForEventsAfterAction(async () => {
@@ -831,7 +1057,7 @@ index 23ee82092c831bb7352778aaaed73f117dce6447..1b28069f064399732ed992df33e8dcf5
      },
  });
  export const typeText = definePageTool({
-@@ -385,13 +503,15 @@ export const typeText = definePageTool({
+@@ -385,13 +471,15 @@ export const typeText = definePageTool({
      handler: async (request, response) => {
          const page = request.page;
          const result = await page.waitForEventsAfterAction(async () => {
@@ -848,7 +1074,7 @@ index 23ee82092c831bb7352778aaaed73f117dce6447..1b28069f064399732ed992df33e8dcf5
      },
  });
  export const drag = definePageTool({
-@@ -414,6 +534,8 @@ export const drag = definePageTool({
+@@ -414,6 +502,8 @@ export const drag = definePageTool({
              const fromHandle = __addDisposableResource(env_7, await request.page.getElementByUid(request.params.from_uid), false);
              const toHandle = __addDisposableResource(env_7, await request.page.getElementByUid(request.params.to_uid), false);
              const result = await request.page.waitForEventsAfterAction(async () => {
@@ -857,7 +1083,7 @@ index 23ee82092c831bb7352778aaaed73f117dce6447..1b28069f064399732ed992df33e8dcf5
                  await fromHandle.drag(toHandle);
                  await new Promise(resolve => setTimeout(resolve, 50));
                  await toHandle.drop(fromHandle);
-@@ -423,6 +545,7 @@ export const drag = definePageTool({
+@@ -423,6 +513,7 @@ export const drag = definePageTool({
              if (request.params.includeSnapshot) {
                  response.includeSnapshot();
              }
@@ -865,7 +1091,7 @@ index 23ee82092c831bb7352778aaaed73f117dce6447..1b28069f064399732ed992df33e8dcf5
          }
          catch (e_7) {
              env_7.error = e_7;
-@@ -458,16 +581,25 @@ export const fillForm = definePageTool({
+@@ -458,16 +549,25 @@ export const fillForm = definePageTool({
      handler: async (request, response, context) => {
          const page = request.page;
          let lastResult = {};
@@ -893,7 +1119,7 @@ index 23ee82092c831bb7352778aaaed73f117dce6447..1b28069f064399732ed992df33e8dcf5
      },
  });
  export const uploadFile = definePageTool({
-@@ -522,6 +654,7 @@ export const uploadFile = definePageTool({
+@@ -522,6 +622,7 @@ export const uploadFile = definePageTool({
              if (request.params.includeSnapshot) {
                  response.includeSnapshot();
              }
@@ -901,7 +1127,7 @@ index 23ee82092c831bb7352778aaaed73f117dce6447..1b28069f064399732ed992df33e8dcf5
              response.appendResponseLine(`File uploaded from ${filePaths.join(', ')}.`);
          }
          catch (e_8) {
-@@ -552,6 +685,7 @@ export const pressKey = definePageTool({
+@@ -552,6 +653,7 @@ export const pressKey = definePageTool({
          const page = request.page;
          const tokens = parseKey(request.params.key);
          const [key, ...modifiers] = tokens;
@@ -909,7 +1135,7 @@ index 23ee82092c831bb7352778aaaed73f117dce6447..1b28069f064399732ed992df33e8dcf5
          const result = await page.waitForEventsAfterAction(async () => {
              const heldModifiers = [];
              try {
-@@ -575,6 +709,7 @@ export const pressKey = definePageTool({
+@@ -575,6 +677,7 @@ export const pressKey = definePageTool({
          if (request.params.includeSnapshot) {
              response.includeSnapshot();
          }
@@ -944,10 +1170,20 @@ index c872330123003e38d3e253e4c3e9dcee4cdd34a1..ea84c4f61ce3a767a6b94b65416d03ec
                  responseFilePath: request.params.responseFilePath,
              });
 diff --git a/build/src/tools/pages.js b/build/src/tools/pages.js
-index d0d5bfce06542905d1dd828f88c14c47595a2ca0..b2fe483089afda4790d1d36c4198c9d561548f41 100644
+index d0d5bfce06542905d1dd828f88c14c47595a2ca0..76c8162cf4c05f401965ab59afc435d9bd51365c 100644
 --- a/build/src/tools/pages.js
 +++ b/build/src/tools/pages.js
-@@ -46,6 +46,7 @@ export const selectPage = defineTool({
+@@ -6,6 +6,9 @@
+ import { zod } from '../third_party/index.js';
+ import { logger } from '../utils/logger.js';
+ import { validateUrl } from '../utils/url.js';
++import { downloads } from '../utils/downloads.js';
++import { closeEmptyTab, fileInstead } from '../utils/pageLoading.js';
++import { NOTHING_TO_WAIT_FOR } from '../utils/WaitForHelper.js';
+ import { ToolCategory } from './categories.js';
+ import { CLOSE_PAGE_ERROR, definePageTool, defineTool, timeoutSchema, } from './ToolDefinition.js';
+ export const listPages = defineTool(args => {
+@@ -46,6 +49,7 @@ export const selectPage = defineTool({
      verifyFilesSchema: {},
      handler: async (request, response, context) => {
          const page = context.getPageById(request.params.pageId);
@@ -955,22 +1191,7 @@ index d0d5bfce06542905d1dd828f88c14c47595a2ca0..b2fe483089afda4790d1d36c4198c9d5
          context.selectPage(page);
          response.setIncludePages(true);
          response.setListThirdPartyDeveloperTools();
-@@ -85,6 +86,14 @@ export const closePage = defineTool({
-         response.setListThirdPartyDeveloperTools();
-     },
- });
-+/** What a page that did not finish loading means for the next step. */
-+function loadProblem(error, url) {
-+    const why = error instanceof Error ? error.message : String(error);
-+    if (/timeout/i.test(why)) return `${url} is open and still loading. Work on it as it is: take a snapshot to see what is there.`;
-+    if (/ERR_ABORTED/.test(why)) return `${url} did not open as a page. It probably started a download, or the site stopped the navigation; the tab is open.`;
-+    if (/ERR_INVALID_AUTH_CREDENTIALS|ERR_HTTP_RESPONSE_CODE_FAILURE/.test(why)) return `${url} asks for a user name and password in Chrome's own window, or answered with an error: ${why}. The tab is open.`;
-+    return `Unable to open ${url}: ${why}. The tab is open.`;
-+}
- export const newPage = defineTool(args => {
-     return {
-         name: 'new_page',
-@@ -98,7 +107,7 @@ export const newPage = defineTool(args => {
+@@ -98,7 +102,7 @@ export const newPage = defineTool(args => {
              background: zod
                  .boolean()
                  .optional()
@@ -979,21 +1200,32 @@ index d0d5bfce06542905d1dd828f88c14c47595a2ca0..b2fe483089afda4790d1d36c4198c9d5
              isolatedContext: zod
                  .string()
                  .optional()
-@@ -114,11 +123,11 @@ export const newPage = defineTool(args => {
+@@ -114,12 +118,19 @@ export const newPage = defineTool(args => {
                  javascriptEvaluation: args?.javascriptEvaluation,
                  categoryExtensions: args?.categoryExtensions,
              });
 -            const page = await context.newPage(request.params.background, request.params.isolatedContext);
++            const before = context.getPages().find(page => context.isPageSelected(page));
 +            const page = await context.newPage(request.params.background ?? true, request.params.isolatedContext);
++            const { timeout, url } = request.params;
++            const expected = downloads.expect(page.pptrPage);
++            let problem;
              await page.waitForEventsAfterAction(async () => {
-                 await page.pptrPage.goto(request.params.url, {
-                     timeout: request.params.timeout,
+-                await page.pptrPage.goto(request.params.url, {
+-                    timeout: request.params.timeout,
 -                });
-+                }).catch((error) => { response.appendResponseLine(loadProblem(error, request.params.url)); });
-             }, { timeout: request.params.timeout });
+-            }, { timeout: request.params.timeout });
++                await page.pptrPage.goto(url, { timeout }).catch((error) => { problem = error; });
++                return problem === undefined ? undefined : NOTHING_TO_WAIT_FOR;
++            }, { timeout });
++            if (await fileInstead(problem, expected, page, url, response) !== undefined) {
++                response.appendResponseLine(`${url} is a file and not a page, so it is downloaded and its empty tab was closed.`);
++                await closeEmptyTab(context, page, before);
++            }
              response.setIncludePages(true);
              response.setListThirdPartyDeveloperTools();
-@@ -167,6 +176,10 @@ export const navigatePage = definePageTool(args => {
+         },
+@@ -167,6 +178,10 @@ export const navigatePage = definePageTool(args => {
              if (!request.params.type && !request.params.url) {
                  throw new Error('Either URL or a type is required.');
              }
@@ -1004,15 +1236,42 @@ index d0d5bfce06542905d1dd828f88c14c47595a2ca0..b2fe483089afda4790d1d36c4198c9d5
              if (!request.params.type) {
                  request.params.type = 'url';
              }
-@@ -194,7 +207,7 @@ export const navigatePage = definePageTool(args => {
+@@ -181,6 +196,8 @@ export const navigatePage = definePageTool(args => {
+                 const { identifier } = await page.pptrPage.evaluateOnNewDocument(request.params.initScript);
+                 initScriptId = identifier;
+             }
++            const expected = downloads.expect(page.pptrPage);
++            let problem;
+             try {
+                 const action = request.params.handleBeforeUnload ?? 'accept';
+                 const result = await page.waitForEventsAfterAction(async () => {
+@@ -194,7 +211,8 @@ export const navigatePage = definePageTool(args => {
                                  response.appendResponseLine(`Successfully navigated to ${request.params.url}.`);
                              }
                              catch (error) {
 -                                response.appendResponseLine(`Unable to navigate in the selected page: ${error.message}.`);
-+                                response.appendResponseLine(loadProblem(error, request.params.url));
++                                problem = error;
++                                return NOTHING_TO_WAIT_FOR;
                              }
                              break;
                          case 'back':
+@@ -232,12 +250,16 @@ export const navigatePage = definePageTool(args => {
+                     timeout: request.params.timeout,
+                     handleDialog: { beforeunload: action },
+                 });
++                if (await fileInstead(problem, expected, page, request.params.url, response) !== undefined) {
++                    response.appendResponseLine(`${request.params.url} is a file and not a page, so it is downloaded and the tab stays where it was.`);
++                }
+                 if (result.dialogHandled) {
+                     response.appendResponseLine(`${action === 'dismiss' ? 'Dismissed' : 'Accepted'} a beforeunload dialog.`);
+                     page.clearDialog();
+                 }
+             }
+             finally {
++                expected.stop();
+                 if (initScriptId) {
+                     await page.pptrPage
+                         .removeScriptToEvaluateOnNewDocument(initScriptId)
 diff --git a/build/src/tools/savedSignIn.js b/build/src/tools/savedSignIn.js
 new file mode 100644
 index 0000000000000000000000000000000000000000..483cc871feac46ce00d04c35c80ccf3f7d51855a
@@ -1336,32 +1595,47 @@ index ad170fc27f686c712afc81c5c5645d5eb76290a1..767dff10563bbde828ed8ddeaad37bba
                  if (request.params.uid) {
                      response.appendResponseLine(`Took a screenshot of node with uid "${request.params.uid}".`);
 diff --git a/build/src/tools/tools.js b/build/src/tools/tools.js
-index 6b58f1cbb21370585a5c1e8768da7d3f00fb3fdf..d45ae7c12f8636ab0d5d9ce705455b15d220ecb8 100644
+index 6b58f1cbb21370585a5c1e8768da7d3f00fb3fdf..20fc1ac903d1dfe7b875ac018e78e9e53f3d5080 100644
 --- a/build/src/tools/tools.js
 +++ b/build/src/tools/tools.js
-@@ -7,6 +7,8 @@ import * as consoleTools from './console.js';
+@@ -7,6 +7,9 @@ import * as consoleTools from './console.js';
  import * as emulationTools from './emulation.js';
  import * as extensionTools from './extensions.js';
  import * as inputTools from './input.js';
 +import * as devkitTools from './devkit.js';
++import * as downloadTools from './downloads.js';
 +import { useSavedSignIn } from './savedSignIn.js';
  import * as lighthouseTools from './lighthouse.js';
  import * as memoryTools from './memory.js';
  import * as networkTools from './network.js';
-@@ -28,6 +30,8 @@ export const createTools = (args) => {
+@@ -28,6 +31,9 @@ export const createTools = (args) => {
              ...Object.values(emulationTools),
              ...Object.values(extensionTools),
              ...Object.values(inputTools),
 +            useSavedSignIn,
 +            ...Object.values(devkitTools),
++            ...Object.values(downloadTools),
              ...Object.values(lighthouseTools),
              ...Object.values(memoryTools),
              ...Object.values(networkTools),
 diff --git a/build/src/utils/WaitForHelper.js b/build/src/utils/WaitForHelper.js
-index fae3eeaecbeb3e8be1dc17e00cfc6b39271fa80f..363feb2423914072800ddc96a1137ddf23bfadca 100644
+index fae3eeaecbeb3e8be1dc17e00cfc6b39271fa80f..4da6b0ff88be220181e0378ab738723b19c712f6 100644
 --- a/build/src/utils/WaitForHelper.js
 +++ b/build/src/utils/WaitForHelper.js
-@@ -152,12 +152,29 @@ export class WaitForHelper {
+@@ -55,7 +55,12 @@ var __disposeResources = (this && this.__disposeResources) || (function (Suppres
+     var e = new Error(message);
+     return e.name = "SuppressedError", e.error = error, e.suppressed = suppressed, e;
+ });
++import { downloads } from './downloads.js';
+ import { logger } from './logger.js';
++/** What an action returns when the page it asked for will not come, so that nothing is waited for. */
++export const NOTHING_TO_WAIT_FOR = Symbol('nothing to wait for');
++/** How long a small file has to arrive, so that one answer can name it. */
++const SMALL_FILE_MS = 1_500;
+ export class WaitForHelper {
+     #abortController = new AbortController();
+     #page;
+@@ -152,12 +157,31 @@ export class WaitForHelper {
              });
          });
      }
@@ -1372,14 +1646,16 @@ index fae3eeaecbeb3e8be1dc17e00cfc6b39271fa80f..363feb2423914072800ddc96a1137ddf
      async waitForEventsAfterAction(action, options) {
 +        const client = this.#page._client();
 +        await client.send('Page.startScreencast', { format: 'jpeg', quality: 10, maxWidth: 64, maxHeight: 64 }).catch(() => undefined);
++        const download = downloads.expect(this.#page);
 +        try {
-+            return await this.#waitForEventsAfterAction(action, options);
++            return await this.#waitForEventsAfterAction(action, options, download);
 +        }
 +        finally {
++            download.stop();
 +            void client.send('Page.stopScreencast').catch(() => undefined);
 +        }
 +    }
-+    async #waitForEventsAfterAction(action, options) {
++    async #waitForEventsAfterAction(action, options, download) {
          if (this.#abortController.signal.aborted) {
              throw new Error("Can't re-use a WaitForHelper");
          }
@@ -1391,12 +1667,12 @@ index fae3eeaecbeb3e8be1dc17e00cfc6b39271fa80f..363feb2423914072800ddc96a1137ddf
              if (!options?.handleDialog) {
                  return;
              }
-@@ -244,7 +261,12 @@ export class WaitForHelper {
+@@ -244,7 +268,12 @@ export class WaitForHelper {
              logger?.(error);
          });
          try {
 -            await action();
-+            const acting = Promise.resolve(action()).then(() => false);
++            const acting = Promise.resolve(action()).then(result => result === NOTHING_TO_WAIT_FOR);
 +            acting.catch(() => undefined);
 +            if (await Promise.race([acting, dialogOpened.promise])) {
 +                this.#abortController.abort();
@@ -1405,6 +1681,304 @@ index fae3eeaecbeb3e8be1dc17e00cfc6b39271fa80f..363feb2423914072800ddc96a1137ddf
          }
          catch (error) {
              // Clear up pending promises
+@@ -263,8 +292,11 @@ export class WaitForHelper {
+         try {
+             // Only await navigation if one was actually initiated; otherwise, the
+             // pending waitForNavigation promise will be cancelled when this.#abortController aborts.
+-            if (navigationStarted) {
+-                await navigationFinished;
++            // A link to a file asks for a navigation that never comes.
++            const file = navigationStarted ? await Promise.race([navigationFinished.then(() => undefined), download.begun]) : undefined;
++            if (file !== undefined) {
++                await downloads.settled(file, SMALL_FILE_MS);
++                return this.#getResult();
+             }
+             if (this.#dialogDetected) {
+                 return this.#getResult();
+diff --git a/build/src/utils/covered.js b/build/src/utils/covered.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..fc84e648940ba661417ead101b2b1d36406c8d8a
+--- /dev/null
++++ b/build/src/utils/covered.js
+@@ -0,0 +1,34 @@
++/** Hack Dev Code: what lies over an element. */
++/** Refuse a click that something lying over the element, such as a cookie banner, would receive. */
++export async function throwIfCovered(handle, uid) {
++    const cover = await handle.evaluate(async (el) => {
++        if (!(el instanceof Element)) return null;
++        // Ancestry as the person sees it: through shadow roots and into the slots they show.
++        const up = node => node.assignedSlot ?? node.parentNode ?? node.host;
++        const within = (node, other) => {
++            for (let at = node; at; at = up(at)) if (at === other) return true;
++            return false;
++        };
++        const test = () => {
++            // The first line of a link that wraps, as the click does.
++            const box = [...el.getClientRects()].find(rect => rect.width >= 1 && rect.height >= 1) ?? el.getBoundingClientRect();
++            const x = box.x + box.width / 2, y = box.y + box.height / 2;
++            if (box.width === 0 || box.height === 0 || x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return undefined;
++            const hit = el.getRootNode().elementFromPoint?.(x, y) ?? el.ownerDocument.elementFromPoint(x, y);
++            if (hit === null || within(hit, el) || within(el, hit)) return null;
++            const label = hit.closest('label');
++            return label !== null && label.control === el ? null : hit;
++        };
++        let hit = test();
++        if (hit === null) return null;
++        el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
++        await new Promise(resolve => setTimeout(resolve, 60));
++        hit = test();
++        if (!hit) return null;
++        const text = (hit.getAttribute('aria-label') ?? hit.innerText ?? '').trim().replace(/\s+/g, ' ').slice(0, 80);
++        return `<${hit.tagName.toLowerCase()}>${text === '' ? '' : ` "${text}"`}`;
++    }).catch(() => null);
++    if (cover) {
++        throw new Error(`Element with uid ${uid} lies under ${cover}, which would get the click. Close or answer that first.`);
++    }
++}
+diff --git a/build/src/utils/downloads.js b/build/src/utils/downloads.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..5f5dc64ea6e65b19ee20a61f4af0305e724fd3f8
+--- /dev/null
++++ b/build/src/utils/downloads.js
+@@ -0,0 +1,238 @@
++/**
++ * Hack Dev Code: what became of every file the work in this browser downloads. Chrome saves a file as the person set it
++ * up; here it is only asked to tell of it, so the folder, the name and the questions of the person stay as they are. A
++ * download counts when it came from a tab this server opened, or from another tab while a tool acted in it; anything else is
++ * the person's own and is neither kept nor shown.
++ */
++import { constants } from 'node:fs';
++import fs from 'node:fs/promises';
++import path from 'node:path';
++const MOST_RECORDS = 100;
++const MOST_OPENERS = 500;
++/** How long after a tool a download in a tab of the person still counts as its doing. */
++const ACTED_MS = 3_000;
++/** How long nothing may happen before the answer says that somebody may have to act. */
++const STILL_MS = 10_000;
++const PROGRAMS = /\.(exe|msi|msix|bat|cmd|ps1|sh|vbs|js|jar|scr|com|lnk|app|dmg|pkg|deb|rpm|appimage|run|apk)$/i;
++export const NOT_RUN = 'It is a program or script; it was not opened or run.';
++export function sizeText(bytes) {
++    if (!(bytes >= 0)) return 'unknown size';
++    if (bytes < 1000) return `${bytes} bytes`;
++    const units = ['KB', 'MB', 'GB', 'TB'];
++    let value = bytes / 1000, unit = 0;
++    for (; value >= 1000 && unit < units.length - 1; unit += 1) value /= 1000;
++    return `${value >= 100 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
++}
++/** An address without what may hold a key: the query of a link, or the content of a data: address. */
++export function shownAddress(url) {
++    if (/^(data|blob):/i.test(url)) return `${/^[^,;]{0,60}/.exec(url)[0]}…`;
++    return url.replace(/[?#].*$/s, '').replace(/\/\/[^/@]*@/, '//');
++}
++export class DownloadLog {
++    records = [];
++    #next = 1;
++    #connection;
++    #find = () => undefined;
++    #openers = new Map();
++    #contexts = new Set();
++    #changed = new Set();
++    /** Until when a download in a tab counts as the doing of a tool, by page. */
++    #acted = new WeakMap();
++    #now;
++    constructor(now = Date.now) {
++        this.#now = now;
++    }
++    /**
++     * Listen to one connection; the records of the connection before are kept.
++     * `find` gives the open page that holds a frame, as { mine, pptrPage }.
++     */
++    async watch(connection, find) {
++        this.#find = find;
++        if (this.#connection === connection) return;
++        for (const record of this.records) {
++            if (record.state === 'running') this.#end(record, 'unknown');
++        }
++        this.#connection = connection;
++        this.#contexts.clear();
++        this.#openers.clear();
++        connection.on('Target.targetCreated', ({ targetInfo }) => {
++            if (targetInfo.openerId === undefined) return;
++            this.#openers.set(targetInfo.targetId, targetInfo.openerId);
++            if (this.#openers.size > MOST_OPENERS) this.#openers.delete(this.#openers.keys().next().value);
++        });
++        connection.on('Browser.downloadWillBegin', event => { this.#begin(connection, event); });
++        connection.on('Browser.downloadProgress', event => { this.#progress(connection, event); });
++        await this.listen(undefined);
++    }
++    /** Have a browser context tell of its downloads; `default` leaves the person's settings alone. */
++    async listen(browserContextId) {
++        if (this.#contexts.has(browserContextId)) return;
++        this.#contexts.add(browserContextId);
++        await this.#connection?.send('Browser.setDownloadBehavior', {
++            behavior: 'default', eventsEnabled: true, ...(browserContextId === undefined ? {} : { browserContextId }),
++        }).catch(() => { this.#contexts.delete(browserContextId); });
++    }
++    /** Count what a tool starts in a page. */
++    async during(page, work) {
++        this.#acted.set(page, Infinity);
++        try { return await work(); }
++        finally { this.#acted.set(page, this.#now() + ACTED_MS); }
++    }
++    /** The page a download belongs to. A new tab made for it is gone at once, so its opener counts. */
++    #pageOf(frameId) {
++        for (let at = frameId, step = 0; at !== undefined && step < 6; at = this.#openers.get(at), step += 1) {
++            const page = this.#find(at);
++            if (page !== undefined && (page.mine || (this.#acted.get(page) ?? 0) > this.#now())) return page;
++        }
++        return undefined;
++    }
++    #begin(connection, { frameId, guid, url, suggestedFilename }) {
++        if (connection !== this.#connection || this.records.some(record => record.guid === guid)) return;
++        const page = this.#pageOf(frameId);
++        if (page === undefined) return;
++        const now = this.#now();
++        const record = {
++            id: `d${this.#next++}`, guid, url, name: suggestedFilename || 'file', state: 'running', received: 0, total: 0, path: undefined,
++            startedAt: now, changedAt: now, page, told: undefined,
++        };
++        this.records.push(record);
++        if (this.records.length > MOST_RECORDS) this.records.splice(this.records.findIndex(({ state }) => state !== 'running'), 1);
++        this.#notify(record, true);
++    }
++    #progress(connection, { guid, totalBytes, receivedBytes, state, filePath }) {
++        const record = connection === this.#connection ? this.records.find(one => one.guid === guid && one.state === 'running') : undefined;
++        if (record === undefined) return;
++        if (receivedBytes !== record.received) record.changedAt = this.#now();
++        record.received = receivedBytes;
++        record.total = totalBytes;
++        if (state === 'completed') {
++            record.path = filePath;
++            if (filePath !== undefined) record.name = path.basename(filePath);
++            if (record.target === undefined || filePath === undefined) this.#end(record, 'finished');
++            // It counts as finished once it is where it belongs; when that fails it stays where it arrived.
++            else void moveDownload(record, record.target).catch((error) => { record.problem = error.message; })
++                .finally(() => { this.#end(record, 'finished'); });
++        }
++        else if (state === 'canceled') this.#end(record, record.cancelling ? 'cancelled' : 'failed');
++        else this.#notify(record, false);
++    }
++    #end(record, state) {
++        record.state = state;
++        record.endedAt = this.#now();
++        this.#notify(record, false);
++    }
++    #notify(record, began) {
++        for (const listener of [...this.#changed]) listener(record, began);
++    }
++    /**
++     * Notice the next download that `page` starts, itself or through a tab it opens.
++     * `within(ms)` gives its record, or undefined when none began in time.
++     */
++    expect(page) {
++        const begun = Promise.withResolvers();
++        const listener = (record, began) => { if (began && record.page.pptrPage === page) done(record); };
++        const done = (record) => {
++            this.#changed.delete(listener);
++            begun.resolve(record);
++        };
++        this.#changed.add(listener);
++        return {
++            begun: begun.promise,
++            within: async (ms) => {
++                const timer = setTimeout(() => { done(undefined); }, ms);
++                try { return await begun.promise; }
++                finally { clearTimeout(timer); }
++            },
++            stop: () => { done(undefined); },
++        };
++    }
++    /** Wait until none of the records runs, for at most `ms`. */
++    async settled(records, ms) {
++        const waiting = [records].flat();
++        const runs = () => waiting.some(record => record.state === 'running');
++        if (!runs()) return;
++        await new Promise((resolve) => {
++            const end = () => {
++                clearTimeout(timer);
++                this.#changed.delete(listener);
++                resolve();
++            };
++            const listener = () => { if (!runs()) end(); };
++            const timer = setTimeout(end, ms);
++            this.#changed.add(listener);
++        });
++    }
++    async cancel(record) {
++        if (record.state !== 'running') return;
++        record.cancelling = true;
++        await this.#connection.send('Browser.cancelDownload', { guid: record.guid });
++        await this.settled(record, 3_000);
++    }
++    /** One line on a download, as it stands now. */
++    describe(record) {
++        record.told = record.state;
++        const title = `Download ${record.id}: ${record.name}`;
++        if (record.state === 'finished') {
++            return `${title} finished, ${sizeText(record.received)}, saved as ${record.path ?? 'a file whose place Chrome does not tell'}.${record.problem === undefined ? '' : ` It could not be put in ${record.target}: ${record.problem}`}${PROGRAMS.test(record.name) ? ` ${NOT_RUN}` : ''}`;
++        }
++        if (record.state === 'cancelled') return `${title} was cancelled.`;
++        if (record.state === 'unknown') {
++            return `${title}: unknown, because the connection to the browser ended. The file may still arrive in Chrome's download folder; look there before starting it again.`;
++        }
++        if (record.state === 'failed') {
++            if (record.received > 0 && record.received < record.total) return `${title} failed: the connection broke after ${sizeText(record.received)} of ${sizeText(record.total)}. Try it once more.`;
++            return `${title} failed: Chrome stopped it without giving a reason; the site may have refused it, or the person cancelled it.`;
++        }
++        const seconds = Math.max((this.#now() - record.startedAt) / 1000, .1);
++        const speed = record.received / seconds;
++        const amount = record.total > 0
++            ? `${Math.floor(record.received / record.total * 100)}% of ${sizeText(record.total)}`
++            : `${sizeText(record.received)} so far`;
++        if (this.#now() - record.changedAt > STILL_MS) {
++            return record.total > 0 && record.received >= record.total
++                ? `${title} has arrived but is not saved. Chrome is probably waiting for the person: it may ask where to save the file, or warn about it. Do not look for a way around that; go on with other work, or tell the person.`
++                : `${title} is running, ${amount}, but nothing came for ${Math.round((this.#now() - record.changedAt) / 1000)} s. The site may be slow, or Chrome waits for the person: it may ask where to save the file, or whether the site may download several. Do not click again.`;
++        }
++        const left = record.total > 0 && speed > 0 ? (record.total - record.received) / speed : undefined;
++        return `${title} is running, ${amount}${record.received > 0 ? `, ${sizeText(speed)}/s` : ''}${left === undefined ? '' : left > 90 ? `, about ${Math.round(left / 60)} min left` : `, about ${Math.ceil(left)} s left`}. `
++            + `Nothing is wrong: call downloads with id ${record.id} and wait_ms, or go on with other work. Do not click again.`;
++    }
++    /** What the next answer should say: downloads that began, and those that ended since they were told of. */
++    news() {
++        const fresh = this.records.filter(record => record.told !== record.state);
++        return { began: fresh.some(record => record.told === undefined), lines: fresh.map(record => this.describe(record)) };
++    }
++}
++/** Put an arrived download at `target`, a file or a folder, beside what is there already and never over it. */
++export async function moveDownload(record, target) {
++    if (record.path === undefined) throw new Error(`Chrome does not tell where download ${record.id} is, so it cannot be moved.`);
++    const from = record.path;
++    const folder = /[\\/]$/.test(target) || await fs.stat(target).then(stat => stat.isDirectory(), () => false);
++    const wanted = folder ? path.join(target, path.basename(from)) : target;
++    if (path.resolve(wanted) === path.resolve(from)) return from;
++    await fs.mkdir(path.dirname(wanted), { recursive: true });
++    const { dir, name, ext } = path.parse(wanted);
++    for (let copy = 0; copy < 1000; copy += 1) {
++        const file = path.join(dir, `${name}${copy === 0 ? '' : ` (${copy})`}${ext}`);
++        try {
++            // A link fails when the name is taken; another drive needs a copy.
++            await fs.link(from, file).catch(async (error) => {
++                if (error.code === 'EEXIST') throw error;
++                await fs.copyFile(from, file, constants.COPYFILE_EXCL);
++            });
++        }
++        catch (error) {
++            if (error.code !== 'EEXIST') throw error;
++            continue;
++        }
++        await fs.rm(from, { force: true }).catch(() => undefined);
++        record.path = file;
++        record.name = path.basename(file);
++        record.problem = undefined;
++        record.target = undefined;
++        return file;
++    }
++    throw new Error(`There are too many files named like ${wanted}.`);
++}
++/** The downloads of this server, which outlive a connection to the browser. */
++export const downloads = new DownloadLog();
 diff --git a/build/src/utils/humanCheck.js b/build/src/utils/humanCheck.js
 new file mode 100644
 index 0000000000000000000000000000000000000000..8a9ea88ee3c5d8930b6a7cc393b64c546dfaede0
@@ -1496,10 +2070,10 @@ index 0000000000000000000000000000000000000000..8a9ea88ee3c5d8930b6a7cc393b64c54
 +}
 diff --git a/build/src/utils/pageChanges.js b/build/src/utils/pageChanges.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..c933800d41ed12248f86b0fd3553b66db1261408
+index 0000000000000000000000000000000000000000..07764f6ca575d7862de3310b8c6f00d80815e762
 --- /dev/null
 +++ b/build/src/utils/pageChanges.js
-@@ -0,0 +1,36 @@
+@@ -0,0 +1,37 @@
 +/**
 + * Hack Dev Code: what an action changed on the page, as the lines of the page text that are new or gone. It saves the
 + * extra look at the whole page that would otherwise follow nearly every click.
@@ -1507,6 +2081,7 @@ index 0000000000000000000000000000000000000000..c933800d41ed12248f86b0fd3553b66d
 +const MOST_LINES = 60;
 +/** Focus moves with every click and says nothing about the outcome. */
 +const bare = line => line.trim().replace(/ (focusable|focused)\b/g, '');
++export const NO_CHANGES = 'Nothing on the page has changed yet.';
 +export function pageChanges(before, after) {
 +    const old = new Map();
 +    for (const line of before.split('\n')) {
@@ -1525,7 +2100,7 @@ index 0000000000000000000000000000000000000000..c933800d41ed12248f86b0fd3553b66d
 +    const idOf = line => /uid=(\S+)/.exec(line)?.[1];
 +    const shown = new Set(fresh.map(idOf));
 +    const gone = [...old].filter(([key, left]) => left > 0 && key.startsWith('uid=') && !shown.has(idOf(key))).map(([key]) => key);
-+    if (fresh.length === 0 && gone.length === 0) return 'Nothing on the page has changed yet.';
++    if (fresh.length === 0 && gone.length === 0) return NO_CHANGES;
 +    const parts = [];
 +    if (fresh.length > 0) {
 +        parts.push(`New or changed on the page:\n${fresh.slice(0, MOST_LINES).join('\n')}${fresh.length > MOST_LINES ? `\n… ${fresh.length - MOST_LINES} more lines; take_snapshot shows all` : ''}`);
@@ -1535,6 +2110,46 @@ index 0000000000000000000000000000000000000000..c933800d41ed12248f86b0fd3553b66d
 +        parts.push(`Gone: ${gone.slice(0, 12).map(line => line.replace(/^uid=\S+ /, '').slice(0, 80)).join('; ')}${gone.length > 12 ? ` and ${gone.length - 12} more` : ''}`);
 +    }
 +    return parts.join('\n');
++}
+diff --git a/build/src/utils/pageLoading.js b/build/src/utils/pageLoading.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..dc3e2d4f50a8e3fbf2f0cc84706c7ae7765e3ed7
+--- /dev/null
++++ b/build/src/utils/pageLoading.js
+@@ -0,0 +1,34 @@
++/** Hack Dev Code: what follows when an address does not open as a page. */
++import { downloads } from './downloads.js';
++/** What a page that did not finish loading means for the next step. */
++export function loadProblem(error, url, page) {
++    const why = error instanceof Error ? error.message : String(error);
++    if (/timeout/i.test(why)) return `${url} is open and still loading. Work on it as it is: take a snapshot to see what is there.`;
++    if (/ERR_ABORTED|ERR_INVALID_RESPONSE/.test(why)) {
++        const status = page?.networkCollector.getData().findLast(request => request.isNavigationRequest() && request.response() !== null)?.response().status();
++        return status >= 400
++            ? `${url} answered with the error ${status} and no page or file. The tab is open.`
++            : `${url} did not open as a page and started no download: the site sent nothing to show${status === undefined ? '' : ` (status ${status})`}, or stopped the navigation. The tab is open.`;
++    }
++    if (/ERR_INVALID_AUTH_CREDENTIALS|ERR_HTTP_RESPONSE_CODE_FAILURE/.test(why)) return `${url} asks for a user name and password in Chrome's own window, or answered with an error: ${why}. The tab is open.`;
++    return `Unable to open ${url}: ${why}. The tab is open.`;
++}
++/** Close a tab that holds nothing any more, and go back to the one before. */
++export async function closeEmptyTab(context, tab, before) {
++    if (before !== undefined && !before.pptrPage.isClosed()) context.selectPage(before);
++    else context.selectPage(context.getPages().find(page => page !== tab && !page.pptrPage.isClosed()) ?? tab);
++    if (context.isPageSelected(tab)) return;
++    // The file is on its way already; a tab that stays open does no harm.
++    await context.closePage(tab.id).catch(() => undefined);
++}
++/** Tell why an address did not open; gives the download that it turned out to be instead. */
++export async function fileInstead(problem, expected, page, url, response) {
++    if (problem === undefined) {
++        expected.stop();
++        return undefined;
++    }
++    const file = await expected.within(1_500);
++    if (file === undefined) response.appendResponseLine(loadProblem(problem, url, page));
++    else await downloads.settled(file, 1_500);
++    return file;
 +}
 diff --git a/build/src/utils/requestRules.js b/build/src/utils/requestRules.js
 new file mode 100644

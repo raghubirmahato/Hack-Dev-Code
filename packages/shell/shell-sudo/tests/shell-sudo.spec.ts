@@ -94,10 +94,10 @@ async function mount(options: { asks?: number; sudo?: 'fake' | 'missing'; saved?
   }
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(MemoryCredentials)
+  await ctx.use(MemoryCredentials)
   const credentials = ctx.credentials as MemoryCredentials
   if (options.saved !== undefined) credentials.values.set(SUDO_PASSWORD_REF, options.saved)
-  await ctx.plugin(ShellSudo, {
+  await ctx.use(ShellSudo, {
     sudoPath: options.sudo === 'missing' ? join(root, 'none', 'sudo') : sudoPath,
     runtimeRoot: root,
     procRoot: proc,

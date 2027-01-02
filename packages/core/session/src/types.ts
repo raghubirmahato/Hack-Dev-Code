@@ -13,7 +13,7 @@ import type {
   ToolResultMessage,
   ToolSchema,
   UserMessage,
-} from '@hackdevcode/dsh-llm'
+} from '@hackdevcode/dsh-llm/types'
 import type { TypertResource } from '@hackdevcode/dsh-typert-protocol'
 import type { JsonValue } from '@hackdevcode/dsh-util-values'
 import './retired-events.ts'

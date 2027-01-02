@@ -58,11 +58,11 @@ async function setup(file: unknown, answer: 'allowed-once' | 'rejected') {
   if (file !== undefined) await writeFile(join(cwd, '.mcp.json'), JSON.stringify(file))
   const ctx = new Context()
   cleanup.push(() => ctx.fiber.dispose())
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
   ctx.tools.setRoot(new NativeToolRegistry())
   const register = vi.fn(() => () => undefined)
   const approvals: { reason?: string }[] = []
@@ -74,7 +74,7 @@ async function setup(file: unknown, answer: 'allowed-once' | 'rejected') {
       return Promise.resolve(answer)
     },
   } as never)
-  await ctx.plugin(Workspace, { fileName: '.mcp.json', namePrefix: 'workspace-' })
+  await ctx.use(Workspace, { fileName: '.mcp.json', namePrefix: 'workspace-' })
   const agent = { session: { header: { origin: 'user' } } } as never as Agent
   await ctx.parallel('agent/created', { agent, source: 'startup' } as never)
   const tools = (): string[] => ctx.tools.getAll(agent).map(tool => tool.name)

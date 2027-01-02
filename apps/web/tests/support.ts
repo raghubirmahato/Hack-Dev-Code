@@ -322,6 +322,50 @@ export async function scrollIntoView(target: Locator): Promise<void> {
 }
 
 /**
+ * Check a dialog whose content is taller than the window: the card stays
+ * inside the window with every action in view, each pinned line stays between
+ * the card's top edge and the actions, and the last line, hidden at first,
+ * scrolls into the card above the pinned lines and the actions.
+ * @param page - page showing the dialog.
+ * @param dialog - the open dialog, with its content at the top.
+ * @param lastLine - last line of the dialog's scrolling content.
+ * @param actions - the dialog's footer buttons.
+ * @param pinned - lines pinned at the bottom of the content, in view while it scrolls.
+ */
+export async function assertDialogActionsStayInView(
+  page: Page,
+  dialog: Locator,
+  lastLine: Locator,
+  actions: readonly Locator[],
+  pinned: readonly Locator[] = [],
+): Promise<void> {
+  const boxOf = async (target: Locator) => {
+    const box = await target.boundingBox()
+    if (box === null) throw new Error('assertDialogActionsStayInView: a measured part of the dialog is not rendered')
+    return box
+  }
+  const layout = async () => {
+    const [card, line, buttons, lines] = await Promise.all([
+      boxOf(dialog), boxOf(lastLine), Promise.all(actions.map(boxOf)), Promise.all(pinned.map(boxOf)),
+    ])
+    const cardBottom = card.y + card.height
+    const actionsTop = Math.min(...buttons.map(box => box.y))
+    // A pinned line is opaque, so a last line behind it is as hidden as one below the actions.
+    const visibleBottom = Math.min(actionsTop, ...lines.map(box => box.y))
+    return {
+      cardInWindow: card.y >= 0 && cardBottom <= page.viewportSize()!.height,
+      actionsInCard: buttons.every(box => box.y >= card.y && box.y + box.height <= cardBottom),
+      pinnedInView: lines.every(box => box.y >= card.y && box.y + box.height <= actionsTop),
+      lastLineInView: line.y >= card.y && line.y + line.height <= visibleBottom,
+    }
+  }
+  const inView = { cardInWindow: true, actionsInCard: true, pinnedInView: true }
+  await expect.poll(layout).toEqual({ ...inView, lastLineInView: false })
+  await scrollIntoView(lastLine)
+  await expect.poll(layout).toEqual({ ...inView, lastLineInView: true })
+}
+
+/**
  * Detect a read of older Session events in a browser request.
  * @param request - Request observed by Playwright.
  * @returns whether the caller supplied the backwards pagination cursor.
@@ -412,6 +456,23 @@ export function probeFreePort(): Promise<number> {
 }
 
 /**
+ * Wait until the frame and the Plugins workspace have observed the current viewport width: the frame
+ * mounts the sidebar drawer below 768px, and the Plugins workspace switches to its compact layout at
+ * the same boundary. `page.setViewportSize` resolves before both independent updates commit, so the
+ * previous layout's boxes can report zero width or hide controls that the settled layout shows.
+ * @param page - page showing the Plugins panel whose current viewport is settling.
+ * @returns after both responsive updates have committed.
+ */
+export async function settleResponsiveLayout(page: Page): Promise<void> {
+  await page.waitForFunction(() => {
+    const narrow = window.innerWidth < 768
+    const workspace = document.querySelector('[data-plugin-panel] [data-plugin-body] > [data-compact]')
+    return (document.querySelector('[data-sidebar-drawer]') !== null) === narrow
+      && (workspace !== null) === narrow
+  })
+}
+
+/**
  * Open collapsed mobile navigation before using a sidebar action.
  * @param page - browser page with the mounted sidebar.
  * @param locale - current UI language.
@@ -423,7 +484,7 @@ export async function revealNavigationDrawer(page: Page, locale: 'en' | 'zh' | '
   const closed = page.locator('[data-sidebar-drawer][data-sidebar-collapsed]')
   if (await closed.count() === 0) return
   await page.locator('[data-shell-leading]').getByRole('button', {
-    name: { en: 'Open sidebar', zh: 'Open sidebar', ja: '\u30b5\u30a4\u30c9\u30d0ー\u3092\u958b\u304f', de: 'Seitenleiste öffnen' }[locale], exact: true,
+    name: { en: 'Open sidebar', zh: 'Open sidebar', ja: '\u30b5\u30a4\u30c9\u30d0\u30fc\u3092\u958b\u304f', de: 'Seitenleiste öffnen' }[locale], exact: true,
   }).click()
   await closed.waitFor({ state: 'detached' })
 }
@@ -449,7 +510,7 @@ export async function connectFreshWorkspace(page: Page, root: string, name = 'wo
   mkdirSync(join(root, name), { recursive: true })
   await revealNavigationDrawer(page, 'en')
   await page.getByRole('button', { name: 'Add workspace', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Select Workspace Directory' })
+  const dialog = page.getByRole('dialog', { name: 'Select folder' })
   await dialog.waitFor({ timeout: 10_000 })
   await dialog.getByRole('button', { name: 'Edit path' }).click()
   const pathInput = dialog.getByRole('textbox', { name: 'Edit path' })
@@ -485,6 +546,20 @@ export async function connectFreshWorkspaceZh(page: Page, root: string, name = '
   await dialog.getByRole('button', { name: 'Open', exact: true }).click()
   const editable = modelAvailable ? '[contenteditable="true"]' : ''
   await page.locator(`[data-composer-input]${editable}`).waitFor({ timeout: 15_000 })
+}
+
+/**
+ * Wait for the composer draft's height transition to finish before sampling
+ * layout geometry that assumes the composer box is stable.
+ * @param page - the scenario page.
+ */
+export async function settleComposerHeight(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const inputs = [...document.querySelectorAll<HTMLElement>('[data-composer-input]')]
+    const scroll = inputs.at(-1)?.closest<HTMLElement>('[data-input-scroll]')
+    if (scroll === null || scroll === undefined) return
+    await Promise.all(scroll.getAnimations().map(animation => animation.finished.catch(() => undefined)))
+  })
 }
 
 /**
@@ -593,7 +668,7 @@ export function credentialOnboardingStarted(page: Page): Promise<Request> {
  * @param locale - current UI language.
  */
 export async function openSettings(page: Page, locale: 'en' | 'zh' | 'ja'): Promise<void> {
-  const labels = { en: ['Account menu', 'Settings'], zh: ['\u8d26\u53f7\u83dc\u5355', 'Settings'], ja: ['\u30a2\u30ab\u30a6\u30f3\u30c8\u30e1\u30cb\u30e5ー', '\u8a2d\u5b9a'] } as const
+  const labels = { en: ['Account menu', 'Settings'], zh: ['\u8d26\u53f7\u83dc\u5355', 'Settings'], ja: ['\u30a2\u30ab\u30a6\u30f3\u30c8\u30e1\u30cb\u30e5\u30fc', '\u8a2d\u5b9a'] } as const
   const direct = page.getByRole('button', { name: labels[locale][1], exact: true, includeHidden: true })
   const account = page.getByRole('button', {
     name: labels[locale][0], exact: true, includeHidden: true,
@@ -601,7 +676,7 @@ export async function openSettings(page: Page, locale: 'en' | 'zh' | 'ja'): Prom
   await revealNavigationDrawer(page, locale)
   const trigger = await direct.count() > 0 ? direct : account
   if (!await trigger.first().isVisible()) {
-    await page.getByRole('button', { name: { en: 'Open sidebar', zh: 'Open sidebar', ja: '\u30b5\u30a4\u30c9\u30d0ー\u3092\u958b\u304f' }[locale], exact: true }).click()
+    await page.getByRole('button', { name: { en: 'Open sidebar', zh: 'Open sidebar', ja: '\u30b5\u30a4\u30c9\u30d0\u30fc\u3092\u958b\u304f' }[locale], exact: true }).click()
   }
   await trigger.first().click()
   if (trigger === direct) return

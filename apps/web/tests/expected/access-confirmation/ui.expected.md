@@ -1,8 +1,10 @@
-- dialog "Enable Full access?":
-  - heading "Enable Full access?" [level=2]
-  - button "Close"
-  - paragraph: Full access reduces confirmation steps and lets the agent perform more actions directly, including sensitive operations, file changes, or external commands. Only use it when you trust the current task.
-  - checkbox "I understand the risks and want to continue"
-  - text: I understand the risks and want to continue
-  - button "Cancel"
-  - button "Enable Full access" [disabled]
+- dialog "确认启用完全权限？":
+  - heading "确认启用完全权限？" [level=2]
+  - button "关闭"
+  - paragraph: 开启完全权限后，模型发出的所有命令都会直接执行，包括危险操作，不会向你请求确认。请谨慎开启，确保你清楚可能带来的后果。
+  - checkbox "我已了解风险，并愿意继续"
+  - text: 我已了解风险，并愿意继续
+  - checkbox "下次不再提醒"
+  - text: 下次不再提醒
+  - button "取消"
+  - button "启用完全权限" [disabled]

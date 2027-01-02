@@ -1,7 +1,7 @@
 /** Composer `@` source and transcript rule for canonical plugin references. */
 import type { Context as ClientContext } from '@hackdevcode/cordis'
 import type { BundleInfo } from '@hackdevcode/dsh-api-remotes/client'
-import type { InputTriggerSource } from '@hackdevcode/dsh-client-ui-input-trigger/client'
+import type { InputTriggerSource } from '@hackdevcode/dsh-client-input-trigger/client'
 import type { UserTextRule } from '@hackdevcode/dsh-client-ui-conversation/client'
 import { PluginArtworkDefault } from '@hackdevcode/dsh-client-ui-primitives/client'
 import type { LocalizedText } from '@hackdevcode/dsh-package-manifest'

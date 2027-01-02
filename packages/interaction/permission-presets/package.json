@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-permission-presets",
   "description": "User-facing permission presets (ctx.permissionPresets) for the Hack Dev Code: one product-level Permissions select bundling the sandbox-mode and approval-policy knobs, written through to their own session events",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
@@ -83,6 +83,7 @@
     "@hackdevcode/dsh-user-approval": "workspace:*",
     "@hackdevcode/cordis": "workspace:~",
     "@hackdevcode/dsh-settings": "workspace:*",
-    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*"
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*",
+    "@hackdevcode/dsh-tools": "workspace:*"
   }
 }

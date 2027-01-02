@@ -12,6 +12,8 @@
             name: '@hackdevcode/dsh-persona'
             config:
               prefix: You are a coding agent powered by the {{model}} model.
+          - id: progress-updates
+            name: '@hackdevcode/dsh-progress-updates'
           - id: agent-instructions
             name: '@hackdevcode/dsh-agent-instructions'
             config:
@@ -38,6 +40,10 @@
             name: '@hackdevcode/dsh-tool-video'
           - id: tool-jobs
             name: '@hackdevcode/dsh-tool-jobs'
+          - id: tool-cua
+            name: '@hackdevcode/dsh-tool-cua'
+            config:
+              exposedTool: cua
           - id: tool-schedule
             name: '@hackdevcode/dsh-tool-schedule'
           - id: skill-filesystem
@@ -140,6 +146,8 @@
               searchTimeoutMs: 60000
           - id: tool-registry-ptc
             name: '@hackdevcode/dsh-tool-registry-ptc'
+          - id: tool-cordis
+            name: '@hackdevcode/dsh-tool-cordis'
           - id: present
             name: '@hackdevcode/dsh-tool-present'
           - id: tool-document
@@ -149,4 +157,4 @@
             disabled: !!js "!ctx.get('profileContext')"
           - id: tool-plugin-market
             name: '@hackdevcode/dsh-plugin-market/tools'
-            disabled: true
+            disabled: !!js "!ctx.get('profileContext')"

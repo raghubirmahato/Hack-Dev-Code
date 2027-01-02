@@ -57,7 +57,7 @@ export interface StructuredAttachment {
 /** Message source of the reminder a child gets when it ends its turn without reporting its result. */
 const STRUCTURED_REMINDER_SOURCE = 'structured-reminder'
 
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     'structured-reminder': { kind: 'structured-reminder' } & ContextFormed
   }

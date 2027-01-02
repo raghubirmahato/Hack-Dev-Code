@@ -3,7 +3,7 @@
 import type { Context } from '@hackdevcode/cordis'
 import { brandString } from '@hackdevcode/dsh-brand'
 import type { ReasoningEffortId } from '@hackdevcode/dsh-llm/types'
-import { parentAgentOptionsForDelegation } from '@hackdevcode/dsh-subagent'
+import type {} from '@hackdevcode/dsh-subagent'
 import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@hackdevcode/dsh-tools'
 import { assertAllowedModelSelection, hasText } from './model-selection.ts'
 import type {} from './model-selection-settings.ts'
@@ -47,8 +47,9 @@ export function registerSelectAgentModel(ctx: Context): void {
       const caller = exec.agent
       if (caller === undefined) throw new ToolContextUnavailableError('select_agent_model requires a calling agent (exec.agent was undefined)')
       if (!hasText(args.provider) || !hasText(args.model)) throw new ToolArgsError(['`provider` and `model` must both be given.'])
-      const routes = ctx.get('subagentModelSelection')?.allowedRoutes()
-      assertAllowedModelSelection(routes === undefined ? undefined : { routes }, parentAgentOptionsForDelegation(caller), {
+      const own = caller.model.current()
+      const routes = ctx.get('subagentModelSelection')?.allowedRoutes(own)
+      assertAllowedModelSelection(routes === undefined ? undefined : { routes }, own, {
         provider: args.provider,
         model: args.model,
       })

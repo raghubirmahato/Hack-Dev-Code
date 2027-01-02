@@ -26,7 +26,7 @@
  * What the mode renders natively is what its registry holds: a root `<title>` goes to `assemble` as the post title
  * (`envelope('title')`), `at.all` is declared only when the configuration allows it — a group that forbids @all
  * rejects the whole send, so `createPostMode({ allowAtAll: false })` leaves the variant undeclared and the mention
- * falls back to `@所有人` text.
+ * falls back to `@\u6240\u6709\u4eba` text.
  */
 
 import type { Align, Element } from '@hackdevcode/satori-element'
@@ -130,7 +130,7 @@ export interface PostTypes extends ModeTypes {
 export interface PostModeConfig {
   /**
    * `LarkConfig.allowAtAll`: `false` leaves the `all` variant of `<at>` undeclared, so an @all mention is rendered as
-   * `@所有人` text instead of a platform mention; `true`/absent declares it.
+   * `@\u6240\u6709\u4eba` text instead of a platform mention; `true`/absent declares it.
    */
   allowAtAll?: boolean
   /** Locale key of the post body; the platform requires at least one. Default `zh_cn`. */
@@ -149,7 +149,7 @@ export const POST_PAYLOAD_BYTES = 30_000
 /** `limit.update.count` of a post message; one edit is reserved for the stream close. */
 export const POST_UPDATE_LIMIT = 20
 /** Alt text of an image without one (the platform shows it as the hover text). */
-const DEFAULT_IMAGE_ALT = '图片'
+const DEFAULT_IMAGE_ALT = '\u56fe\u7247'
 
 // ---------------------------------------------------------------------------------------------------------------
 // Inline helpers

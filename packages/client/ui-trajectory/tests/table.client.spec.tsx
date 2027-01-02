@@ -26,7 +26,7 @@ const RecordImages = ({ images }: MessageImagesOwnerProps) => (
     {images.map((image, index) => (
       <span
         key={index}
-        data-attachment-id={'attachment' in image ? image.attachment.attachmentId : image.preview.url}
+        data-attachment-id={'attachment' in image ? image.attachment.attachmentId : 'preview' in image ? image.preview.url : image.remote.url}
       />
     ))}
   </div>

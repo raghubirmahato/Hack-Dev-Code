@@ -50,8 +50,13 @@ function operationCanceled(reason: unknown): Error {
   return error
 }
 
-/** Stop a caller's wait while retaining handlers on the resource owner's work. */
-function awaitOperation<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
+/**
+ * Stop a caller's wait while retaining handlers on the resource owner's work.
+ * @param operation - the work, which goes on when the wait is stopped.
+ * @param signal - cancellation of this wait.
+ * @returns what the work gives.
+ */
+export function awaitOperation<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const aborted = (): void => { reject(signal.reason instanceof Error ? signal.reason : operationCanceled(signal.reason)) }
     signal.addEventListener('abort', aborted, { once: true })

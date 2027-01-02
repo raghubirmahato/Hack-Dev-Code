@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-tool-session-query",
   "description": "Workspace-authorized model-facing session history search, trace, and event read tools",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
@@ -39,7 +39,8 @@
     "@hackdevcode/dsh-session-query": "workspace:*",
     "@hackdevcode/dsh-system-prompt": "workspace:*",
     "@hackdevcode/dsh-timeout": "workspace:*",
-    "@hackdevcode/dsh-tools": "workspace:*"
+    "@hackdevcode/dsh-tools": "workspace:*",
+    "@hackdevcode/dsh-session-search": "workspace:*"
   },
   "dependencies": {
     "@hackdevcode/dsh-brand": "workspace:*",
@@ -65,6 +66,9 @@
     "@hackdevcode/dsh-tool-testkit": "workspace:*",
     "@hackdevcode/dsh-tools": "workspace:*",
     "@hackdevcode/dsh-session-data-persisted": "workspace:*",
-    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*"
+    "@hackdevcode/dsh-agent-loop-testkit": "workspace:*",
+    "@hackdevcode/dsh-session-search": "workspace:*",
+    "@hackdevcode/dsh-session-search-sqlite": "workspace:*",
+    "@hackdevcode/dsh-session-persistence-sqlite": "workspace:*"
   }
 }

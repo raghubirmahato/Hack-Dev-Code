@@ -286,9 +286,9 @@ it('delivers back-to-back commits that the emulator drops', async () => {
   const terminal = fake.terminals[0]!
   fireEvent.keyDown(terminal.textarea!, { key: ' ', code: 'Space', keyCode: 229 })
   imeInsert(terminal.textarea!, { data: ' ' })
-  imeInsert(terminal.textarea!, { data: '，' })
+  imeInsert(terminal.textarea!, { data: '\uff0c' })
   await flushTimers()
-  expect(h.model.write.mock.calls).toEqual([[' ', true], ['，', true]])
+  expect(h.model.write.mock.calls).toEqual([[' ', true], ['\uff0c', true]])
   h.view.unmount()
 })
 
@@ -328,7 +328,7 @@ it('leaves composing, empty and non-text input events to the emulator', async ()
   const h = mount({ ...idle, info, phase: 'connected', writable: true })
   const terminal = fake.terminals[0]!
   imeInsert(terminal.textarea!, { data: 'n', isComposing: true })
-  imeInsert(terminal.textarea!, { data: '你', inputType: 'insertCompositionText' })
+  imeInsert(terminal.textarea!, { data: 'You', inputType: 'insertCompositionText' })
   imeInsert(terminal.textarea!, { data: '' })
   imeInsert(terminal.textarea!, { data: null })
   imeInsert(terminal.textarea!, { data: '', inputType: 'deleteContentBackward' })

@@ -7,6 +7,7 @@
 
 import type { Context } from '@hackdevcode/cordis'
 import { ToolArgsError, defineTool } from '@hackdevcode/dsh-tools'
+import { ESCALATION_SCHEMA_FIELDS } from '@hackdevcode/dsh-sandbox'
 import type { DiffCallView, DiffResultView, ToolResult } from '@hackdevcode/dsh-tools'
 import type {} from '@hackdevcode/dsh-fs'
 import { computeHunkDiffs, diffsFromMeta } from './diff.ts'
@@ -92,7 +93,7 @@ export function applyEditTool(ctx: Context, sandbox: FsSandboxController, select
       old_string: { type: 'string', required: true, description: 'Literal text to replace.' },
       new_string: { type: 'string', required: true, description: 'Literal replacement text. Use an empty string to delete the match.' },
       replace_all: { type: 'boolean', description: 'Replace all matches. Defaults to false; when false, old_string must appear exactly once.' },
-      ...sandbox.escalationModes.length > 0 ? sandbox.schemaFields() : {},
+      ...sandbox.escalationModes.length > 0 ? ESCALATION_SCHEMA_FIELDS.operation : {},
     },
     output: {
       schema: {

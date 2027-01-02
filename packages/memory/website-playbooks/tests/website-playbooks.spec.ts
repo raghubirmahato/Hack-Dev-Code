@@ -19,13 +19,13 @@ async function createWebsitePlaybooksHost() {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-website-playbooks-'))
   tempDirs.push(dir)
   const ctx = new Context()
-  await ctx.plugin(MemoryStoreService, { dbPath: join(dir, 'memory-store.sqlite') })
-  await ctx.plugin(FeedbackMinerService, {
+  await ctx.use(MemoryStoreService, { dbPath: join(dir, 'memory-store.sqlite') })
+  await ctx.use(FeedbackMinerService, {
     dbPath: join(dir, 'feedback-miner.sqlite'),
     minErrorClusterSize: 2,
   })
-  await ctx.plugin(SelfImproveService, { repoRoot: dir })
-  await ctx.plugin(WebsitePlaybooksService)
+  await ctx.use(SelfImproveService, { repoRoot: dir })
+  await ctx.use(WebsitePlaybooksService)
   return ctx
 }
 

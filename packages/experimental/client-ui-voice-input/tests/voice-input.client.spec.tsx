@@ -20,7 +20,7 @@ const zh = en
 beforeEach(() => { vi.stubGlobal('requestAnimationFrame', vi.fn(() => 1)); vi.stubGlobal('cancelAnimationFrame', vi.fn()) })
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
 const id = 'sensevoice-local' as SpeechProviderId
-const transcript: Transcript = { text: '\u68c0\u67e5 TypeScript \u7c7b\u578b', audioSeconds: 2, inferenceSeconds: 0.4 }
+const transcript: Transcript = { text: 'Check TypeScript Type', audioSeconds: 2, inferenceSeconds: 0.4 }
 function fixture(recording?: Recording, navigable = true) {
   const capture = Object.assign(new Recording(() => {}), { start: vi.fn<Recording['start']>(async () => {}), stop: vi.fn(async () => new Uint8Array(48)),
     amplitude: () => 0, dispose: vi.fn(async () => {}) })

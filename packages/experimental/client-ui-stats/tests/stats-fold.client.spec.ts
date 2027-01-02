@@ -1,4 +1,4 @@
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     'agent-message': { readonly kind: 'agent-message' }
   }
@@ -21,7 +21,7 @@ import type {
   TokenUsage,
   ToolResultMessage,
   UserMessage,
-} from '@hackdevcode/dsh-llm'
+} from '@hackdevcode/dsh-llm/types'
 import type { RetryId } from '@hackdevcode/dsh-llm-retry/types'
 import { type SessionId, SessionSeq, type SessionEventMap, type SessionEventType } from '@hackdevcode/dsh-session/types'
 import type {} from '@hackdevcode/dsh-tool-registry-ptc/types'

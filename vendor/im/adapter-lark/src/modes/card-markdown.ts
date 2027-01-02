@@ -6,7 +6,7 @@
  * dialect: CommonMark + GFM plus an HTML-ish tag allow-list (`<at>`, `<font>`, `<br>`, `<hr>`, `<link>`, `<person>`,
  * `<text_tag>`, `<local_datetime>`, `<raw>`, `<a>`). The platform renders any allowed tag it finds — so a model that
  * writes `<at id=all>` inside plain text would ping the whole group. There is no underline: a markdown component
- * shows `<u>文本</u>` as those literal characters (2026-11-11, a real card), which is why the card mode registers no
+ * shows `<u>\u6587\u672c</u>` as those literal characters (2026-11-11, a real card), which is why the card mode registers no
  * `u` and underlined content resolves to the post mode. The rules are:
  * - **user text goes through `mdast-util-to-markdown`**, the CommonMark/GFM writer: it escapes the markdown syntax of
  *   literal text (`\ * _ ~ ` [ ] # | >`, line-start block markers) and keeps a code span or fence verbatim, with a

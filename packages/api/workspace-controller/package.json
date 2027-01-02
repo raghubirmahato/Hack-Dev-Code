@@ -1,7 +1,7 @@
 {
   "name": "@hackdevcode/dsh-api-workspace-controller",
   "description": "Workspace Remote commands and reconnect-safe state transport",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
@@ -88,6 +88,7 @@
     "@hackdevcode/dsh-error": "workspace:*",
     "@hackdevcode/dsh-host-directory-picker": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-persistence": "workspace:*",
     "@hackdevcode/dsh-storage-domain": "workspace:*",
     "@hackdevcode/dsh-typert-protocol": "workspace:*",
     "@hackdevcode/dsh-workspace": "workspace:*"
@@ -103,6 +104,7 @@
     "@hackdevcode/dsh-host-directory-picker": "workspace:*",
     "@hackdevcode/dsh-remote-mock": "workspace:*",
     "@hackdevcode/dsh-session": "workspace:*",
+    "@hackdevcode/dsh-session-persistence": "workspace:*",
     "@hackdevcode/dsh-session-store": "workspace:*",
     "@hackdevcode/dsh-storage-domain": "workspace:*",
     "@hackdevcode/dsh-typert-protocol": "workspace:*",

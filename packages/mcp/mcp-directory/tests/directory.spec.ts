@@ -56,11 +56,11 @@ describe('the mcp_directory tool', () => {
   async function mount(servers: Record<string, ServerChoice> = {}, sandboxMode?: string) {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     const updates: { ns: string; patch: object }[] = []
     class Settings extends Service {
       constructor(inner: Context) { super(inner, 'settings') }
@@ -69,22 +69,22 @@ describe('the mcp_directory tool', () => {
         return Promise.resolve()
       }
     }
-    await ctx.plugin(Settings)
+    await ctx.use(Settings)
     const stored = new Map<string, string>()
     class Credentials extends Service {
       constructor(inner: Context) { super(inner, 'credentials') }
       set(ref: string, value: string) { stored.set(ref, value); return Promise.resolve() }
       resolve(ref: string) { const value = stored.get(ref); return Promise.resolve(value === undefined ? undefined : { value, source: 'file' }) }
     }
-    await ctx.plugin(Credentials)
+    await ctx.use(Credentials)
     if (sandboxMode !== undefined) {
       class Policy extends Service {
         constructor(inner: Context) { super(inner, 'sandboxPolicy') }
         resolve() { return { mode: sandboxMode } }
       }
-      await ctx.plugin(Policy)
+      await ctx.use(Policy)
     }
-    await ctx.plugin({
+    await ctx.use({
       name: 'mcp-directory-test',
       inject: Directory.inject,
       apply: (inner: Context) => {

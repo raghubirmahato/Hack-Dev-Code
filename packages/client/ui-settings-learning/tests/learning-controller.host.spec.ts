@@ -32,8 +32,8 @@ describe('LearningController (Host)', () => {
     const ctx = new Context()
     contexts.push(ctx)
     ctx.provide('typert' as never, { register: () => () => {} } as never)
-    await ctx.plugin(FeedbackMinerService, { dbPath: join(dir, 'feedback.sqlite') })
-    await ctx.plugin(MemoryStoreService, { dbPath: join(dir, 'memory.sqlite') })
+    await ctx.use(FeedbackMinerService, { dbPath: join(dir, 'feedback.sqlite') })
+    await ctx.use(MemoryStoreService, { dbPath: join(dir, 'memory.sqlite') })
     const controller = new LearningController(ctx)
 
     // Seed two open pitfalls (including one voice pitfall) and two stored playbooks.
@@ -114,7 +114,7 @@ describe('LearningController (Host)', () => {
       const ctx = new Context()
       contexts.push(ctx)
       ctx.provide('typert' as never, { register: () => () => {} } as never)
-      await ctx.plugin(MemoryStoreService, { dbPath: join(dir, 'memory.sqlite'), learnFromTasks: false, learnPreferences: false })
+      await ctx.use(MemoryStoreService, { dbPath: join(dir, 'memory.sqlite'), learnFromTasks: false, learnPreferences: false })
       const store = new KnowledgeStore(join(dir, 'brain.sqlite'))
       ctx.effect(() => () => { store.close() }, 'test: knowledge store')
       ctx.provide('brain' as never, { store } as never)
@@ -195,10 +195,10 @@ describe('LearningController (Host)', () => {
     const ctx = new Context()
     contexts.push(ctx)
     ctx.provide('typert' as never, { register: () => () => {} } as never)
-    await ctx.plugin(FeedbackMinerService, { dbPath: join(dir, 'feedback.sqlite'), minErrorClusterSize: 1 })
-    await ctx.plugin(MemoryStoreService, { dbPath: join(dir, 'memory.sqlite') })
-    await ctx.plugin(SelfImproveService, { repoRoot: dir })
-    await ctx.plugin(WebsitePlaybooksService)
+    await ctx.use(FeedbackMinerService, { dbPath: join(dir, 'feedback.sqlite'), minErrorClusterSize: 1 })
+    await ctx.use(MemoryStoreService, { dbPath: join(dir, 'memory.sqlite') })
+    await ctx.use(SelfImproveService, { repoRoot: dir })
+    await ctx.use(WebsitePlaybooksService)
     const controller = new LearningController(ctx)
 
     await ctx.websitePlaybooks.savePlaybook({
@@ -296,10 +296,10 @@ describe('LearningController (Host)', () => {
     const ctx = new Context()
     contexts.push(ctx)
     ctx.provide('typert' as never, { register: () => () => {} } as never)
-    await ctx.plugin(FeedbackMinerService, { dbPath: join(dir, 'feedback.sqlite'), minErrorClusterSize: 1 })
-    await ctx.plugin(MemoryStoreService, { dbPath: join(dir, 'memory.sqlite') })
-    await ctx.plugin(SelfImproveService, { repoRoot: dir })
-    await ctx.plugin(WebsitePlaybooksService)
+    await ctx.use(FeedbackMinerService, { dbPath: join(dir, 'feedback.sqlite'), minErrorClusterSize: 1 })
+    await ctx.use(MemoryStoreService, { dbPath: join(dir, 'memory.sqlite') })
+    await ctx.use(SelfImproveService, { repoRoot: dir })
+    await ctx.use(WebsitePlaybooksService)
     const controller = new LearningController(ctx)
 
     await ctx.websitePlaybooks.savePlaybook({

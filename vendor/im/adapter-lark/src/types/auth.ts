@@ -10,94 +10,94 @@ declare module '../internal.ts' {
 export namespace Auth {
   export interface Methods {
     /**
-     * 自建应用获取 tenant_access_token
+     * \u81ea\u5efa\u5e94\u7528\u83b7\u53d6 tenant_access_token
      * @see https://open.feishu.cn/document/ukTMukTMukTM/ukDNz4SO0MjL5QzM/auth-v3/auth/tenant_access_token_internal
      */
     tenantAccessTokenInternal(body: TenantAccessTokenInternalRequest): Promise<Auth.TenantAccessTokenInternalResponse>
     /**
-     * 自建应用获取 app_access_token
+     * \u81ea\u5efa\u5e94\u7528\u83b7\u53d6 app_access_token
      * @see https://open.feishu.cn/document/ukTMukTMukTM/ukDNz4SO0MjL5QzM/auth-v3/auth/app_access_token_internal
      */
     appAccessTokenInternal(body: AppAccessTokenInternalRequest): Promise<Auth.AppAccessTokenInternalResponse>
     /**
-     * 重新获取 app_ticket
+     * \u91cd\u65b0\u83b7\u53d6 app_ticket
      * @see https://open.feishu.cn/document/ukTMukTMukTM/ukDNz4SO0MjL5QzM/auth-v3/auth/app_ticket_resend
      */
     appTicketResend(body: AppTicketResendRequest): Promise<void>
     /**
-     * 商店应用获取 app_access_token
+     * \u5546\u5e97\u5e94\u7528\u83b7\u53d6 app_access_token
      * @see https://open.feishu.cn/document/ukTMukTMukTM/ukDNz4SO0MjL5QzM/auth-v3/auth/app_access_token
      */
     appAccessToken(body: AppAccessTokenRequest): Promise<Auth.AppAccessTokenResponse>
     /**
-     * 商店应用获取 tenant_access_token
+     * \u5546\u5e97\u5e94\u7528\u83b7\u53d6 tenant_access_token
      * @see https://open.feishu.cn/document/ukTMukTMukTM/ukDNz4SO0MjL5QzM/auth-v3/auth/tenant_access_token
      */
     tenantAccessToken(body: TenantAccessTokenRequest): Promise<Auth.TenantAccessTokenResponse>
   }
 
   export interface TenantAccessTokenInternalRequest {
-    /** 应用唯一标识，创建应用后获得 */
+    /** \u5e94\u7528\u552f\u4e00\u6807\u8bc6\uff0c\u521b\u5efa\u5e94\u7528\u540e\u83b7\u5f97 */
     app_id: string
-    /** 应用秘钥，创建应用后获得 */
+    /** \u5e94\u7528\u79d8\u94a5\uff0c\u521b\u5efa\u5e94\u7528\u540e\u83b7\u5f97 */
     app_secret: string
   }
 
   export interface TenantAccessTokenInternalResponse extends BaseResponse {
-    /** 访问 token */
+    /** \u8bbf\u95ee token */
     tenant_access_token?: string
-    /** app_access_token 过期时间 */
+    /** app_access_token \u8fc7\u671f\u65f6\u95f4 */
     expire?: number
   }
 
   export interface AppAccessTokenInternalRequest {
-    /** 应用唯一标识，创建应用后获得 */
+    /** \u5e94\u7528\u552f\u4e00\u6807\u8bc6\uff0c\u521b\u5efa\u5e94\u7528\u540e\u83b7\u5f97 */
     app_id: string
-    /** 应用秘钥，创建应用后获得 */
+    /** \u5e94\u7528\u79d8\u94a5\uff0c\u521b\u5efa\u5e94\u7528\u540e\u83b7\u5f97 */
     app_secret: string
   }
 
   export interface AppAccessTokenInternalResponse extends BaseResponse {
-    /** 访问 token */
+    /** \u8bbf\u95ee token */
     app_access_token?: string
-    /** app_access_token 过期时间 */
+    /** app_access_token \u8fc7\u671f\u65f6\u95f4 */
     expire?: number
   }
 
   export interface AppTicketResendRequest {
-    /** 应用唯一标识，创建应用后获得 */
+    /** \u5e94\u7528\u552f\u4e00\u6807\u8bc6\uff0c\u521b\u5efa\u5e94\u7528\u540e\u83b7\u5f97 */
     app_id: string
-    /** 应用秘钥，创建应用后获得 */
+    /** \u5e94\u7528\u79d8\u94a5\uff0c\u521b\u5efa\u5e94\u7528\u540e\u83b7\u5f97 */
     app_secret: string
   }
 
   export interface AppAccessTokenRequest {
-    /** 应用唯一标识，创建应用后获得 */
+    /** \u5e94\u7528\u552f\u4e00\u6807\u8bc6\uff0c\u521b\u5efa\u5e94\u7528\u540e\u83b7\u5f97 */
     app_id: string
-    /** 应用秘钥，创建应用后获得 */
+    /** \u5e94\u7528\u79d8\u94a5\uff0c\u521b\u5efa\u5e94\u7528\u540e\u83b7\u5f97 */
     app_secret: string
-    /** 平台定时推送给应用的临时凭证，通过事件监听机制获得 */
+    /** \u5e73\u53f0\u5b9a\u65f6\u63a8\u9001\u7ed9\u5e94\u7528\u7684\u4e34\u65f6\u51ed\u8bc1\uff0c\u901a\u8fc7\u4e8b\u4ef6\u76d1\u542c\u673a\u5236\u83b7\u5f97 */
     app_ticket: string
   }
 
   export interface AppAccessTokenResponse extends BaseResponse {
-    /** 访问 token */
+    /** \u8bbf\u95ee token */
     app_access_token?: string
-    /** app_access_token 过期时间 */
+    /** app_access_token \u8fc7\u671f\u65f6\u95f4 */
     expire?: number
   }
 
   export interface TenantAccessTokenRequest {
-    /** 应用唯一标识，创建应用 */
+    /** \u5e94\u7528\u552f\u4e00\u6807\u8bc6\uff0c\u521b\u5efa\u5e94\u7528 */
     app_access_token: string
-    /** 应用秘钥，创建应用后获得 */
+    /** \u5e94\u7528\u79d8\u94a5\uff0c\u521b\u5efa\u5e94\u7528\u540e\u83b7\u5f97 */
     tenant_key: string
   }
 
   export interface TenantAccessTokenResponse extends BaseResponse {
-    /** 访问 token */
+    /** \u8bbf\u95ee token */
     tenant_access_token?: string
-    /** app_access_token 过期时间 */
+    /** app_access_token \u8fc7\u671f\u65f6\u95f4 */
     expire?: number
   }
 }

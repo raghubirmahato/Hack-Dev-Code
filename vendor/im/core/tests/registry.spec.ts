@@ -121,8 +121,8 @@ describe('transform with the minimal text/p/br mode', () => {
     expect(result.msgs).toHaveLength(1)
     const out = result.msgs[0]!
     for (const text of textsOf(input)) expect(out).toContain(text)
-    for (const extra of ['@Alice', '@所有人', '@Admins', '#general', ':smile:', '[图片: block-alt] (https://x.test/a.png)',
-      'voice.opus', 'clip.mp4', 'report.pdf', '/stop', '[合并转发]', '(https://x.test/a)']) {
+    for (const extra of ['@Alice', '@\u6240\u6709\u4eba', '@Admins', '#general', ':smile:', '[\u56fe\u7247: block-alt] (https://x.test/a.png)',
+      'voice.opus', 'clip.mp4', 'report.pdf', '/stop', '[\u5408\u5e76\u8f6c\u53d1]', '(https://x.test/a)']) {
       expect(out).toContain(extra)
     }
     expect(out).not.toContain('satori:x/video')
@@ -149,8 +149,8 @@ describe('transform with the minimal text/p/br mode', () => {
     expect(report.degraded.find(entry => entry.tag === 'title')).toMatchObject({ path: 'message/title[1]', via: 'p+small' })
     // fallback output is addressed below its origin
     expect(report.degraded.some(entry => entry.tag === 'small' && entry.path === 'message/title[1]>/small[1]')).toBe(true)
-    expect(report.summary()).toContain('已降级')
-    expect(report.summary()).toContain('按钮不可点击')
+    expect(report.summary()).toContain('\u5df2\u964d\u7ea7')
+    expect(report.summary()).toContain('\u6309\u94ae\u4e0d\u53ef\u70b9\u51fb')
   })
 
   it('every core fallback chain terminates in ≤ 4 steps', () => {
@@ -247,7 +247,7 @@ describe('variants', () => {
     expect(msgs).toEqual(['PRE(let a)'])
     expect(seen).toEqual([undefined])
     expect(report.degraded).toEqual([{ tag: 'pre', variant: 'lang', via: 'strip', path: 'message/pre[0]' }])
-    expect(report.summary()).toBe('代码块（语言）已降级')
+    expect(report.summary()).toBe('\u4ee3\u7801\u5757\uff08\u8bed\u8a00\uff09\u5df2\u964d\u7ea7')
     expect(report.summary('en')).toBe('degraded: code block (lang)')
   })
 
@@ -261,7 +261,7 @@ describe('variants', () => {
   it('an undeclared variant lowers the element, a declared one renders natively', () => {
     const content = h('p', h('at', { type: 'user', id: 'u1' }), ' ', h('at', { type: 'all' }))
     const partial = modeOf(minimal().register('at', el => `<@${el.attrs.id ?? el.attrs.type}>`, { variants: ['user'] }))
-    expect(run(partial, content).msgs).toEqual(['<@u1> @所有人'])
+    expect(run(partial, content).msgs).toEqual(['<@u1> @\u6240\u6709\u4eba'])
     expect(run(partial, content).report.degraded)
       .toEqual([{ tag: 'at', variant: 'all', via: 'text', path: 'message/p[0]/at[2]' }])
     const full = modeOf(minimal().register('at', el => `<@${el.attrs.id ?? el.attrs.type}>`, { variants: ['user', 'all'] }))
@@ -275,7 +275,7 @@ describe('variants', () => {
       return `IMG(${el.attrs.src})`
     })
     const { msgs } = run(modeOf(elements), h('message', h('img', { src: 'https://x.test/b.png' }), h('p', 'a ', h('img', { src: 'https://x.test/i.png' }))))
-    expect(msgs).toEqual(['IMG(https://x.test/b.png)\na [图片] (https://x.test/i.png)'])
+    expect(msgs).toEqual(['IMG(https://x.test/b.png)\na [\u56fe\u7247] (https://x.test/i.png)'])
     expect(ancestors).toEqual([['message']])
   })
 

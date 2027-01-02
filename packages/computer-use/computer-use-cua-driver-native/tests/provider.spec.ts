@@ -24,12 +24,12 @@ let ctx: Context
 beforeEach(async () => {
   resetFixture()
   ctx = new Context()
-  await ctx.plugin(ComputerUseRegistry)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(ComputerUseRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
 })
 
 afterEach(async () => {
@@ -47,7 +47,7 @@ function execute(rawName: string, args: Record<string, unknown> = {}) {
 
 describe('Cua Driver native provider', () => {
   it('keeps the catalog behind the desktop group by default', async () => {
-    const fiber = ctx.plugin(NativeProvider)
+    const fiber = ctx.use(NativeProvider)
     await fiber
     expect(ctx.tools.groups.describe()).toContain('- desktop:')
     // Rarely needed driver tools wait in a second group so loading `desktop` stays cheap.
@@ -58,7 +58,7 @@ describe('Cua Driver native provider', () => {
   })
 
   it.runIf(process.platform === 'win32' || process.platform === 'linux')('loads the desktop group with a message that asks for the screen', async () => {
-    const fiber = ctx.plugin(NativeProvider, {})
+    const fiber = ctx.use(NativeProvider, {})
     await fiber
     const claim = (text: string): object => {
       const agent = {}
@@ -82,7 +82,7 @@ describe('Cua Driver native provider', () => {
     }
 
     it('stays out until an agent loads a desktop group, and then comes with the tools', async () => {
-      await ctx.plugin(NativeProvider)
+      await ctx.use(NativeProvider)
       const agent = {}
       expect(await guidance(agent)).toEqual({ driver: false, displays: false })
       ctx.tools.loadGroups(agent, ['desktop'])
@@ -90,30 +90,30 @@ describe('Cua Driver native provider', () => {
     })
 
     it('explains the driver tools to an agent that loaded only desktop-more', async () => {
-      await ctx.plugin(NativeProvider)
+      await ctx.use(NativeProvider)
       const agent = {}
       ctx.tools.loadGroups(agent, ['desktop-more'])
       expect(await guidance(agent)).toEqual({ driver: true, displays: false })
     })
 
     it('is kept by a resumed session whose last request held a desktop tool', async () => {
-      await ctx.plugin(NativeProvider)
+      await ctx.use(NativeProvider)
       const tool = ctx.tools.getAll().find(entry => ctx.tools.groups.groupOf(entry.name) === 'desktop')
       const resumed = { session: { deriveMessages: () => [], requestHeader: () => ({ tools: [{ name: tool?.name }] }) } }
       expect(await guidance(resumed)).toEqual({ driver: true, displays })
     })
 
     it('is always there when the tools are not on demand, or for no particular agent', async () => {
-      const eager = ctx.plugin(NativeProvider, { onDemand: false })
+      const eager = ctx.use(NativeProvider, { onDemand: false })
       await eager
       expect(await guidance({})).toEqual({ driver: true, displays })
       await eager.dispose()
-      await ctx.plugin(NativeProvider)
+      await ctx.use(NativeProvider)
       expect(await guidance()).toEqual({ driver: true, displays })
     })
 
     it.runIf(displays)('is in the first step of a request that asks for the screen', async () => {
-      await ctx.plugin(NativeProvider)
+      await ctx.use(NativeProvider)
       const agent = {}
       const message = { role: 'user', content: [{ type: 'text', text: 'Open the Calculator app' }], source: { kind: 'user' } }
       ctx.emit('agent/inbox/claimed', { agent, message, turn: 1 } as never)
@@ -122,7 +122,7 @@ describe('Cua Driver native provider', () => {
   })
 
   it('registers the upstream catalog and calls its raw names', async () => {
-    const fiber = ctx.plugin(NativeProvider, { onDemand: false })
+    const fiber = ctx.use(NativeProvider, { onDemand: false })
     await fiber
     expect(ctx.computerUse.providerName).toBe('cua-driver-native')
     const displayTools = process.platform === 'win32' || process.platform === 'linux'
@@ -145,7 +145,7 @@ describe('Cua Driver native provider', () => {
 
   it('rejects another provider before importing or creating a native runtime', async () => {
     const release = ctx.computerUse.register(brandString<ComputerUseProviderName>('another-driver'))
-    await expect(ctx.plugin(NativeProvider, { onDemand: false })).rejects.toThrow('already registered')
+    await expect(ctx.use(NativeProvider, { onDemand: false })).rejects.toThrow('already registered')
     expect(fixture.creates).toBe(0)
     expect(ctx.computerUse.providerName).toBe('another-driver')
     await release()
@@ -153,7 +153,7 @@ describe('Cua Driver native provider', () => {
 
   it('rolls back a failed native constructor', async () => {
     fixture.createError = new Error('native library initialization failed')
-    await expect(ctx.plugin(NativeProvider, { onDemand: false })).rejects.toThrow('native library initialization failed')
+    await expect(ctx.use(NativeProvider, { onDemand: false })).rejects.toThrow('native library initialization failed')
     expect(ctx.computerUse.providerName).toBeUndefined()
     expect(ctx.tools.getAll()).toEqual([])
     expect(fixture.shutdowns).toBe(0)
@@ -161,7 +161,7 @@ describe('Cua Driver native provider', () => {
 
   it('accepts upstream tools whose optional description is absent', async () => {
     fixture.list = async () => JSON.stringify({ tools: [{ name: 'check_permissions', inputSchema: { type: 'object', properties: {} } }] })
-    await ctx.plugin(NativeProvider, { onDemand: false })
+    await ctx.use(NativeProvider, { onDemand: false })
     expect(ctx.tools.getAll()[0]?.description).toBe('')
   })
 
@@ -172,7 +172,7 @@ describe('Cua Driver native provider', () => {
     ['invalid function name', JSON.stringify({ tools: [{ ...catalog.tools[0], name: 'x'.repeat(70) }] })],
   ])('rolls back the native runtime after %s', async (_label, response) => {
     fixture.list = async () => response
-    await expect(ctx.plugin(NativeProvider, { onDemand: false })).rejects.toThrow()
+    await expect(ctx.use(NativeProvider, { onDemand: false })).rejects.toThrow()
     expect(ctx.computerUse.providerName).toBeUndefined()
     expect(ctx.tools.getAll()).toEqual([])
     expect(fixture.shutdowns).toBe(1)
@@ -181,7 +181,7 @@ describe('Cua Driver native provider', () => {
 
   it('preserves native tool refusals as model-visible errors', async () => {
     fixture.call = async () => ({ isError: true, content: [{ type: 'text', text: 'background_unavailable' }] })
-    await ctx.plugin(NativeProvider, { onDemand: false })
+    await ctx.use(NativeProvider, { onDemand: false })
     const result = await execute('click', { pid: 9, window_id: 7 })
     expect(result.isError).toBe(true)
     expect(result.content).toEqual([{ type: 'text', text: 'Error: background_unavailable' }])
@@ -189,7 +189,7 @@ describe('Cua Driver native provider', () => {
 
   it.each([new Error('native helper unavailable'), 'native helper unavailable'])('classifies a native SDK call failure: %s', async (failure) => {
     fixture.call = async () => { throw failure }
-    await ctx.plugin(NativeProvider, { onDemand: false })
+    await ctx.use(NativeProvider, { onDemand: false })
     const result = await execute('click', { pid: 9, window_id: 7 })
     expect(result.error?.info).toEqual({ name: 'CuaDriverError', code: 'CUA_DRIVER_FAILED' })
     expect(result.content).toEqual([{ type: 'text', text: 'Error: native helper unavailable' }])
@@ -202,7 +202,7 @@ describe('Cua Driver native provider', () => {
       await new Promise(resolve => signal?.addEventListener('abort', resolve, { once: true }))
       throw new Error('native call interrupted')
     }
-    await ctx.plugin(NativeProvider, { onDemand: false })
+    await ctx.use(NativeProvider, { onDemand: false })
     const controller = new AbortController()
     const result = executeToolFixture(ctx, {
       name: 'cua_driver_native__click', callId: brandString<ToolCallId>('native-cancel'), arguments: { pid: 9, window_id: 7 }, signal: controller.signal,
@@ -214,7 +214,7 @@ describe('Cua Driver native provider', () => {
 
   it('classifies a native result that is not JSON', async () => {
     fixture.rawJson = '{not json'
-    await ctx.plugin(NativeProvider, { onDemand: false })
+    await ctx.use(NativeProvider, { onDemand: false })
     const result = await execute('click', { pid: 9, window_id: 7 })
     expect(result.error?.info).toEqual({ name: 'CuaDriverError', code: 'CUA_DRIVER_INVALID_RESULT' })
     expect(result.content).toEqual([{ type: 'text', text: 'Error: Cua Driver tool "click" returned a result that is not JSON' }])
@@ -224,7 +224,7 @@ describe('Cua Driver native provider', () => {
     const started = Promise.withResolvers<AbortSignal>()
     const settled = Promise.withResolvers<boolean>()
     const controller = new AbortController()
-    const fiber = ctx.plugin(NativeProvider, { onDemand: false })
+    const fiber = ctx.use(NativeProvider, { onDemand: false })
     await fiber
     ctx.tools.register({
       name: 'unrelated', description: 'Independent tool.', parameters: { type: 'object' },
@@ -265,7 +265,7 @@ describe('Cua Driver native provider', () => {
       shutdownStarted.resolve()
       await shutdownSettled.promise
     }
-    const fiber = ctx.plugin(NativeProvider, { onDemand: false })
+    const fiber = ctx.use(NativeProvider, { onDemand: false })
     await fiber
     const result = execute('click', { pid: 9, window_id: 7 })
     await called.promise
@@ -298,9 +298,9 @@ describe('Cua Driver native provider', () => {
       shutdownStarted.resolve()
       await shutdownSettled.promise
     }
-    const fiber = ctx.plugin(NativeProvider, { onDemand: false })
+    const fiber = ctx.use(NativeProvider, { onDemand: false })
     await fiber
-    const dependency = [...ctx.registry.get(service)!.fibers][0]!
+    const dependency = [...ctx[Context.components].get(service)!.fibers][0]!
     const restart = dependency.restart()
     try {
       await shutdownStarted.promise
@@ -321,16 +321,20 @@ describe('Cua Driver native provider', () => {
     expect(fixture.destroys).toBe(2)
   })
 
-  it('interrupts discovery when unloaded during startup', async () => {
+  it('finishes discovery and then unloads when disposed during startup', async () => {
     const started: PromiseWithResolvers<void> = Promise.withResolvers()
-    fixture.list = signal => new Promise((_resolve, reject) => {
+    const discovered = Promise.withResolvers<string>()
+    fixture.list = () => {
       started.resolve()
-      signal?.addEventListener('abort', () => { reject(new Error('Native discovery aborted')) }, { once: true })
-    })
-    const fiber = ctx.plugin(NativeProvider, { onDemand: false })
-    const readiness = Promise.resolve(fiber).catch(() => undefined)
+      return discovered.promise
+    }
+    const fiber = ctx.use(NativeProvider, { onDemand: false })
+    const readiness = fiber.settle()
     await started.promise
-    await fiber.dispose()
+    const disposing = fiber.dispose()
+    // Disposal waits for the in-flight discovery; the fiber signal aborts when unloading starts.
+    discovered.resolve(JSON.stringify(catalog))
+    await disposing
     await readiness
     expect(ctx.computerUse.providerName).toBeUndefined()
     expect(ctx.tools.getAll()).toEqual([])
@@ -340,7 +344,7 @@ describe('Cua Driver native provider', () => {
 
   it('keeps the reservation when native shutdown cannot prove completion', async () => {
     fixture.shutdown = async () => { throw new Error('Native shutdown failed') }
-    const fiber = ctx.plugin(NativeProvider, { onDemand: false })
+    const fiber = ctx.use(NativeProvider, { onDemand: false })
     await fiber
     await fiber.dispose()
     expect(ctx.tools.getAll()).toEqual([])
@@ -358,7 +362,7 @@ describe('Cua Driver native provider', () => {
       target?: unknown
     }[] = []
     ctx.on('cua/action', (event) => { events.push(event) })
-    const fiber = ctx.plugin(NativeProvider, { onDemand: false })
+    const fiber = ctx.use(NativeProvider, { onDemand: false })
     await fiber
     const result = await execute('click', { x: 15, y: 25 })
     expect(result.isError).toBe(false)

@@ -31,8 +31,8 @@ async function home(): Promise<string> {
 async function mount(root: string, pricing?: LlmPricingTable) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(LlmUsageLedger, { home: root, saveDelayMs: 0, ...pricing === undefined ? {} : { pricing } })
+  await ctx.use(LlmRuntime)
+  await ctx.use(LlmUsageLedger, { home: root, saveDelayMs: 0, ...pricing === undefined ? {} : { pricing } })
   return ctx
 }
 
@@ -377,8 +377,8 @@ describe('the token usage ledger', () => {
   it('saves a pending count when it is disposed', async () => {
     const root = await home()
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LlmUsageLedger, { home: root, saveDelayMs: 60_000 })
+    await ctx.use(LlmRuntime)
+    await ctx.use(LlmUsageLedger, { home: root, saveDelayMs: 60_000 })
     await reply(ctx, 'p', 'm', [{ inputTokens: 3, outputTokens: 4 }])
     await ctx.fiber.dispose()
     const saved = JSON.parse(await readFile(ledgerFile(root), 'utf8')) as { days: Record<string, Record<string, { inputTokens: number }>> }
@@ -400,8 +400,8 @@ describe('the token usage ledger', () => {
     const root = await home()
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(LlmRuntime)
-    const fiber = ctx.plugin(LlmUsageLedger, { home: root, saveDelayMs: 0 })
+    await ctx.use(LlmRuntime)
+    const fiber = ctx.use(LlmUsageLedger, { home: root, saveDelayMs: 0 })
     await fiber
     const ledger = ctx.llmUsage
     await fiber.dispose()
@@ -430,7 +430,7 @@ describe('the token usage ledger', () => {
     const ctx = new Context()
     contexts.push(ctx)
     ctx.baseUrl = pathToFileURL(root).href + '/'
-    await ctx.plugin(Loader)
+    await ctx.use(Loader)
     ctx.loader.builtins.include = Include
     const modules = new Map<string, unknown>([
       ['@hackdevcode/dsh-llm', LlmRuntime],

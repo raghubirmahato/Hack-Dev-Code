@@ -10,9 +10,9 @@ import BrainService from '../src/index.ts'
 it('finds a lesson that a later task words differently, and nothing for an unrelated one', async () => {
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx, tmpdir())
-  await ctx.plugin(LocalFileSystem, { cwd: tmpdir() })
-  await ctx.plugin(MemoryStoreService, { dbPath: ':memory:' })
-  await ctx.plugin(BrainService, { dbPath: ':memory:' })
+  await ctx.use(LocalFileSystem, { cwd: tmpdir() })
+  await ctx.use(MemoryStoreService, { dbPath: ':memory:' })
+  await ctx.use(BrainService, { dbPath: ':memory:' })
   for (const content of [
     'The heating controller restarts if two people change the temperature at the same moment.',
     'Video exports with H.265 do not play on the old television; use H.264.',
@@ -29,9 +29,9 @@ it('finds a lesson that a later task words differently, and nothing for an unrel
 it('remembers a lesson by the program both name, however the request is worded', async () => {
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx, tmpdir())
-  await ctx.plugin(LocalFileSystem, { cwd: tmpdir() })
-  await ctx.plugin(MemoryStoreService, { dbPath: ':memory:' })
-  await ctx.plugin(BrainService, { dbPath: ':memory:' })
+  await ctx.use(LocalFileSystem, { cwd: tmpdir() })
+  await ctx.use(MemoryStoreService, { dbPath: ':memory:' })
+  await ctx.use(BrainService, { dbPath: ':memory:' })
   await ctx.memoryStore.upsertPlaybook({
     name: 'courier-letter', domain: 'folder:/elsewhere', trigger: 'When a letter goes out from this workspace',
     steps: ['Set COURIER_MODE=signed and run: node courier.js letter.txt --to KT-210 --weight 150'],
@@ -50,9 +50,9 @@ it('remembers a lesson by the program both name, however the request is worded',
 it('shows a lesson that holds a long call whole', async () => {
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx, tmpdir())
-  await ctx.plugin(LocalFileSystem, { cwd: tmpdir() })
-  await ctx.plugin(MemoryStoreService, { dbPath: ':memory:' })
-  await ctx.plugin(BrainService, { dbPath: ':memory:' })
+  await ctx.use(LocalFileSystem, { cwd: tmpdir() })
+  await ctx.use(MemoryStoreService, { dbPath: ':memory:' })
+  await ctx.use(BrainService, { dbPath: ':memory:' })
   const call = `desktop_sequence ${JSON.stringify({ steps: Array.from({ length: 24 }, (_, i) => ({ action: 'element', element_action: 'click', name: `Control ${String(i)}` })) })}`
   await ctx.memoryStore.upsertPlaybook({ name: 'shop-ledger', domain: 'general', trigger: 'When adding an entry to the Shop ledger window', steps: [call, call] })
   const session = { header: { cwd: '/here' } } as unknown as Session
@@ -65,9 +65,9 @@ it('shows a lesson that holds a long call whole', async () => {
 it('finds the one lesson that fits among many that share a word, and says that it is from another folder', async () => {
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx, tmpdir())
-  await ctx.plugin(LocalFileSystem, { cwd: tmpdir() })
-  await ctx.plugin(MemoryStoreService, { dbPath: ':memory:' })
-  await ctx.plugin(BrainService, { dbPath: ':memory:' })
+  await ctx.use(LocalFileSystem, { cwd: tmpdir() })
+  await ctx.use(MemoryStoreService, { dbPath: ':memory:' })
+  await ctx.use(BrainService, { dbPath: ':memory:' })
   for (let index = 0; index < 30; index++) {
     const id = String(index)
     await ctx.memoryStore.upsertPlaybook({ name: `oven-${id}`, trigger: 'When somebody says please, printed or not', steps: ['Ask first'] })
@@ -87,9 +87,9 @@ it('finds the one lesson that fits among many that share a word, and says that i
 it('brings the lesson that fits first by its telling words, and none for an unrelated request', async () => {
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx, tmpdir())
-  await ctx.plugin(LocalFileSystem, { cwd: tmpdir() })
-  await ctx.plugin(MemoryStoreService, { dbPath: ':memory:' })
-  await ctx.plugin(BrainService, { dbPath: ':memory:' })
+  await ctx.use(LocalFileSystem, { cwd: tmpdir() })
+  await ctx.use(MemoryStoreService, { dbPath: ':memory:' })
+  await ctx.use(BrainService, { dbPath: ':memory:' })
   const lessons = {
     'calculator-type-and-read': 'When a calculation (for example 348 times 27) must be done in the Calculator app and the displayed result read.',
     'mousepad-open-save-as-dialog': 'When text must be entered into a new Mousepad document, saved to a specific path through the Save As dialog, and the app closed.',

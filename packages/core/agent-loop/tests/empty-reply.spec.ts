@@ -22,24 +22,24 @@ import { EMPTY_REPLY_FOLLOW_UP } from '../src/agent.ts'
 async function harness(script: StreamChunk[][]): Promise<{ ctx: Context; adapter: MockAdapter; agent: Agent }> {
   const adapter = new MockAdapter(script)
   const ctx = new Context()
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt, { personaPrefix: '' })
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin({
+  await ctx.use(LlmRuntime)
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt, { personaPrefix: '' })
+  await ctx.use(ToolRuntime)
+  await ctx.use({
     inject: ['tools'],
     apply(owner: Context) { owner.tools.setRoot(new NativeToolRegistry.NativeToolRegistry()) },
   })
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.use(AgentRegistry)
+  await ctx.use(AgentLoop, { agents: [] })
   ctx.llm.registerAdapter(['mock'], adapter)
   ctx.tools.register(defineContentToolFixture({
     name: 'look', description: 'look', parameters: {},
     async execute() { return [{ type: 'text', text: 'seen' }] },
   }))
-  const agent = await ctx.agentLoop.create(SessionId('empty-reply'), { provider: 'mock', model: 'mock' })
+  const agent = (await ctx.agents.create({ sessionId: SessionId('empty-reply'), agentOptions: { provider: 'mock', model: 'mock' } })).agent
   return { ctx, adapter, agent }
 }
 

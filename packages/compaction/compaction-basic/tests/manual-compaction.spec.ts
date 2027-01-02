@@ -36,7 +36,7 @@ import type {
   SummaryResult,
 } from '@hackdevcode/dsh-compaction-basic/src/summarizer.ts'
 
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     'listener': { kind: 'listener' } & ContextFormed
     'rival': { kind: 'rival' } & ContextFormed
@@ -111,12 +111,12 @@ async function loopHarness(): Promise<LoopHarness> {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
   ctx.sessions.registerMessageProjection(imageOffloadProjection)
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(TokenMeter)
+  await ctx.use(AgentLoop, {})
+  await ctx.use(TokenMeter)
   const adapter = new TextAdapter()
   ctx.llm.registerAdapter([MODEL], adapter)
   const compact = new GatedCompactionEngine(ctx, { auto: false })
-  const agent = await ctx.agentLoop.create(brandString<SessionId>('manual-compact'), { provider: MODEL, model: MODEL })
+  const agent = (await ctx.agents.create({ sessionId: brandString<SessionId>('manual-compact'), agentOptions: { provider: MODEL, model: MODEL } })).agent
   const log: string[] = []
   ctx.on('session/event', (_session, event) => {
     if (event.type === 'turn/start') log.push('turn/start')
@@ -431,7 +431,7 @@ describe('compactNow transaction and failure classification', () => {
   let fixtureCtx!: Context
   beforeEach(async () => {
     fixtureCtx = new Context()
-    await fixtureCtx.plugin(MemorySessionDataService)
+    await fixtureCtx.use(MemorySessionDataService)
   })
   afterEach(async () => {
     await fixtureCtx.fiber.dispose()

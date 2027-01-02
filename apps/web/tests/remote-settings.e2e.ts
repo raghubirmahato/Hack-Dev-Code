@@ -42,7 +42,7 @@ describe.skipIf(MODE === 'record')('web e2e: trusted remote host preferences', (
 
   beforeAll(async () => {
     scaffold = await launchWebScaffold({
-      remoteAuthority: 'remote.localhost',
+      remoteAuthority: 'remote:localhost',
       welcomeNoticePending: true,
     })
     browser = await chromium.launch()

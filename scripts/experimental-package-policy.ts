@@ -36,6 +36,7 @@ export const EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS: Readonly<Record<string, strin
   'packages/experimental/sandbox-policy-git': '@hackdevcode/dsh-sandbox-policy-git',
   'packages/experimental/client-ui-connectors': '@hackdevcode/dsh-client-ui-connectors',
   'packages/experimental/client-ui-exec-host': '@hackdevcode/dsh-client-ui-exec-host',
+  'packages/experimental/client-ui-worktree': '@hackdevcode/dsh-client-ui-worktree',
   'packages/experimental/text-to-speech': '@hackdevcode/dsh-text-to-speech',
   'packages/experimental/text-to-speech-deepseek': '@hackdevcode/dsh-text-to-speech-deepseek',
   'packages/experimental/read-aloud': '@hackdevcode/dsh-read-aloud',

@@ -16,7 +16,7 @@ function appearance(element: Locator) {
   return element.evaluate((node) => {
     const style = getComputedStyle(node)
     return {
-      radius: style.borderRadius, border: style.borderTopWidth, stroke: style.borderTopColor,
+      radius: (s => s.borderRadius.replace(/\d+(?:\.\d+)?px/g, v => `${Math.round(parseFloat(v) / Number(s.getPropertyValue('--dsw-corner-radius-scale') || 1) * 100) / 100}px`))(style), border: style.borderTopWidth, stroke: style.borderTopColor,
       fill: style.backgroundColor, height: Math.round(node.getBoundingClientRect().height),
     }
   })
@@ -203,7 +203,7 @@ it('shows complete English settings navigation across sidebar and narrow layouts
         })
         expect(reachable, `${palette} ${width}px ${label.label}`).toBe(true)
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
-        if (screenshots && label.label === 'Agent presets' && width === 1200) {
+        if (screenshots && label.label === 'Session modes' && width === 1200) {
           await dialog.screenshot({ path: join(screenshots, `english-presets-${palette}.png`) })
         }
       }
@@ -345,7 +345,7 @@ it('shares settings card materials and control sizes in both palettes', async ()
     const unselectedChoice = await appearance(dialog.getByRole('button', { name: palette === 'light' ? 'Dark' : 'Light', exact: true }))
     expect(selectedChoice.radius).toBe('22px')
     expect(selectedChoice.height).toBeGreaterThanOrEqual(82)
-    expect(unselectedChoice).toMatchObject({ radius: '22px', height: selectedChoice.height, stroke: 'rgba(0, 0, 0, 0)' })
+    expect(unselectedChoice).toMatchObject({ radius: '14px', height: selectedChoice.height, stroke: 'rgba(0, 0, 0, 0)' })
     expect(unselectedChoice.fill).not.toBe('rgba(0, 0, 0, 0)')
     expect(selectedChoice.fill).not.toBe(unselectedChoice.fill)
     expect(selectedChoice.stroke).not.toBe(unselectedChoice.stroke)
@@ -373,7 +373,7 @@ it('shares settings card materials and control sizes in both palettes', async ()
     await dialog.getByRole('button', { name: 'Agent presets', exact: true }).click()
     const preset = dialog.locator('li').first()
     await preset.waitFor()
-    expect((await appearance(preset)).radius).toBe('22px')
+    expect((await appearance(preset)).radius).toBe('14px')
 
     await dialog.getByRole('button', { name: 'Models', exact: true }).click()
     await dialog.getByRole('button', { name: 'Add model provider', exact: true }).click()

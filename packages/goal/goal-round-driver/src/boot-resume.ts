@@ -18,7 +18,7 @@ import type {} from '@hackdevcode/dsh-api-session-controller'
 import type {} from '@hackdevcode/dsh-goal'
 import type {} from '@hackdevcode/dsh-permission-presets'
 
-declare module '@hackdevcode/dsh-llm' {
+declare module '@hackdevcode/dsh-llm/types' {
   interface MessageSourceMap {
     /** The note that a goal resumed after the Host restarted. */
     'goal-boot-resume': { kind: 'goal-boot-resume' } & ContextFormed

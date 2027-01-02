@@ -4,7 +4,7 @@
  */
 
 import type { Context } from '@hackdevcode/cordis'
-import type { ImageAttachmentRef } from '@hackdevcode/dsh-attachment'
+import type { ImageAttachmentRef } from '@hackdevcode/dsh-attachment/types'
 import type { SessionBinding, SessionFace } from '@hackdevcode/dsh-api-session-controller/client'
 import type { ObservableSnapshot } from '@hackdevcode/dsh-client-store'
 import type { SessionId } from '@hackdevcode/dsh-session/types'

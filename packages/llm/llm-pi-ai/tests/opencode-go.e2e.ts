@@ -20,8 +20,8 @@ const contexts: Context[] = []
 async function harness(config: Partial<PiAiProviderProfile> = {}) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(LlmPiAi, {
+  await ctx.use(LlmRuntime)
+  await ctx.use(LlmPiAi, {
     providers: {
       [PROVIDER]: {
         ...process.env.OPENCODE_API_KEY === undefined ? {} : { apiKey: process.env.OPENCODE_API_KEY },

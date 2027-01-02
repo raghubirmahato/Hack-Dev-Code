@@ -201,7 +201,7 @@ describe('web-app runtime glue', () => {
     expect(patch).toMatch(/name: '@hackdevcode\/dsh-remote-approvals'\r?\n\s+disabled: true/u)
     expect(patch).toContain('unattendedPreset: !!js ctx.webStartup.unattendedPreset')
     expect(patch).toMatch(/- id: tool-audio\r?\n\s+disabled: true/u)
-    for (const preset of ['standard.patch.yml', 'ptc.patch.yml', 'cordis.patch.yml']) {
+    for (const preset of ['standard.patch.yml', 'ptc.patch.yml']) {
       expect(readFileSync(resolve(rootDir, 'presets', preset), 'utf8')).toContain("name: '@hackdevcode/dsh-tool-audio'")
     }
     expect(readFileSync(resolve(rootDir, 'presets', 'minimal.patch.yml'), 'utf8')).not.toContain('@hackdevcode/dsh-tool-audio')

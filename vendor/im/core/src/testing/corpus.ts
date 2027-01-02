@@ -70,7 +70,7 @@ export function corpusCases(): CorpusCase[] {
     {
       name: 'text',
       title: 'plain text with CJK and emoji',
-      content: h('p', 'Hello world, 你好，世界 🚀 — plain text stays plain.'),
+      content: h('p', 'Hello world, \u4f60\u597d\uff0c\u4e16\u754c 🚀 — plain text stays plain.'),
     },
     {
       name: 'inline-marks',
@@ -285,8 +285,8 @@ export function corpusCases(): CorpusCase[] {
     {
       name: 'long-cjk',
       title: 'long CJK text with punctuation and emoji',
-      content: h('p', '这是一段很长的中文内容，用来验证换行、标点符号（包括全角括号）以及 emoji 😀🎉 在处理过程中不会丢失。'
-        + '第二句话继续说明：表格、列表、代码块等元素在平台不支持时应当降级为文本，而不是被丢弃。'),
+      content: h('p', '\u8fd9\u662f\u4e00\u6bb5\u5f88\u957f\u7684\u4e2d\u6587\u5185\u5bb9\uff0c\u7528\u6765\u9a8c\u8bc1\u6362\u884c\u3001\u6807\u70b9\u7b26\u53f7\uff08\u5305\u62ec\u5168\u89d2\u62ec\u53f7\uff09\u4ee5\u53ca emoji 😀🎉 \u5728\u5904\u7406\u8fc7\u7a0b\u4e2d\u4e0d\u4f1a\u4e22\u5931\u3002'
+        + '\u7b2c\u4e8c\u53e5\u8bdd\u7ee7\u7eed\u8bf4\u660e\uff1a\u8868\u683c\u3001\u5217\u8868\u3001\u4ee3\u7801\u5757\u7b49\u5143\u7d20\u5728\u5e73\u53f0\u4e0d\u652f\u6301\u65f6\u5e94\u5f53\u964d\u7ea7\u4e3a\u6587\u672c\uff0c\u800c\u4e0d\u662f\u88ab\u4e22\u5f03\u3002'),
     },
     {
       name: 'everything',

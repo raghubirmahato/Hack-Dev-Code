@@ -23,7 +23,7 @@ const HERO_HOLE = 'conversation.hero.brand.mark'
 
 async function bench(declare = true) {
   const ctx = new Context()
-  await ctx.plugin(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   // The plugin injects `theme` because the whale reads the `useTheme` standard prop that service's owner publishes.
   ctx.provide('theme', {} as never)
   const slots = ctx.get('slots') as SlotRegistry
@@ -50,7 +50,7 @@ describe('official browser-brand plugin', () => {
   it('keeps local sidebar branding and leaves the blank home undecorated', async () => {
     vi.stubEnv('DSH_CLIENT_BUILD_PROFILE', 'local')
     const subject = await bench()
-    await subject.ctx.plugin({ inject: [...inject], apply }).await()
+    await subject.ctx.use({ inject: [...inject], apply })
     expect(subject.slots.entries('sidebar.brand.mark')).toHaveLength(0)
     expect(subject.slots.entries('sidebar.brand.name')).toHaveLength(0)
     expect(subject.slots.entries('conversation.hero.frame')).toHaveLength(0)
@@ -59,8 +59,8 @@ describe('official browser-brand plugin', () => {
   it('fills declarations before or after apply and removes every occupant on teardown', async () => {
     vi.stubEnv('DSH_CLIENT_BUILD_PROFILE', 'official')
     const before = await bench()
-    const fiber = before.ctx.plugin({ inject: [...inject], apply })
-    await fiber.await()
+    const fiber = before.ctx.use({ inject: [...inject], apply })
+    await fiber
     for (const hole of HOLES) expect(before.slots.entries(hole)).toHaveLength(1)
 
     before.disposeHoles?.()
@@ -73,7 +73,7 @@ describe('official browser-brand plugin', () => {
     for (const hole of HOLES) expect(before.slots.entries(hole)).toHaveLength(0)
 
     const after = await bench(false)
-    await after.ctx.plugin({ inject: [...inject], apply }).await()
+    await after.ctx.use({ inject: [...inject], apply })
     for (const hole of HOLES) expect(after.slots.entries(hole)).toHaveLength(0)
     after.declareHoles()
     await Promise.resolve()
@@ -83,16 +83,16 @@ describe('official browser-brand plugin', () => {
   it('leaves the conversation hero on its declaring fallback even in official builds', async () => {
     vi.stubEnv('DSH_CLIENT_BUILD_PROFILE', 'official')
     const subject = await bench()
-    await subject.ctx.plugin({ inject: [...inject], apply }).await()
+    await subject.ctx.use({ inject: [...inject], apply })
     expect(subject.slots.entries(HERO_HOLE)).toHaveLength(0)
   })
 
   it('leaves the blank home without a background decoration', async () => {
     vi.stubEnv('DSH_CLIENT_BUILD_PROFILE', 'official')
     const subject = await bench()
-    const fiber = subject.ctx.plugin({ inject: [...inject], apply })
+    const fiber = subject.ctx.use({ inject: [...inject], apply })
     try {
-      await fiber.await()
+      await fiber
       expect(subject.slots.entries('conversation.hero.frame')).toHaveLength(0)
       expect(subject.slots.entries(HERO_HOLE)).toHaveLength(0)
     } finally {

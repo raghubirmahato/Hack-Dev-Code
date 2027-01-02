@@ -21,7 +21,7 @@ it.each([
   expect(await requestConfiguration(config, new AbortController().signal)).toMatchObject({ kind: 'failure', reason })
 })
 it('enforces decoded byte limits including multibyte data', async () => {
-  vi.stubGlobal('fetch', async () => new Response(good + '# 中文'))
+  vi.stubGlobal('fetch', async () => new Response(good + '# \u4e2d\u6587'))
   expect(await requestConfiguration({ ...config, maxResponseBytes: Buffer.byteLength(good) + 3 }, new AbortController().signal))
     .toEqual({ kind: 'failure', reason: 'too-large' })
 })

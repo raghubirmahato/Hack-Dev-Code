@@ -233,7 +233,7 @@ it.each(['primary', 'secondary'] as const)('reports non-dismiss %s actions and k
     title: chinese ? '\u4ea7\u54c1\u516c\u544a' : 'Product news', body: chinese ? '\u65b0\u529f\u80fd\u5df2\u4e0a\u7ebf' : 'New features',
     actions: [
       { label: chinese ? '\u67e5\u770b\u4f59\u989d' : 'View balance', style, target: { type: 'app_route', name: 'account' } },
-      { label: chinese ? '\u77e5\u9053\u4e86' : 'Got it', style, target: { type: 'dismiss' } },
+      { label: 'Got it', style, target: { type: 'dismiss' } },
     ],
   })
   const tree = (chinese: boolean) => <>
@@ -253,7 +253,7 @@ it.each(['primary', 'secondary'] as const)('reports non-dismiss %s actions and k
   expect(document.activeElement).toBe(button)
   await presentFrames()
   expect(onShown).toHaveBeenCalledExactlyOnceWith('notice')
-  fireEvent.click(screen.getByRole('button', { name: '\u77e5\u9053\u4e86' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Got it' }))
   expect(onDismiss).toHaveBeenCalledExactlyOnceWith('notice')
   expect(onCtaClicked).toHaveBeenCalledOnce()
 })
