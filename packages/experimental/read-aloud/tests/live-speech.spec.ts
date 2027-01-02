@@ -104,8 +104,8 @@ describe('Live talk speech', () => {
   it('loads installed voices ahead and downloads only the English one', async () => {
     const { api, prepare } = setUp(() => 'loading')
     await api.warmVoices()
-    await vi.waitFor(() => { expect(prepare).toHaveBeenCalledTimes(4) })
-    expect(prepare.mock.calls).toEqual([['af', true], ['hi_IN-a', true], ['ne_NP-a', true], ['af', false]])
+    await vi.waitFor(() => { expect(prepare).toHaveBeenLastCalledWith('af', false) })
+    expect(prepare.mock.calls).toEqual([['af', true], ['hi_IN-a', true], ['ne_NP-a', true], ['af', true], ['af', false]])
   })
 
   it('speaks with the small English voice until the large one is here, and fetches the small one first', async () => {
@@ -136,8 +136,8 @@ describe('Live talk speech', () => {
     ctx.provide('sessionPersistence', {} as never)
     const api = new ReadAloudController(ctx, { segmentSeconds: 30, dispatchBelowSeconds: 15 })
     await api.warmVoices()
-    await vi.waitFor(() => { expect(prepared).toHaveLength(5) })
-    expect(prepared.filter(([voice]) => voice === 'af' || voice === 'en_US-small')).toEqual([['af', true], ['en_US-small', false], ['af', false]])
+    await vi.waitFor(() => { expect(prepared.at(-1)).toEqual(['af', false]) })
+    expect(prepared.slice(0, 4)).toEqual([['af', true], ['en_US-small', false], ['hi_IN-a', true], ['ne_NP-a', true]])
     await speak(api, 'The build passed.')
     states.set('af', 'ready')
     await speak(api, 'The page is open.')

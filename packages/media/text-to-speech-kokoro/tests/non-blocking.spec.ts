@@ -50,4 +50,14 @@ describe('non-blocking Kokoro synthesis', () => {
     const tts: SherpaKokoroTts = { generate: () => audio(9) }
     expect((await nonBlockingKokoroSynthesizer(tts).generate({ text: 'x', sid: 3, speed: 1 })).samples[0]).toBe(9)
   })
+
+  it('asks for copied samples, because Electron refuses memory that the engine owns', async () => {
+    const speak = (config: { readonly enableExternalBuffer?: boolean }) => {
+      if (config.enableExternalBuffer !== false) throw new Error('External buffers are not allowed')
+      return { samples: new Float32Array([1]), sampleRate: 24_000 }
+    }
+    for (const tts of [{ generate: speak }, { generate: speak, generateAsync: async (config: object) => speak(config) }]) {
+      expect((await nonBlockingKokoroSynthesizer(tts).generate({ text: 'x', sid: 3, speed: 1 })).samples).toHaveLength(1)
+    }
+  })
 })

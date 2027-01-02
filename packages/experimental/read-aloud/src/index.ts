@@ -242,14 +242,30 @@ export default class ReadAloudController extends TypertRemoteService {
    */
   @Remote
   warmVoices(): Promise<void> {
-    const snapshot = this.ctx.textToSpeech.snapshot()
-    for (const [text, language] of VOICE_PROBES) {
-      const route = selectVoiceForText(snapshot, text, { conversationLanguage: language })
-      if (route === undefined || route.language !== language) continue
-      if (language === 'en') void this.warmEnglish(snapshot, route)
-      else void this.prepareVoice(route.provider, route.voice, true)
-    }
+    void this.warm(this.ctx.textToSpeech.snapshot())
     return Promise.resolve()
+  }
+
+  /** One voice after the other: loading several at once makes the first answer wait for all of them. */
+  private async warm(snapshot: SynthesisSnapshot): Promise<void> {
+    const routes = VOICE_PROBES.flatMap(([text, language]) => {
+      const route = selectVoiceForText(snapshot, text, { conversationLanguage: language })
+      return route?.language === language ? [route] : []
+    })
+    const english = routes.find(route => route.language === 'en')
+    if (english !== undefined) await this.prepareSpeakingEnglish(snapshot, english)
+    for (const route of routes) {
+      if (route !== english) await this.prepareVoice(route.provider, route.voice, true)
+    }
+    if (english !== undefined) await this.warmEnglish(snapshot, english)
+  }
+
+  /** Load the preferred English voice when it is installed, otherwise the small one, downloading it when needed. */
+  private async prepareSpeakingEnglish(snapshot: SynthesisSnapshot, route: ResolvedVoiceRoute): Promise<void> {
+    await this.prepareVoice(route.provider, route.voice, true)
+    if (this.ctx.textToSpeech.voiceState(route.provider.id, route.voice) === 'ready') return
+    const quick = quickVoice(snapshot, route)
+    if (quick !== undefined) await this.prepareVoice(quick.provider, quick.voice, false)
   }
 
   private warmEnglish(snapshot: SynthesisSnapshot, route: ResolvedVoiceRoute): Promise<void> {
@@ -258,10 +274,7 @@ export default class ReadAloudController extends TypertRemoteService {
   }
 
   private async fetchEnglish(snapshot: SynthesisSnapshot, route: ResolvedVoiceRoute): Promise<void> {
-    await this.prepareVoice(route.provider, route.voice, true)
-    if (this.ctx.textToSpeech.voiceState(route.provider.id, route.voice) === 'ready') return
-    const quick = quickVoice(snapshot, route)
-    if (quick !== undefined) await this.prepareVoice(quick.provider, quick.voice, false)
+    await this.prepareSpeakingEnglish(snapshot, route)
     await this.prepareVoice(route.provider, route.voice, false)
   }
 

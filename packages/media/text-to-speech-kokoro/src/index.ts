@@ -96,11 +96,19 @@ export interface KokoroInternals extends EnsureKokoroOptions {
   readonly synthesizer?: KokoroSynthesizer
 }
 
+/** One sentence for the engine; `enableExternalBuffer: false` has it copy the samples into memory of JavaScript. */
+interface SherpaSpeechRequest {
+  readonly text: string
+  readonly sid: number
+  readonly speed: number
+  readonly enableExternalBuffer: false
+}
+
 /** The parts of a `sherpa-onnx-node` `OfflineTts` this provider uses. */
 export interface SherpaKokoroTts {
-  generate(config: { text: string; sid: number; speed: number }): { samples: Float32Array; sampleRate: number }
+  generate(config: SherpaSpeechRequest): { samples: Float32Array; sampleRate: number }
   /** Synthesizes on the native thread pool, leaving the Host's JavaScript thread free; absent in older builds. */
-  generateAsync?(config: { text: string; sid: number; speed: number }): Promise<{ samples: Float32Array; sampleRate: number }>
+  generateAsync?(config: SherpaSpeechRequest): Promise<{ samples: Float32Array; sampleRate: number }>
 }
 
 interface SherpaTtsModule {
@@ -122,8 +130,10 @@ export function nonBlockingKokoroSynthesizer(tts: SherpaKokoroTts): KokoroSynthe
   return {
     generate: (request) => {
       const generateAsync = tts.generateAsync?.bind(tts)
-      if (generateAsync === undefined) return tts.generate({ text: request.text, sid: request.sid, speed: request.speed })
-      const run = previous.then(() => generateAsync({ text: request.text, sid: request.sid, speed: request.speed }))
+      // Electron, in which the installed app runs, refuses samples in memory that the engine owns.
+      const config: SherpaSpeechRequest = { text: request.text, sid: request.sid, speed: request.speed, enableExternalBuffer: false }
+      if (generateAsync === undefined) return tts.generate(config)
+      const run = previous.then(() => generateAsync(config))
       // The next sentence waits for this one to settle, whether it succeeded or not; the caller handles the failure.
       previous = run.then(() => undefined, () => undefined)
       return run
