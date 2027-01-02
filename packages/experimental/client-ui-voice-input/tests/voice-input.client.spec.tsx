@@ -78,7 +78,7 @@ it('inserts a live phrase and skips complete-recording transcription when captur
     ok: true, value: { text: '\u0935\u094d\u0939\u093e\u091f\u094d\u0938\u094d\u0905\u092a \u0916\u094b\u0932\u094b', audioSeconds: 1, inferenceSeconds: 0.1 },
   }))
   b.view.rerender(<VoiceInput {...b.props} transcribePhrase={phrase} />)
-  b.capture.start.mockImplementationOnce(async (_onError, options) => { options?.onPhrase?.(new Uint8Array(48)) })
+  b.capture.start.mockImplementationOnce(async (_onError, options) => { options?.onPhrase?.(new Uint8Array(48), false) })
   b.capture.stop.mockRejectedValueOnce(new Error('decode failed'))
   await start()
   stop()
@@ -100,7 +100,7 @@ it.each(['returned error', 'thrown error'])('falls back to complete recording wh
     return { ok: false, error: new RemoteError('gateway/internal', 'offline', {}) }
   })
   b.view.rerender(<VoiceInput {...b.props} transcribePhrase={phrase} />)
-  b.capture.start.mockImplementationOnce(async (_onError, options) => { options?.onPhrase?.(new Uint8Array(48)) })
+  b.capture.start.mockImplementationOnce(async (_onError, options) => { options?.onPhrase?.(new Uint8Array(48), false) })
   await start()
   stop()
   await waitFor(() => {

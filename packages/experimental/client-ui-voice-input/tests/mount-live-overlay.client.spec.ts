@@ -82,6 +82,7 @@ function snapshot(control?: Partial<LiveTalkOverlayControlState>): LiveTalkOverl
   return {
     sessionId: SID,
     active: true,
+    announced: 0,
     revision: 0,
     phase: 'listening',
     control: { sessionId: SID, paused: false, takeover: false, stopped: false, revision: 0, changedAt: 0, ...control },

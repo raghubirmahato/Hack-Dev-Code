@@ -45,6 +45,7 @@ function snapshot(
   return {
     sessionId: SID,
     active: true,
+    announced: 0,
     revision: partial.revision ?? 0,
     phase: 'listening',
     ...(partial.statusText === undefined ? {} : { statusText: partial.statusText }),
