@@ -6,6 +6,8 @@ import type { Config } from './config.ts'
 import { createIndicRecognizer, isClearlyIndic, pickIndicLanguage } from './indic.ts'
 import type { IndicLanguage } from './indic.ts'
 import { validateInput, WHISPER_LANGUAGES } from './input.ts'
+import type { TinyEngine } from './tiny-engine.ts'
+import { routeTiny } from './tiny-route.ts'
 import { isDegenerateTranscript, textBeforeLoop } from './transcript-quality.ts'
 
 /** Decode budget per second of audio, high enough for scripts that need several byte tokens per letter. */
@@ -24,7 +26,7 @@ export interface InferenceConfig extends Config {
   readonly routerEncoder?: string | undefined
   readonly routerDecoder?: string | undefined
   readonly routerTokens?: string | undefined
-  /** Hindi and Nepali model files, all four or none. */
+  /** Hindi and Nepali model files; without the Hindi ones only Nepali has a model of its own. */
   readonly indicHiModel?: string | undefined
   readonly indicHiTokens?: string | undefined
   readonly indicNeModel?: string | undefined
@@ -360,10 +362,12 @@ export function buildTranscriber(
 /**
  * Load one native Whisper + Silero VAD v5 model pair; every recording resets VAD and updates its language hint.
  * @param config - verified ONNX paths and explicit CPU/VAD limits.
+ * @param tiny - tinyasr, which then hears English and Hindi; Whisper is loaded only when it is needed.
  * @returns synchronous inference confined to its dedicated process.
  */
 export function createTranscriber(
   config: InferenceConfig,
+  tiny?: TinyEngine,
 ): Transcribe {
   // sherpa-onnx-node publishes a CommonJS Node-API binding with JSDoc but no TypeScript declarations.
   const sherpa = createRequire(import.meta.url)('sherpa-onnx-node') as SherpaModule
@@ -384,7 +388,6 @@ export function createTranscriber(
       debug: 0,
     },
   }
-  const recognizer = new sherpa.OfflineRecognizer(nativeConfig)
   const detector = new sherpa.Vad({
     sileroVad: {
       model: config.vad,
@@ -400,8 +403,17 @@ export function createTranscriber(
     debug: 0,
   }, effectiveSegmentSeconds + config.minSilenceSeconds + 1)
 
-  const main = buildTranscriber(config, nativeConfig, recognizer, detector)
+  const loadMain = (): Transcribe => buildTranscriber(config, nativeConfig, new sherpa.OfflineRecognizer(nativeConfig), detector)
+  if (tiny !== undefined) {
+    // Loading Whisper takes seconds and half a gigabyte of memory, and nearly every recording does without it.
+    let loaded: Transcribe | undefined
+    const whisper: Transcribe = (...recording) => (loaded ??= loadMain())(...recording)
+    return routeTiny(tiny, loadNepali(config, sherpa, nativeConfig, detector), whisper, config.maxAudioBytes)
+  }
   const indic = loadIndic(config, sherpa, nativeConfig, detector)
+  // Only the Nepali model is here, and tinyasr, which was to hear the rest, did not load.
+  const nepali = indic === undefined ? loadNepali(config, sherpa, nativeConfig, detector) : undefined
+  const main = nepali === undefined ? loadMain() : withNepali(loadMain(), nepali)
   if (config.routerEncoder === undefined || config.routerDecoder === undefined || config.routerTokens === undefined) {
     return indic === undefined ? main : routeIndic(main, indic)
   }
@@ -418,18 +430,42 @@ export function createTranscriber(
   return indic === undefined ? routeTranscriber(fast, main) : routeIndic(main, indic, fast)
 }
 
+/** Whisper names the language, and Nepali is then heard by the model made for it. */
+function withNepali(whisper: Transcribe, nepali: Transcribe): Transcribe {
+  return (audio, language, initialPrompt) => {
+    if (language === 'ne') return nepali(audio, language)
+    const heard = whisper(audio, language, initialPrompt)
+    return heard.language === 'ne' ? nepali(audio, 'ne') : heard
+  }
+}
+
+/** Loads one Hindi or Nepali model. These gain from twice the threads, unlike Whisper; half the processor stays free. */
+function indicLoader(config: InferenceConfig, sherpa: SherpaModule, nativeConfig: NativeWhisperConfig):
+(model: string, tokens: string) => WhisperRecognizerEngine {
+  const threads = Math.max(config.threads, Math.min(config.threads * 2, Math.floor(availableParallelism() / 2)))
+  return (model, tokens) => new sherpa.OfflineRecognizer({
+    featConfig: nativeConfig.featConfig,
+    modelConfig: { nemoCtc: { model }, tokens, numThreads: threads, provider: 'cpu', debug: 0 },
+  })
+}
+
+/** The Nepali model as a transcriber, or undefined when its files are not here. */
+function loadNepali(
+  config: InferenceConfig, sherpa: SherpaModule, nativeConfig: NativeWhisperConfig, detector: VadEngine,
+): Transcribe | undefined {
+  const { indicNeModel: model, indicNeTokens: tokens } = config
+  if (model === undefined || tokens === undefined) return undefined
+  const engine = indicLoader(config, sherpa, nativeConfig)(model, tokens)
+  return buildTranscriber(config, structuredClone(nativeConfig), createIndicRecognizer({ hi: engine, ne: engine }), detector)
+}
+
 /** The Hindi and Nepali models behind one transcriber, or undefined when their files are not here. */
 function loadIndic(
   config: InferenceConfig, sherpa: SherpaModule, nativeConfig: NativeWhisperConfig, detector: VadEngine,
 ): Transcribe | undefined {
   const { indicHiModel: hi, indicHiTokens: hiTokens, indicNeModel: ne, indicNeTokens: neTokens } = config
   if (hi === undefined || hiTokens === undefined || ne === undefined || neTokens === undefined) return undefined
-  // These models gain from twice the threads, unlike Whisper; half the processor stays free for everything else.
-  const threads = Math.max(config.threads, Math.min(config.threads * 2, Math.floor(availableParallelism() / 2)))
-  const load = (model: string, tokens: string): WhisperRecognizerEngine => new sherpa.OfflineRecognizer({
-    featConfig: nativeConfig.featConfig,
-    modelConfig: { nemoCtc: { model }, tokens, numThreads: threads, provider: 'cpu', debug: 0 },
-  })
+  const load = indicLoader(config, sherpa, nativeConfig)
   // Loaded at once: the files are only on computers of people who speak these languages, and a sentence should not wait.
   return buildTranscriber(
     config, structuredClone(nativeConfig), createIndicRecognizer({ hi: load(hi, hiTokens), ne: load(ne, neTokens) }), detector,

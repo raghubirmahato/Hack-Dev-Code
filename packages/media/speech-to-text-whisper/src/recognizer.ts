@@ -21,7 +21,7 @@ import { SpeechWhisperError } from './error.ts'
 import type { WhisperTranscript } from './inference.ts'
 import { boundWhisperPrompt, SpeechInputError } from './input.ts'
 import { INITIAL_PROMPT_HEADER } from './process-server.ts'
-import { inspectRuntime, prepareIndic, indicBegun, prepareRouter, prepareRuntime, type RuntimeLock, type RuntimePaths } from './runtime.ts'
+import { inspectRuntime, prepareIndic, indicBegun, prepareRouter, prepareRuntime, prepareTiny, usesTiny, type RuntimeLock, type RuntimePaths } from './runtime.ts'
 
 const transcriptSchema = z.object({
   text: z.string(),
@@ -167,6 +167,7 @@ export class WhisperWorker {
   /** The background Whisper tiny download in flight, so a second inspection reuses it. */
   private routerFetch: Promise<void> | undefined
   private indicFetch: Promise<void> | undefined
+  private tinyFetch: Promise<void> | undefined
   private runtime: RuntimePaths | undefined
   private state: SpeechPreparationState & { readonly steps: readonly SpeechPreparationStep[] }
   private readonly listeners = new Set<() => void>()
@@ -273,18 +274,54 @@ export class WhisperWorker {
    * 276 MB. Whisper keeps transcribing meanwhile; the worker is then restarted between two recordings to load them.
    */
   private fetchIndic(): void {
-    if (this.indicFetch !== undefined || this.runtime === undefined || this.runtime.indicHiModel !== undefined) return
+    if (this.indicFetch !== undefined || this.runtime === undefined || this.runtime.indicNeModel !== undefined) return
     this.indicFetch = prepareIndic(this.config, this.lifetime.signal, this.internals.lockOverride).then(async (indic) => {
       if (indic === undefined || this.runtime === undefined || this.lifetime.signal.aborted) return
       this.runtime = { ...this.runtime, ...indic }
-      await this.enqueue(async (signal) => {
-        await this.stop()
-        await this.start(signal)
-      }, this.lifetime.signal)
+      await this.reload()
     }).catch((error: unknown) => {
       if (this.lifetime.signal.aborted) return
       this.ctx.logger.warn('Speech models for Hindi and Nepali could not be downloaded; Whisper transcribes these languages', error)
     }).finally(() => { this.indicFetch = undefined })
+  }
+
+  /** Download tinyasr for an install that predates it, and use it from the next recording on. */
+  private fetchTiny(): void {
+    if (this.tinyFetch !== undefined || this.runtime === undefined || this.runtime.tinyEnglish !== undefined) return
+    this.tinyFetch = prepareTiny(this.config, this.lifetime.signal, this.internals.lockOverride).then(async (tiny) => {
+      if (tiny === undefined || this.runtime === undefined || this.lifetime.signal.aborted) return
+      const before = this.runtime
+      const { routerEncoder: _encoder, routerDecoder: _decoder, routerTokens: _tokens, ...rest } = before
+      this.runtime = { ...rest, ...tiny }
+      try {
+        await this.reload()
+      } catch (error) {
+        this.lifetime.signal.throwIfAborted()
+        // What worked before goes on working.
+        this.runtime = before
+        this.ctx.logger.warn('The speech worker could not start with tinyasr; Whisper transcribes everything', error)
+      }
+    }).catch((error: unknown) => {
+      if (this.lifetime.signal.aborted) return
+      this.ctx.logger.warn('The tinyasr speech models could not be downloaded; Whisper transcribes everything', error)
+      if (this.runtime?.routerEncoder === undefined && this.config.fastEnglish) this.fetchRouter()
+    }).finally(() => { this.tinyFetch = undefined })
+  }
+
+  /** Start a running worker afresh between two recordings, so that it loads what has been added. */
+  private async reload(): Promise<void> {
+    await this.enqueue(async (signal) => {
+      // Looked at in the queue: a worker that was just starting has the old files and is restarted as well.
+      if (this.worker === undefined) return
+      await this.stop()
+      try {
+        await this.start(signal)
+      } catch (error) {
+        // The next recording tries again.
+        this.publish({ phase: 'standby' })
+        throw error
+      }
+    }, this.lifetime.signal)
   }
 
   /** Inspect disk caches on activation; valid resources enter standby without starting a worker. */
@@ -295,7 +332,10 @@ export class WhisperWorker {
       const runtime = await inspectRuntime(this.config, inspection.signal, this.internals.lockOverride)
       inspection.signal.throwIfAborted()
       this.runtime = runtime
-      if (runtime !== undefined && runtime.routerEncoder === undefined && this.config.fastEnglish) this.fetchRouter()
+      if (runtime !== undefined && runtime.tinyEnglish === undefined) {
+        if (usesTiny(this.config, this.internals.lockOverride)) this.fetchTiny()
+        else if (runtime.routerEncoder === undefined && this.config.fastEnglish) this.fetchRouter()
+      }
       if (runtime !== undefined && await indicBegun(this.config)) this.fetchIndic()
       this.publish({
         phase: runtime ? 'standby' : 'unprepared',
@@ -507,7 +547,7 @@ export class WhisperWorker {
         this.promptRejectionReported = true
         this.ctx.logger.warn('Speech recognition engine refused the vocabulary prompt (initial_prompt); personal vocabulary is not applied to recognition')
       }
-      if (result.language === 'hi' || result.language === 'ne') this.fetchIndic()
+      if (result.language === 'ne' || (result.language === 'hi' && this.runtime?.tinyEnglish === undefined)) this.fetchIndic()
       return result
     } catch (error) {
       if (error instanceof SpeechInputError) throw error

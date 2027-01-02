@@ -162,6 +162,18 @@ export function selectVoiceForText(
   return { provider: primary, voice: primary.voice, language }
 }
 
+/**
+ * A small English voice that can speak while the preferred one is still being downloaded.
+ * @param snapshot - current `ctx.textToSpeech.snapshot()`.
+ * @param route - the preferred voice.
+ * @returns the small voice, or undefined for other languages, or when it is the preferred voice or none is offered.
+ */
+export function quickVoice(snapshot: SynthesisSnapshot, route: ResolvedVoiceRoute): ResolvedVoiceRoute | undefined {
+  if (route.language !== 'en') return undefined
+  const small = findVoiceByPrefix(snapshot.providers, 'en_US-')
+  return small === undefined || small.voice === route.voice ? undefined : { ...small, language: 'en' }
+}
+
 /** Spoken for a reply that holds only a table, code or a picture. */
 const ON_SCREEN: Readonly<Record<RoutedSpeechLanguage, string>> = {
   en: 'The answer is on the screen.',

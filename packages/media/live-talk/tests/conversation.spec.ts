@@ -313,8 +313,10 @@ describe('what the person hears', () => {
     await controller.onAnnouncement({ id: 1, kind: 'reply', text: 'Notepad is open.' })
     await controller.onAnnouncement({ id: 2, kind: 'failed', text: '' })
     await controller.onAnnouncement({ id: 3, kind: 'approval', text: '' })
+    await controller.onAnnouncement({ id: 4, kind: 'failed', text: '', reason: 'credit' })
     expect(said).toEqual([
       'Notepad is open.', 'That did not work. The details are on the screen.', 'I need your permission. Please look at the screen.',
+      'The credit of your AI provider is used up. Please top it up or choose another model.',
     ])
     await controller.stop()
   })

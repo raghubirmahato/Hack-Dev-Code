@@ -5910,6 +5910,13 @@ export interface Config {
    */
   fastEnglish: boolean
   /**
+   * Transcribe English and Hindi with tinyasr (Apache-2.0, about 71 MB for both), which is more accurate than the
+   * Whisper routes and far better in noise, and identify the language with it. Used when `languageCandidates` names
+   * only `en`, `hi` and `ne`. The files are downloaded in the background; `fastEnglish` and the Hindi model of
+   * `indicModels` are then not needed and not downloaded.
+   */
+  tinyModels: boolean
+  /**
    * Transcribe Hindi and Nepali with one small model each (AI4Bharat IndicConformer, about 138 MB per language), which
    * hear these languages far better than Whisper. Used when Hindi or Nepali is asked for, or detected among
    * `languageCandidates`; downloaded in the background only when those candidates or no candidates allow them.

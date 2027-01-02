@@ -4876,7 +4876,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote warmVoices(): Promise<void>',
-        description: 'Load the voices that are already on this computer, so the first Live talk reply does not wait for them. The voice for English is downloaded when it is missing; Hindi and Nepali ones are downloaded with their first reply.',
+        description: 'Load the voices that are already on this computer, so the first Live talk reply does not wait for them. Without an English voice, the small one is downloaded first, so that it speaks within seconds, and then the preferred one; Hindi and Nepali voices are downloaded with their first reply.',
         parameters: [],
       },
     ],
@@ -12180,7 +12180,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LiveTalkAnnouncement',
-    declaration: 'export interface LiveTalkAnnouncement {\n    readonly id: number;\n    readonly kind: LiveTalkAnnouncementKind;\n    readonly text: string;\n}',
+    declaration: 'export interface LiveTalkAnnouncement {\n    readonly id: number;\n    readonly kind: LiveTalkAnnouncementKind;\n    readonly text: string;\n    readonly reason?: \'credit\' | \'connection\';\n}',
   },
   {
     name: 'LiveTalkAnnouncementKind',

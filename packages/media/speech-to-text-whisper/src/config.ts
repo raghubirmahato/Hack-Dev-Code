@@ -17,6 +17,13 @@ export interface Config {
    */
   fastEnglish: boolean
   /**
+   * Transcribe English and Hindi with tinyasr (Apache-2.0, about 71 MB for both), which is more accurate than the
+   * Whisper routes and far better in noise, and identify the language with it. Used when `languageCandidates` names
+   * only `en`, `hi` and `ne`. The files are downloaded in the background; `fastEnglish` and the Hindi model of
+   * `indicModels` are then not needed and not downloaded.
+   */
+  tinyModels: boolean
+  /**
    * Transcribe Hindi and Nepali with one small model each (AI4Bharat IndicConformer, about 138 MB per language), which
    * hear these languages far better than Whisper. Used when Hindi or Nepali is asked for, or detected among
    * `languageCandidates`; downloaded in the background only when those candidates or no candidates allow them.
@@ -79,6 +86,7 @@ export const Config: z<Partial<Config>, Config> = z.object({
   providerId: z.string().min(1).default('whisper-local'),
   model: z.union(['turbo', 'large-v3', 'medium', 'small']).default('small'),
   fastEnglish: z.boolean().default(true),
+  tinyModels: z.boolean().default(true),
   indicModels: z.boolean().default(true),
   languageCandidates: z.array(z.string().pattern(/^[a-z]{2,3}$/)).default([]),
   dataRoot: z.string().min(1).required(),

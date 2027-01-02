@@ -340,3 +340,7 @@ The [shared runtime lock](scripts/primary-runtime/lock.json) records each distri
 ## First-party native packages
 
 `@hackdevcode/node-addon-system` (and its platform packages) is built and released from this repository under BSD 3-Clause. It is listed here for completeness; it is first-party, not third-party.
+
+## Bundled WebAssembly module
+
+The speech recognition package contains `tinyasr.wasm`, built and published by the [tinyasr](https://github.com/dkaraush/tinyasr) project under Apache-2.0. Its license text is beside it in `packages/media/speech-to-text-whisper/runtime/tinyasr/LICENSE`. The speech models it runs are downloaded from the same project, also under Apache-2.0.

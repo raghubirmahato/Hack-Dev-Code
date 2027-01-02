@@ -134,6 +134,10 @@ const CUA_RIPPLE_ID_PREFIX = 'cua-ripple-'
 const MAX_ANNOUNCEMENTS = 16
 /** An approval another plugin answers within this time needs no word. */
 const APPROVAL_ANNOUNCE_MS = 400
+/** Failures of the AI service that the person can do something about, by their code. */
+const FAILURE_REASONS: ReadonlyMap<string, NonNullable<LiveTalkAnnouncement['reason']>> = new Map([
+  ['QUOTA', 'credit'], ['ACCOUNT_QUOTA', 'credit'], ['TRANSPORT', 'connection'], ['TIMEOUT', 'connection'],
+])
 /** Tools that show a question card and wait for a click. */
 const QUESTION_TOOL = 'ask_user_question'
 const SPOKEN_QUESTION_HINT = 'The person is talking to you by voice and does not see question cards. Ask in one short sentence as your reply and '
@@ -391,7 +395,8 @@ export default class LiveTalkService extends TypertRemoteService {
         return
       }
       if (event.type === 'turn/end') {
-        this.announceTurnEnd(session.id, event.data.reason.kind)
+        const ended = event.data.reason
+        this.announceTurnEnd(session.id, ended.kind, ended.kind === 'error' ? FAILURE_REASONS.get(ended.error.code) : undefined)
         if (event.data.reason.kind === 'aborted' && event.data.reason.reason.kind === 'user') {
           this.stoppedTurns.set(session.id, this.requested.get(session.id) ?? [])
         }
@@ -654,20 +659,22 @@ export default class LiveTalkService extends TypertRemoteService {
     return (this.announcements.get(request.sessionId) ?? []).filter(item => item.id > request.after)
   }
 
-  private announce(sessionId: SessionId, kind: LiveTalkAnnouncementKind, text = ''): void {
+  private announce(sessionId: SessionId, kind: LiveTalkAnnouncementKind, text = '', reason?: LiveTalkAnnouncement['reason']): void {
     if (!this.activeSessions.has(sessionId)) return
     // The clock keeps ids growing across Host restarts, so a Client that stayed open does not skip new ones.
     this.announcementId = Math.max(this.announcementId + 1, Date.now())
-    const list = [...this.announcements.get(sessionId) ?? [], { id: this.announcementId, kind, text }]
+    const list = [...this.announcements.get(sessionId) ?? [], {
+      id: this.announcementId, kind, text, ...reason === undefined ? {} : { reason },
+    }]
     this.announcements.set(sessionId, list.slice(-MAX_ANNOUNCEMENTS))
   }
 
   /** Say that a turn failed, or its last progress line when it completed without a final reply. */
-  private announceTurnEnd(sessionId: SessionId, kind: string): void {
+  private announceTurnEnd(sessionId: SessionId, kind: string, reason?: LiveTalkAnnouncement['reason']): void {
     const progress = this.progressText.get(sessionId)
     const replied = this.replied.delete(sessionId)
     this.progressText.delete(sessionId)
-    if (kind === 'error') this.announce(sessionId, 'failed')
+    if (kind === 'error') this.announce(sessionId, 'failed', '', reason)
     // The person stopped an aborted turn; everything else must not end in silence.
     else if (!replied && kind === 'completed') {
       if (progress !== undefined) this.announce(sessionId, 'reply', progress)

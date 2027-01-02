@@ -94,8 +94,9 @@ Read-aloud calls never activate, read from, or submit to an Agent, and append no
 @Remote({ mode: 'stream' }) async *speakText(request: SpeakTextRequest, signal: AbortSignal): AsyncIterable<AudioFrame>
 
 /**
- * Load the voices that are already on this computer, so the first Live talk reply does not wait for them. The voice
- * for English is downloaded when it is missing; Hindi and Nepali ones are downloaded with their first reply.
+ * Load the voices that are already on this computer, so the first Live talk reply does not wait for them. Without an
+ * English voice, the small one is downloaded first, so that it speaks within seconds, and then the preferred one;
+ * Hindi and Nepali voices are downloaded with their first reply.
  */
 @Remote warmVoices(): Promise<void>
 ```

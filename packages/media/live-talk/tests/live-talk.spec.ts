@@ -691,6 +691,13 @@ describe('what the Host announces', () => {
     expect(heard()).toEqual([['failed', '']])
   })
 
+  it('names a used-up credit, which the person can do something about', async () => {
+    const { liveTalk, sessionId, session } = await liveSession('s-credit')
+    session.append('turn/start', { turn: 1 })
+    session.append('turn/end', { turn: 1, reason: { kind: 'error', error: { message: 'no balance', code: 'QUOTA' } } })
+    expect(liveTalk.announcementsAfter({ sessionId, after: 0 })).toMatchObject([{ kind: 'failed', reason: 'credit' }])
+  })
+
   it('does not read out the beginning of an answer that was stopped, nor old replies to a new window', async () => {
     const { liveTalk, sessionId, session, say, heard } = await liveSession('s-cut')
     session.append('turn/start', { turn: 1 })

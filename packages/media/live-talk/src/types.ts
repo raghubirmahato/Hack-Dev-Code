@@ -49,6 +49,8 @@ export interface LiveTalkAnnouncement {
   readonly kind: LiveTalkAnnouncementKind
   /** The reply; empty for the other kinds, whose wording the Client chooses in the person's language. */
   readonly text: string
+  /** Why a turn failed, where the person can do something about it: no credit left, or no connection. */
+  readonly reason?: 'credit' | 'connection'
 }
 
 /** Ask for the announcements after one the Client has already spoken. */

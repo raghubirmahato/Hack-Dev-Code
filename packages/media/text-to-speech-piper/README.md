@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-`@hackdevcode/dsh-text-to-speech-piper` registers a local offline `piper-local` provider on `ctx.textToSpeech` using quantized int8 Piper VITS models through `sherpa-onnx-node`. It supports Hindi (`hi_IN`: priyamvada, rohan, pratham) and Nepali (`ne_NP`: google), downloads each voice archive lazily on first use with pinned SHA-256 verification, and streams 22.05 kHz mono `pcm-s16le` audio.
+`@hackdevcode/dsh-text-to-speech-piper` registers a local offline `piper-local` provider on `ctx.textToSpeech` using quantized int8 Piper VITS models through `sherpa-onnx-node`. It supports Hindi (`hi_IN`: priyamvada, rohan, pratham), Nepali (`ne_NP`: google) and a small English voice (`en_US`: kristin) that speaks until the large one is downloaded, downloads each voice archive lazily on first use with pinned SHA-256 verification, and streams 22.05 kHz mono `pcm-s16le` audio.
 
 ## Configuration
 
@@ -28,6 +28,7 @@ Model weights are **not bundled** in the repository. On first synthesis for a vo
 | `hi_IN-rohan-medium` | Hindi (`hi`) | `vits-piper-hi_IN-rohan-medium-int8.tar.bz2` | IITM IndicTTS Dataset Licence | `b306822fe16516d3c882e070a7205d781524bd9e8f2d121c3da3e504afe20e05` |
 | `hi_IN-pratham-medium` | Hindi (`hi`) | `vits-piper-hi_IN-pratham-medium-int8.tar.bz2` | CC-BY-NC-SA-4.0 (AI4Bharat IndicNLP corpus) | `20f568c56207c13b9a0d9478aec8b7d1449122e618aeebc7211f6abc942b58b7` |
 | `ne_NP-google-medium` | Nepali (`ne`) | `vits-piper-ne_NP-google-medium-int8.tar.bz2` | CC-BY-SA-4.0 (Google OpenSLR-54 Nepali) | `ca1a5a1d6ec542198709b7b30b30e42a7695eea210344675bf7d99e1fc41e7b5` |
+| `en_US-kristin-medium` | English (`en`) | `vits-piper-en_US-kristin-medium-int8.tar.bz2` | Public domain (LibriVox) | `16289d7ee8e6b2311a0a0af6531a55f498f82499644a1bb6fddb991fe6fa950c` |
 
 ## Model Experience
 

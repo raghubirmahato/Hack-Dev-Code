@@ -35,6 +35,15 @@ export interface IndicModelAssets {
   readonly tokens: Asset
 }
 
+/** Pinned tinyasr files: two recognition models, language identification and voice detection. */
+export interface TinyModelAssets {
+  readonly license: string
+  readonly english: Asset
+  readonly hindi: Asset
+  readonly language: Asset
+  readonly vad: Asset
+}
+
 /** Pinned Whisper model bundle (encoder, decoder, tokens, and upstream license). */
 export interface WhisperModelAssets {
   readonly license: string
@@ -48,6 +57,8 @@ export interface RuntimeLock {
   readonly models: Readonly<Record<WhisperModelVariant, WhisperModelAssets>>
   /** Whisper tiny, used by `fastEnglish` to transcribe English and identify other languages; absent in older locks. */
   readonly router?: WhisperModelAssets
+  /** tinyasr models, gzipped as published; absent in older locks. The module that runs them ships with this package. */
+  readonly tiny?: TinyModelAssets
   /** One model each for Hindi and Nepali; absent in older locks. */
   readonly indic?: Readonly<Record<IndicLanguage, IndicModelAssets>>
   readonly vad: Asset
@@ -64,12 +75,21 @@ export interface RuntimePaths {
   readonly routerEncoder?: string | undefined
   readonly routerDecoder?: string | undefined
   readonly routerTokens?: string | undefined
-  /** Hindi and Nepali model files, all four or none. */
+  /** tinyasr files, all five or none. */
+  readonly tinyWasm?: string | undefined
+  readonly tinyEnglish?: string | undefined
+  readonly tinyHindi?: string | undefined
+  readonly tinyLanguage?: string | undefined
+  readonly tinyVad?: string | undefined
+  /** Hindi and Nepali model files; the Hindi ones may be absent when tinyasr hears Hindi. */
   readonly indicHiModel?: string | undefined
   readonly indicHiTokens?: string | undefined
   readonly indicNeModel?: string | undefined
   readonly indicNeTokens?: string | undefined
 }
+
+/** The tinyasr files among the runtime paths. */
+export type TinyRuntimePaths = Pick<RuntimePaths, 'tinyWasm' | 'tinyEnglish' | 'tinyHindi' | 'tinyLanguage' | 'tinyVad'>
 
 /** The Hindi and Nepali files among the runtime paths. */
 export type IndicPaths = Pick<RuntimePaths, 'indicHiModel' | 'indicHiTokens' | 'indicNeModel' | 'indicNeTokens'>
@@ -141,6 +161,78 @@ function routerPaths(config: Config, lock: RuntimeLock): Pick<RuntimePaths, 'rou
   }
 }
 
+/** Directory holding the tinyasr models. */
+function tinyRoot(config: Config): string {
+  return join(config.dataRoot, 'models', 'tinyasr')
+}
+
+/** Languages tinyasr's route covers, Nepali through its own model. */
+const TINY_ROUTE_LANGUAGES: ReadonlySet<string> = new Set(['en', 'hi', 'ne'])
+
+/** Whether tinyasr is the recognizer of this configuration once its files are here. */
+function wantsTiny(config: Config, lock: RuntimeLock): boolean {
+  const allowed = config.languageCandidates
+  return config.tinyModels && lock.tiny !== undefined && config.modelDirectory === undefined
+    && allowed.length === TINY_ROUTE_LANGUAGES.size && allowed.every(code => TINY_ROUTE_LANGUAGES.has(code))
+}
+
+/**
+ * Whether tinyasr is to be fetched and used under this configuration.
+ * @param config - languages and switches.
+ * @param lockOverride - optional lock for tests.
+ * @returns true when English, Hindi and Nepali are the languages to choose from.
+ */
+export function usesTiny(config: Config, lockOverride?: RuntimeLock): boolean {
+  return wantsTiny(config, lockOverride ?? loadRuntimeLock())
+}
+
+/** The tinyasr downloads paired with their pins, by the name of their runtime path; empty when tinyasr is off. */
+function tinyAssets(config: Config, lock: RuntimeLock): readonly (readonly [keyof TinyRuntimePaths, Asset])[] {
+  if (lock.tiny === undefined || !wantsTiny(config, lock)) return []
+  const { english, hindi, language, vad } = lock.tiny
+  return [['tinyEnglish', english], ['tinyHindi', hindi], ['tinyLanguage', language], ['tinyVad', vad]]
+}
+
+/** All tinyasr paths, or an empty object when it is off or any file is missing or does not match its pin. */
+async function verifiedTiny(config: Config, lock: RuntimeLock, signal: AbortSignal): Promise<TinyRuntimePaths> {
+  const assets = tinyAssets(config, lock)
+  if (assets.length === 0) return {}
+  const found: { -readonly [K in keyof TinyRuntimePaths]: TinyRuntimePaths[K] } = {
+    tinyWasm: fileURLToPath(new URL('../runtime/tinyasr/tinyasr.wasm', import.meta.url)),
+  }
+  for (const [name, asset] of assets) {
+    const path = join(tinyRoot(config), asset.name)
+    if (!await matchesAsset(path, asset, signal)) return {}
+    found[name] = path
+  }
+  return found
+}
+
+/**
+ * Fetch the tinyasr models in the background; what is installed keeps transcribing meanwhile.
+ * @param config - origins and languages.
+ * @param signal - cancellation.
+ * @param lockOverride - optional lock for tests.
+ * @returns the paths once all files are present and verified, or undefined when tinyasr is off.
+ */
+export async function prepareTiny(config: Config, signal: AbortSignal, lockOverride?: RuntimeLock): Promise<TinyRuntimePaths | undefined> {
+  const { lock } = resolveRuntime(config, lockOverride)
+  const assets = tinyAssets(config, lock)
+  if (assets.length === 0) return undefined
+  await Promise.all(assets.map(async ([, asset]) => { await downloadPinned(config, asset, tinyRoot(config), signal, () => {}) }))
+  const verified = await verifiedTiny(config, lock, signal)
+  return verified.tinyEnglish === undefined ? undefined : verified
+}
+
+/** The optional models that are here. tinyasr replaces Whisper tiny, which then is not loaded at all. */
+async function withOptionalModels(config: Config, paths: RuntimePaths, lock: RuntimeLock, signal: AbortSignal): Promise<RuntimePaths> {
+  const tiny = await verifiedTiny(config, lock, signal)
+  const indic = await verifiedIndic(config, lock, signal, tiny.tinyEnglish !== undefined)
+  if (tiny.tinyEnglish === undefined) return { ...await withVerifiedRouter(paths, lock, signal), ...indic }
+  const { routerEncoder: _encoder, routerDecoder: _decoder, routerTokens: _tokens, ...mainOnly } = paths
+  return { ...mainOnly, ...tiny, ...indic }
+}
+
 /** Directory holding the Hindi and Nepali files. */
 function indicRoot(config: Config): string {
   return join(config.dataRoot, 'models', 'indicconformer')
@@ -152,10 +244,14 @@ function wantsIndic(config: Config): boolean {
   return config.indicModels && config.modelDirectory === undefined && (allowed.length === 0 || allowed.includes('hi') || allowed.includes('ne'))
 }
 
-/** The Hindi and Nepali files paired with their pins, by the name of their runtime path; empty when they are off. */
-function indicAssets(config: Config, lock: RuntimeLock): readonly (readonly [keyof IndicPaths, Asset])[] {
+/**
+ * The Hindi and Nepali files paired with their pins, by the name of their runtime path; empty when they are off. Once
+ * tinyasr is here it hears Hindi better, so only Nepali still needs a model of its own.
+ */
+function indicAssets(config: Config, lock: RuntimeLock, withTiny: boolean): readonly (readonly [keyof IndicPaths, Asset])[] {
   if (!wantsIndic(config) || lock.indic === undefined) return []
   const { hi, ne } = lock.indic
+  if (withTiny) return [['indicNeModel', ne.model], ['indicNeTokens', ne.tokens]]
   return [['indicHiModel', hi.model], ['indicHiTokens', hi.tokens], ['indicNeModel', ne.model], ['indicNeTokens', ne.tokens]]
 }
 
@@ -165,11 +261,12 @@ function indicAssets(config: Config, lock: RuntimeLock): readonly (readonly [key
  * @param config - data directory and languages.
  * @param lock - pinned assets.
  * @param signal - cancellation.
- * @returns all four paths, or an empty object when any file is missing or does not match its pin.
+ * @param withTiny - tinyasr is installed.
+ * @returns the needed paths, or an empty object when any file is missing or does not match its pin.
  */
-async function verifiedIndic(config: Config, lock: RuntimeLock, signal: AbortSignal): Promise<IndicPaths> {
+async function verifiedIndic(config: Config, lock: RuntimeLock, signal: AbortSignal, withTiny: boolean): Promise<IndicPaths> {
   const found: { -readonly [K in keyof IndicPaths]: IndicPaths[K] } = {}
-  for (const [name, asset] of indicAssets(config, lock)) {
+  for (const [name, asset] of indicAssets(config, lock, withTiny)) {
     const path = join(indicRoot(config), asset.name)
     if (!await matchesAsset(path, asset, signal)) return {}
     found[name] = path
@@ -199,11 +296,12 @@ export async function indicBegun(config: Config): Promise<boolean> {
  */
 export async function prepareIndic(config: Config, signal: AbortSignal, lockOverride?: RuntimeLock): Promise<IndicPaths | undefined> {
   const { lock } = resolveRuntime(config, lockOverride)
-  const assets = indicAssets(config, lock)
+  const withTiny = (await verifiedTiny(config, lock, signal)).tinyEnglish !== undefined
+  const assets = indicAssets(config, lock, withTiny)
   if (assets.length === 0) return undefined
   for (const [, asset] of assets) await downloadPinned(config, asset, indicRoot(config), signal, () => {})
-  const verified = await verifiedIndic(config, lock, signal)
-  return verified.indicHiModel === undefined ? undefined : verified
+  const verified = await verifiedIndic(config, lock, signal, withTiny)
+  return verified.indicNeModel === undefined ? undefined : verified
 }
 
 function resolveRuntime(config: Config, lockOverride?: RuntimeLock): { lock: RuntimeLock; modelRoot: string; paths: RuntimePaths } {
@@ -351,7 +449,7 @@ export async function inspectRuntime(
 ): Promise<RuntimePaths | undefined> {
   const { lock, paths } = resolveRuntime(config, lockOverride)
   if (!await verifyRuntime(config, paths, lock, signal)) return undefined
-  return { ...await withVerifiedRouter(paths, lock, signal), ...await verifiedIndic(config, lock, signal) }
+  return await withOptionalModels(config, paths, lock, signal)
 }
 
 /** How long a partial file must have been left alone before another download takes it over; a live one grows all the time. */
@@ -513,15 +611,17 @@ export async function prepareRuntime(
     await download(entry.encoder, modelRoot, 'model')
     await download(entry.decoder, modelRoot, 'model')
     await download(entry.tokens, modelRoot, 'model')
-    if (paths.routerEncoder !== undefined && lock.router !== undefined) {
-      const router = lock.router
-      try {
-        await Promise.all([router.encoder, router.decoder, router.tokens].map(asset => download(asset, routerRoot(config), 'model')))
-      } catch (_routerDownloadError) {
-        // The fast English route is optional; the main model alone transcribes every language, so a failed tiny
-        // download leaves recognition working and the next preparation retries it. Cancellation still stops here.
-        signal.throwIfAborted()
-      }
+    // tinyasr and, without it, the fast English route are optional; the main model alone transcribes every language, so
+    // a failed download leaves recognition working and the next start retries it. Cancellation still stops here. Every
+    // download is waited for: one that went on would report its progress over the finished preparation.
+    const optional = async (assets: readonly Asset[], root: string): Promise<boolean> => {
+      const results = await Promise.allSettled(assets.map(asset => download(asset, root, 'model')))
+      signal.throwIfAborted()
+      return results.length > 0 && results.every(result => result.status === 'fulfilled')
+    }
+    const tiny = await optional(tinyAssets(config, lock).map(([, asset]) => asset), tinyRoot(config))
+    if (!tiny && paths.routerEncoder !== undefined && lock.router !== undefined) {
+      await optional([lock.router.encoder, lock.router.decoder, lock.router.tokens], routerRoot(config))
     }
   }
   if (config.vadModelPath === undefined) {
@@ -535,5 +635,5 @@ export async function prepareRuntime(
       'SPEECH_WHISPER_VERIFICATION_FAILED',
     )
   }
-  return { ...await withVerifiedRouter(paths, lock, signal), ...await verifiedIndic(config, lock, signal) }
+  return await withOptionalModels(config, paths, lock, signal)
 }

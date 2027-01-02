@@ -37,12 +37,13 @@ async function makeTempDir(): Promise<string> {
 }
 
 describe('V4 Piper Hindi & Nepali TTS provider', () => {
-  it('pins real SHA-256 digests and upstream licences for all 4 Hindi and Nepali voices', () => {
+  it('pins real SHA-256 digests and upstream licences for every voice', () => {
     expect(PIPER_VOICES).toEqual([
       'hi_IN-priyamvada-medium',
       'hi_IN-rohan-medium',
       'hi_IN-pratham-medium',
       'ne_NP-google-medium',
+      'en_US-kristin-medium',
     ])
     for (const voice of PIPER_VOICES) {
       const archive = PIPER_VOICE_ARCHIVES[voice]

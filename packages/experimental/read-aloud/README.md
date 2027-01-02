@@ -43,7 +43,7 @@ A segment closes at a sentence end once its estimate reaches `segmentSeconds`, a
 
 The message is read from storage in windows of 256 events: backward from the end when the log length is known, forward otherwise. A live Session is flushed first. `plan` reports the event's sequence number, and `synthesize` reads that one event and checks its identity. The controller keeps no reading state: each call derives the text and the segments again, which is why a changed configuration surfaces as `readAloud/stale-plan`.
 
-`speakText` serves Live talk: it says as many whole sentences as fit in 260 characters and always a question at the end, names a site or file instead of spelling its address, synthesizes sentence by sentence, and picks the voice by the words of the text. A voice that is still being downloaded, or cannot be prepared, fails at once. `warmVoices` loads the installed voices ahead and downloads the English one when it is missing.
+`speakText` serves Live talk: it says as many whole sentences as fit in 260 characters and always a question at the end, names a site or file instead of spelling its address, synthesizes sentence by sentence, and picks the voice by the words of the text. A voice that is still being downloaded, or cannot be prepared, fails at once. English is spoken with the small `en_US` voice until the preferred one is here. `warmVoices` loads the installed voices ahead and, when the English one is missing, downloads the small voice first and then the preferred one.
 
 Both reading methods declare the Session they name as their access resource, and the liveshare viewer classification lists the namespace as owner-only because synthesis is billed to the owner. The Client's cancellation ends the provider request.
 

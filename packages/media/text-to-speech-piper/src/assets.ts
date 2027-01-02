@@ -1,6 +1,7 @@
 /**
  * First-use download, pinned SHA-256 verification, and safe extraction for
- * quantized int8 Piper (VITS) Hindi and Nepali ONNX TTS voice archives.
+ * quantized int8 Piper (VITS) ONNX voice archives: Hindi, Nepali, and a small English voice that is ready
+ * long before the large one.
  * @module @hackdevcode/dsh-text-to-speech-piper/assets
  */
 
@@ -20,11 +21,12 @@ export type PiperVoiceId =
   | 'hi_IN-rohan-medium'
   | 'hi_IN-pratham-medium'
   | 'ne_NP-google-medium'
+  | 'en_US-kristin-medium'
 
 /** Pinned downloadable Piper voice archive metadata. */
 export interface PinnedPiperVoiceArchive {
   readonly voice: PiperVoiceId
-  readonly language: 'hi' | 'ne'
+  readonly language: 'hi' | 'ne' | 'en'
   readonly name: string
   readonly directory: string
   readonly url: string
@@ -85,6 +87,16 @@ export const PIPER_VOICE_ARCHIVES: Readonly<Record<PiperVoiceId, PinnedPiperVoic
     sha256: 'ca1a5a1d6ec542198709b7b30b30e42a7695eea210344675bf7d99e1fc41e7b5',
     datasetLicense: 'CC-BY-SA-4.0 (Google OpenSLR-54 Nepali)',
   }),
+  'en_US-kristin-medium': Object.freeze({
+    voice: 'en_US-kristin-medium',
+    language: 'en',
+    name: 'vits-piper-en_US-kristin-medium-int8.tar.bz2',
+    directory: 'vits-piper-en_US-kristin-medium-int8',
+    url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-kristin-medium-int8.tar.bz2',
+    bytes: 20_882_061,
+    sha256: '16289d7ee8e6b2311a0a0af6531a55f498f82499644a1bb6fddb991fe6fa950c',
+    datasetLicense: 'Public domain (LibriVox)',
+  }),
 })
 
 /** Ordered list of all Piper voice ids offered by `piper-local`. */
@@ -93,6 +105,7 @@ export const PIPER_VOICES: readonly PiperVoiceId[] = Object.freeze([
   'hi_IN-rohan-medium',
   'hi_IN-pratham-medium',
   'ne_NP-google-medium',
+  'en_US-kristin-medium',
 ])
 
 /** Injectable seams for {@link ensurePiperVoice}. */

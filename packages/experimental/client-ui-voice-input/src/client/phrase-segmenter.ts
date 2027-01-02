@@ -113,6 +113,71 @@ export function resampleTo16k(samples: Float32Array, sourceSampleRate: number): 
   return output
 }
 
+/** Rate at which periodicity is judged; the vowels' fundamental and first harmonics lie well below its half. */
+const VOICING_RATE = 8_000
+/** Samples compared with themselves shifted: 32 ms, two periods of a deep voice. */
+const VOICING_WINDOW = 256
+/** Shifts tried, for voices from 400 down to 80 Hz. */
+const VOICING_MIN_LAG = 20
+const VOICING_MAX_LAG = 100
+/** Similarity from which sound counts as a voice; noise stays below however loud it is. */
+const VOICED = 0.55
+/** Consonants without voice last shorter than this; longer noise in a phrase is not speech. */
+const UNVOICED_MS = 300
+/** Voice a phrase has to contain. */
+const MIN_VOICED_MS = 60
+
+/** Tells voices, which vibrate regularly, from fans, hiss and key clicks, which do not. */
+class VoicingDetector {
+  private readonly step: number
+  private readonly recent = new Float32Array(VOICING_WINDOW + VOICING_MAX_LAG)
+  private sum = 0
+  private count = 0
+  private position = 0
+
+  constructor(sampleRate: number) {
+    this.step = Math.max(1, sampleRate / VOICING_RATE)
+  }
+
+  /** Take the next samples, already without rumble. */
+  push(samples: Float32Array): void {
+    const reduced: number[] = []
+    for (const sample of samples) {
+      this.sum += sample
+      this.count += 1
+      this.position += 1
+      if (this.position < this.step) continue
+      this.position -= this.step
+      reduced.push(this.sum / this.count)
+      this.sum = 0
+      this.count = 0
+    }
+    const kept = reduced.slice(-this.recent.length)
+    this.recent.copyWithin(0, kept.length)
+    this.recent.set(kept, this.recent.length - kept.length)
+  }
+
+  /** Whether the latest samples repeat themselves the way a voice does. */
+  voiced(): boolean {
+    const x = this.recent
+    const start = VOICING_MAX_LAG
+    let energy = 0
+    for (let index = start; index < x.length; index += 1) energy += (x[index] ?? 0) ** 2
+    if (energy === 0) return false
+    for (let lag = VOICING_MIN_LAG; lag <= VOICING_MAX_LAG; lag += 1) {
+      let product = 0
+      let shifted = 0
+      for (let index = start; index < x.length; index += 1) {
+        const other = x[index - lag] ?? 0
+        product += (x[index] ?? 0) * other
+        shifted += other * other
+      }
+      if (product > 0 && product / Math.sqrt(energy * shifted) >= VOICED) return true
+    }
+    return false
+  }
+}
+
 /** Second-order high-pass filter that keeps its state from one block to the next. */
 class RumbleFilter {
   private readonly b0: number
@@ -132,18 +197,16 @@ class RumbleFilter {
     this.a2 = (1 - alpha) / a0
   }
 
-  /** RMS of one block without its rumble. */
-  rms(frame: Float32Array): number {
-    let sum = 0
-    for (const x of frame) {
+  /** One block without its rumble. */
+  apply(frame: Float32Array): Float32Array {
+    return frame.map((x) => {
       const y = this.b0 * (x - 2 * this.x1 + this.x2) - this.a1 * this.y1 - this.a2 * this.y2
       this.x2 = this.x1
       this.x1 = x
       this.y2 = this.y1
       this.y1 = y
-      sum += y * y
-    }
-    return Math.sqrt(sum / frame.length)
+      return y
+    })
   }
 }
 
@@ -189,6 +252,12 @@ export class PhraseSegmenter {
   private readonly windowSamples: number
   /** Judges loudness for the adaptive thresholds; a fixed threshold is compared with the raw level. */
   private readonly filter: RumbleFilter | undefined
+  private readonly voicing: VoicingDetector | undefined
+  private readonly unvoicedSamples: number
+  private readonly minVoicedSamples: number
+  /** Sound since a voice was last heard, and voice in the current phrase. */
+  private sinceVoice = 0
+  private voicedCount = 0
 
   /** Blocks collected until they fill one window. */
   private partial: Float32Array[] = []
@@ -248,6 +317,9 @@ export class PhraseSegmenter {
     this.carryOver = options.carryOver ?? false
     this.windowSamples = Math.round((WINDOW_MS * this.sampleRate) / 1000)
     this.filter = this.adaptive ? new RumbleFilter(this.sampleRate) : undefined
+    this.voicing = this.adaptive ? new VoicingDetector(this.sampleRate) : undefined
+    this.unvoicedSamples = Math.round((UNVOICED_MS * this.sampleRate) / 1000)
+    this.minVoicedSamples = this.adaptive ? Math.round((MIN_VOICED_MS * this.sampleRate) / 1000) : 0
     // An early offer only helps when it comes before the pause that ends the phrase.
     const early = options.earlyPauseMs === undefined ? undefined : Math.round((options.earlyPauseMs * this.sampleRate) / 1000)
     this.earlyPauseSamples = early !== undefined && early > 0 && early < this.silenceSamples ? early : undefined
@@ -291,7 +363,9 @@ export class PhraseSegmenter {
 
   private pushWindow(copy: Float32Array): Float32Array[] {
     this.moreFollows = false
-    const rms = this.filter?.rms(copy) ?? frameRms(copy)
+    const filtered = this.filter?.apply(copy) ?? copy
+    const rms = frameRms(filtered)
+    this.voicing?.push(filtered)
     this.levels.set(copy, rms)
     const emitted: Float32Array[] = []
 
@@ -312,6 +386,8 @@ export class PhraseSegmenter {
         return emitted
       }
       this.inSpeech = true
+      this.sinceVoice = 0
+      this.voicedCount = this.voicing?.voiced() === true ? copy.length : 0
       this.activeFrames = [...this.preRoll, copy]
       this.activeCount = this.preRollCount + copy.length
       // Speech that began inside the calibration window is buffered in pre-roll and still counts
@@ -320,17 +396,21 @@ export class PhraseSegmenter {
       this.trailingSilenceSamples = 0
       this.preRoll = []
       this.preRollCount = 0
-      if (this.speechSamples >= this.onsetSamples) this.notifyOnset()
+      if (this.hasOnset()) this.notifyOnset()
     } else {
       this.activeFrames.push(copy)
       this.activeCount += copy.length
       this.trackSteadyNoise(rms, copy.length)
-      const active = rms >= this.continueThreshold()
+      const loud = rms >= this.continueThreshold()
+      const voiced = loud && this.voicing?.voiced() !== false
+      this.sinceVoice = voiced ? 0 : this.sinceVoice + copy.length
+      if (voiced) this.voicedCount += copy.length
+      const active = loud && this.sinceVoice < this.unvoicedSamples
       this.burstSamples = active ? this.burstSamples + copy.length : 0
       if (active && (this.trailingSilenceSamples === 0 || this.burstSamples >= this.resumeSamples)) {
         this.speechSamples += this.trailingSilenceSamples === 0 ? copy.length : this.burstSamples
         this.trailingSilenceSamples = 0
-        if (!this.onsetNotified && this.speechSamples >= this.onsetSamples) this.notifyOnset()
+        if (!this.onsetNotified && this.hasOnset()) this.notifyOnset()
         if (this.earlyOffered) {
           this.earlyOffered = false
           this.onEarlyPauseCancelled?.()
@@ -395,6 +475,8 @@ export class PhraseSegmenter {
     this.onsetNotified = false
     this.earlyOffered = false
     this.burstSamples = 0
+    this.sinceVoice = 0
+    this.voicedCount = 0
     this.recentLevels = []
     this.recentCount = 0
   }
@@ -450,6 +532,8 @@ export class PhraseSegmenter {
     this.activeCount = rest.reduce((total, frame) => total + frame.length, 0)
     const threshold = this.continueThreshold()
     this.speechSamples = rest.reduce((total, frame) => total + (this.levelOf(frame) >= threshold ? frame.length : 0), 0)
+    // The person is in the middle of a sentence, so what is carried over needs no proof of its own.
+    this.voicedCount = this.minVoicedSamples
     this.moreFollows = phrase !== undefined
     return phrase
   }
@@ -457,12 +541,21 @@ export class PhraseSegmenter {
   private offerEarly(): void {
     if (this.earlyOffered || this.earlyPauseSamples === undefined || this.onEarlyPause === undefined) return
     if (this.trailingSilenceSamples < this.earlyPauseSamples || this.trailingSilenceSamples >= this.silenceSamples) return
-    if (this.speechSamples < this.minSpeechSamples) return
+    if (!this.isPhrase()) return
     this.earlyOffered = true
     const merged = concatFrames(this.activeFrames)
     const keepSilence = Math.min(this.trailingSilenceSamples, Math.round(0.15 * this.sampleRate))
     const end = Math.max(1, merged.length - Math.max(0, this.trailingSilenceSamples - keepSilence))
     this.onEarlyPause(end < merged.length ? merged.subarray(0, end).slice() : merged)
+  }
+
+  private hasOnset(): boolean {
+    return this.speechSamples >= this.onsetSamples && this.voicedCount >= Math.min(this.onsetSamples, this.minVoicedSamples)
+  }
+
+  /** Whether the phrase holds enough sound, and enough of it is a voice. */
+  private isPhrase(): boolean {
+    return this.speechSamples >= this.minSpeechSamples && this.voicedCount >= this.minVoicedSamples
   }
 
   private notifyOnset(): void {
@@ -527,7 +620,7 @@ export class PhraseSegmenter {
   }
 
   private finalize(trimTrailingSilence: boolean): Float32Array | undefined {
-    const enoughSpeech = this.speechSamples >= this.minSpeechSamples
+    const enoughSpeech = this.isPhrase()
     const merged = enoughSpeech ? concatFrames(this.activeFrames) : undefined
     const keepSilence = Math.min(this.trailingSilenceSamples, Math.round(0.15 * this.sampleRate))
     const trimSamples = trimTrailingSilence ? Math.max(0, this.trailingSilenceSamples - keepSilence) : 0

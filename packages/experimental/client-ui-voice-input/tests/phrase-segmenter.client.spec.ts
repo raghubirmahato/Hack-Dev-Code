@@ -260,6 +260,27 @@ describe('listening like Live talk', () => {
     }
   })
 
+  it('does not mistake noise that swells and fades for endless speech', () => {
+    const onSpeechStart = vi.fn()
+    const segmenter = new PhraseSegmenter({ minSpeechMs: 140, minSpeechThreshold: 0.003, onSpeechStart })
+    feed(segmenter, 0.0005, 300)
+    let seed = 11
+    let phrases = 0
+    for (let block = 0; block < 1_000; block += 1) {
+      const level = 0.05 * (1 + 0.8 * Math.sin(block / 12))
+      const frame = new Float32Array(160)
+      for (let index = 0; index < frame.length; index += 1) {
+        seed = (seed * 16_807) % 2_147_483_647
+        frame[index] = level * (seed / 1_073_741_824 - 1)
+      }
+      phrases += segmenter.push(frame).length
+    }
+    expect(phrases).toBe(0)
+    expect(onSpeechStart).not.toHaveBeenCalled()
+    feed(segmenter, 0.3, 500)
+    expect(feed(segmenter, 0.0005, 800)).toHaveLength(1)
+  })
+
   it('does not take two seconds of talking without a pause for noise', () => {
     const segmenter = new PhraseSegmenter({ minSpeechMs: 140, minSpeechThreshold: 0.003 })
     feed(segmenter, 0.0005, 200)

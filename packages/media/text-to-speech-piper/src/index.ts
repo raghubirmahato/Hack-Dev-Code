@@ -280,7 +280,7 @@ export function apply(ctx: Context, config: Config, internals: PiperInternals = 
   ctx.effect(() => ctx.textToSpeech.register({
     info: {
       id: brandString<SynthesisProviderId>(config.providerId),
-      name: 'Piper (local Hindi & Nepali)',
+      name: 'Piper (local Hindi, Nepali & small English)',
       location: 'host-local',
       audio: { encoding: 'pcm-s16le', sampleRate: PIPER_SAMPLE_RATE },
       maxCharacters: MAX_CHARACTERS,

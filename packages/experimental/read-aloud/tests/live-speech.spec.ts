@@ -104,6 +104,43 @@ describe('Live talk speech', () => {
   it('loads installed voices ahead and downloads only the English one', async () => {
     const { api, prepare } = setUp(() => 'loading')
     await api.warmVoices()
-    expect(prepare.mock.calls).toEqual([['af', false], ['hi_IN-a', true], ['ne_NP-a', true]])
+    await vi.waitFor(() => { expect(prepare).toHaveBeenCalledTimes(4) })
+    expect(prepare.mock.calls).toEqual([['af', true], ['hi_IN-a', true], ['ne_NP-a', true], ['af', false]])
+  })
+
+  it('speaks with the small English voice until the large one is here, and fetches the small one first', async () => {
+    const ctx = new Context()
+    roots.push(ctx)
+    const tts = new TextToSpeech(ctx, TextToSpeech.Config({ defaultProvider: 'large' }))
+    const states = new Map<string, VoiceState>([['af', 'downloading'], ['en_US-small', 'loading']])
+    const prepared: [string, boolean][] = []
+    const spoken: string[] = []
+    for (const [id, voices] of [['large', ['af']], ['small', ['hi_IN-a', 'ne_NP-a', 'en_US-small']]] as const) {
+      tts.register({
+        info: {
+          id: id as SynthesisProviderId, name: id, location: 'host-local', audio: { encoding: 'pcm-s16le', sampleRate: 24_000 },
+          maxCharacters: 1000, voices,
+        },
+        voiceState: voice => states.get(voice) ?? 'ready',
+        prepare: async (voice, installedOnly) => {
+          prepared.push([voice, installedOnly])
+          if (!installedOnly && voice === 'en_US-small') states.set(voice, 'ready')
+        },
+        async* synthesize({ voice }) {
+          spoken.push(voice)
+          yield new Uint8Array(9_600)
+        },
+      })
+    }
+    ctx.provide('sessions', { get: () => undefined } as never)
+    ctx.provide('sessionPersistence', {} as never)
+    const api = new ReadAloudController(ctx, { segmentSeconds: 30, dispatchBelowSeconds: 15 })
+    await api.warmVoices()
+    await vi.waitFor(() => { expect(prepared).toHaveLength(5) })
+    expect(prepared.filter(([voice]) => voice === 'af' || voice === 'en_US-small')).toEqual([['af', true], ['en_US-small', false], ['af', false]])
+    await speak(api, 'The build passed.')
+    states.set('af', 'ready')
+    await speak(api, 'The page is open.')
+    expect(spoken).toEqual(['en_US-small', 'af'])
   })
 })

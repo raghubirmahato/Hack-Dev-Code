@@ -12,7 +12,7 @@ import { SpeechSynthesisError } from '@hackdevcode/dsh-text-to-speech'
 import type { SynthesisProviderView, SynthesisSnapshot, VoiceState } from '@hackdevcode/dsh-text-to-speech/types'
 import { Remote, RemoteError, TypertRemoteService } from '@hackdevcode/dsh-typert-protocol'
 import { pcmFrames } from './frames.ts'
-import { selectVoiceForText, spokenSentences, summarizeForSpeech, type SpeechLanguageHint } from './language-routing.ts'
+import { quickVoice, selectVoiceForText, spokenSentences, summarizeForSpeech, type ResolvedVoiceRoute, type SpeechLanguageHint } from './language-routing.ts'
 import { findReply, replyAt, type StoredReply } from './message.ts'
 import { segmentSpeech, type SegmentRule } from './segments.ts'
 import { speechText } from './speech-text.ts'
@@ -93,6 +93,9 @@ export default class ReadAloudController extends TypertRemoteService {
     segmentSeconds: z.number().min(5).max(300).default(30),
     dispatchBelowSeconds: z.number().min(1).max(300).default(15),
   })
+
+  /** The English voices being fetched, one after the other. */
+  private warming: Promise<void> | undefined
 
   constructor(ctx: Context, private readonly config: Config) {
     super(ctx, 'readAloud')
@@ -204,10 +207,11 @@ export default class ReadAloudController extends TypertRemoteService {
     const hint: SpeechLanguageHint = request.languageHint === undefined ? {} : { lastDetectedSpeechLanguage: request.languageHint }
     const spoken = request.summarize === true ? summarizeForSpeech(request.text, undefined, hint) : speechText(request.text)
     if (spoken.trim().length === 0) return
-    const route = selectVoiceForText(this.ctx.textToSpeech.snapshot(), spoken, hint)
-    const provider = route?.provider ?? this.provider()
-    const voice = route?.voice ?? provider.voice
-    await this.voiceLoaded(provider, voice, signal)
+    const snapshot = this.ctx.textToSpeech.snapshot()
+    const route = selectVoiceForText(snapshot, spoken, hint)
+    const { provider, voice } = route === undefined ? { provider: this.provider(), voice: this.provider().voice }
+      : await this.loadedVoice(snapshot, route, signal)
+    if (route === undefined) await this.voiceLoaded(provider, voice, signal)
     for (const sentence of spokenSentences(spoken.slice(0, provider.maxCharacters))) {
       for await (const frame of this.speak(provider, sentence, voice, signal)) {
         yield { ...frame, sampleRate: provider.audio.sampleRate }
@@ -215,9 +219,26 @@ export default class ReadAloudController extends TypertRemoteService {
     }
   }
 
+  /** The preferred voice, or the small one while the preferred one is still being downloaded. */
+  private async loadedVoice(snapshot: SynthesisSnapshot, route: ResolvedVoiceRoute, signal: AbortSignal): Promise<ResolvedVoiceRoute> {
+    const quick = quickVoice(snapshot, route)
+    try {
+      // With a small voice at hand, downloading the large one is left to `warmEnglish`, which fetches the small one first.
+      await this.voiceLoaded(route.provider, route.voice, signal, quick !== undefined)
+      return route
+    } catch (error) {
+      signal.throwIfAborted()
+      if (quick === undefined) throw error
+      await this.voiceLoaded(quick.provider, quick.voice, signal)
+      void this.warmEnglish(snapshot, route)
+      return quick
+    }
+  }
+
   /**
-   * Load the voices that are already on this computer, so the first Live talk reply does not wait for them. The voice
-   * for English is downloaded when it is missing; Hindi and Nepali ones are downloaded with their first reply.
+   * Load the voices that are already on this computer, so the first Live talk reply does not wait for them. Without an
+   * English voice, the small one is downloaded first, so that it speaks within seconds, and then the preferred one;
+   * Hindi and Nepali voices are downloaded with their first reply.
    */
   @Remote
   warmVoices(): Promise<void> {
@@ -225,9 +246,23 @@ export default class ReadAloudController extends TypertRemoteService {
     for (const [text, language] of VOICE_PROBES) {
       const route = selectVoiceForText(snapshot, text, { conversationLanguage: language })
       if (route === undefined || route.language !== language) continue
-      void this.prepareVoice(route.provider, route.voice, language !== 'en')
+      if (language === 'en') void this.warmEnglish(snapshot, route)
+      else void this.prepareVoice(route.provider, route.voice, true)
     }
     return Promise.resolve()
+  }
+
+  private warmEnglish(snapshot: SynthesisSnapshot, route: ResolvedVoiceRoute): Promise<void> {
+    this.warming ??= this.fetchEnglish(snapshot, route).finally(() => { this.warming = undefined })
+    return this.warming
+  }
+
+  private async fetchEnglish(snapshot: SynthesisSnapshot, route: ResolvedVoiceRoute): Promise<void> {
+    await this.prepareVoice(route.provider, route.voice, true)
+    if (this.ctx.textToSpeech.voiceState(route.provider.id, route.voice) === 'ready') return
+    const quick = quickVoice(snapshot, route)
+    if (quick !== undefined) await this.prepareVoice(quick.provider, quick.voice, false)
+    await this.prepareVoice(route.provider, route.voice, false)
   }
 
   /** Load a voice and tell whether that worked; the reply that needs the voice reports a failure. */
@@ -246,11 +281,15 @@ export default class ReadAloudController extends TypertRemoteService {
    * speaks with the system voice instead of staying silent; the download goes on. So does one that cannot be prepared,
    * for example without a network.
    */
-  private async voiceLoaded(provider: SynthesisProviderView, voice: string, signal: AbortSignal): Promise<void> {
+  private async voiceLoaded(
+    provider: SynthesisProviderView, voice: string, signal: AbortSignal, installedOnly = false,
+  ): Promise<void> {
     const state = (): VoiceState => this.ctx.textToSpeech.voiceState(provider.id, voice)
     if (state() === 'ready') return
     let failed = false
-    if (state() === 'loading') void this.prepareVoice(provider, voice, false).then((prepared) => { failed = !prepared })
+    if (state() === 'loading') {
+      void this.prepareVoice(provider, voice, installedOnly).then((prepared) => { failed = !prepared || (installedOnly && state() !== 'ready') })
+    }
     const deadline = Date.now() + VOICE_LOAD_WAIT_MS
     const waiting = (): boolean => !failed && state() === 'loading' && Date.now() < deadline
     while (waiting()) {

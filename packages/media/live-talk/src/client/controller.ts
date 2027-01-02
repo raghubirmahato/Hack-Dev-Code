@@ -930,8 +930,9 @@ export class LiveTalkController {
    * @param announcement - Host announcement, spoken once by its id.
    */
   async onAnnouncement(announcement: LiveTalkAnnouncement): Promise<void> {
-    const { id, kind, text } = announcement
-    await this.onAssistantReply(`announced-${id}`, kind === 'reply' ? text : livePhrase(kind, this.lastSpokenLanguage))
+    const { id, kind, text, reason } = announcement
+    const phrase: LivePhrase = kind === 'failed' && reason !== undefined ? reason : kind === 'approval' ? kind : 'failed'
+    await this.onAssistantReply(`announced-${id}`, kind === 'reply' ? text : livePhrase(phrase, this.lastSpokenLanguage))
   }
 
   /** Say a short sentence of Live talk's own, after whatever is being spoken, or before the replies that wait. */
